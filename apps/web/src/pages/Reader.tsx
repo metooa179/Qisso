@@ -255,7 +255,7 @@ export function Reader() {
                 <p className="mt-2 text-sm" style={{ color: 'var(--reader-muted)' }}>
                   अनलॉक करने पर {chapter.coinPrice} कॉइन खर्च होंगे। एक बार खुलने पर यह हमेशा आपका रहेगा।
                 </p>
-                {notice && <p className="mt-3 text-sm text-coral-400">{notice}</p>}
+                {notice && <p className="mt-3 text-sm text-saffron-400">{notice}</p>}
                 <div className="mt-5 flex flex-wrap justify-center gap-2">
                   <button className="btn-primary" onClick={unlock} disabled={busy}>
                     {chapter.coinPrice} कॉइन में अनलॉक करें
@@ -304,7 +304,7 @@ export function Reader() {
                     </div>
                     <Link
                       to={`/read/${storyId}/${chapter.nextChapterIndex}`}
-                      className="mt-4 block rounded-xl bg-coral-500 py-3 text-center text-sm font-semibold text-white"
+                      className="mt-4 block rounded-xl bg-saffron-500 py-3 text-center text-sm font-semibold text-night-950"
                     >
                       {t('readNextChapter')}
                     </Link>
@@ -314,7 +314,7 @@ export function Reader() {
                     <p className="font-display text-lg">{t('storyComplete')}</p>
                     <Link
                       to={`/story/${chapter.storySlug}`}
-                      className="mt-3 inline-block rounded-xl bg-coral-500 px-5 py-2.5 text-sm font-semibold text-white"
+                      className="mt-3 inline-block rounded-xl bg-saffron-500 px-5 py-2.5 text-sm font-semibold text-night-950"
                     >
                       {t('readMoreStories')}
                     </Link>
@@ -347,7 +347,7 @@ export function Reader() {
                     })}
                   </div>
                   {ratingSaved && (
-                    <p className="mt-2 text-xs text-emerald-400">{t('ratingSaved')}</p>
+                    <p className="mt-2 text-xs text-saffron-400">{t('ratingSaved')}</p>
                   )}
                   <div className="mt-4 flex items-center justify-between text-xs font-semibold">
                     <button onClick={() => setShowReviews((open) => !open)} className="text-saffron-500">
@@ -358,7 +358,7 @@ export function Reader() {
                         setReviewOpen(true);
                         setShowReviews(true);
                       }}
-                      className="text-coral-400"
+                      className="text-saffron-400"
                     >
                       {t('writeReview')}
                     </button>
@@ -428,19 +428,19 @@ export function Reader() {
                       href={`https://wa.me/?text=${encodeURIComponent(`${chapter.storyTitle} — ${shareUrl}`)}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="grid h-10 w-10 place-items-center rounded-full bg-[#25D366] text-white"
+                      className="flex h-9 items-center gap-1.5 rounded-full border border-saffron-500/40 bg-saffron-500/10 px-3 text-[11px] font-semibold text-saffron-400"
                       aria-label={t('shareOnWhatsapp')}
                     >
-                      <Icon name="share" size={16} />
+                      <Icon name="share" size={13} /> WhatsApp
                     </a>
                     <a
                       href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="grid h-10 w-10 place-items-center rounded-full bg-[#1877F2] text-white"
+                      className="flex h-9 items-center gap-1.5 rounded-full border border-saffron-500/40 bg-saffron-500/10 px-3 text-[11px] font-semibold text-saffron-400"
                       aria-label={t('shareOnFacebook')}
                     >
-                      <Icon name="share" size={16} />
+                      <Icon name="share" size={13} /> Facebook
                     </a>
                     <button
                       onClick={() => void share()}
@@ -496,7 +496,7 @@ export function Reader() {
                   {chapter.nextChapterIndex !== null ? (
                     <Link
                       to={`/read/${storyId}/${chapter.nextChapterIndex}`}
-                      className="rounded-xl bg-coral-500 px-5 py-2.5 text-sm font-semibold text-white"
+                      className="rounded-xl bg-saffron-500 px-5 py-2.5 text-sm font-semibold text-night-950"
                     >
                       {t('nextChapter')} →
                     </Link>

@@ -424,7 +424,7 @@ export function StoryPage() {
           {firstChapter ? (
             <Link
               to={`/read/${story.id}/${firstChapter.index}`}
-              className="shrink-0 rounded-xl bg-coral-500 px-8 py-2.5 text-sm font-semibold text-white"
+              className="shrink-0 rounded-xl bg-saffron-500 px-8 py-2.5 text-sm font-semibold text-night-950"
             >
               {t('readNow')}
             </Link>

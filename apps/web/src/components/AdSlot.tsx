@@ -5,6 +5,13 @@ import { usePrefs } from '../lib/prefs';
 
 const ADSENSE_CLIENT = import.meta.env.VITE_ADSENSE_CLIENT as string | undefined;
 
+/* Reader pages paint their own paper, so the ad shell must tint from the text
+   colour it inherits instead of the app palette. */
+const NEUTRAL_SURFACE = {
+  borderColor: 'color-mix(in srgb, currentColor 22%, transparent)',
+  background: 'color-mix(in srgb, currentColor 5%, transparent)',
+} as const;
+
 const PLACEMENT_COPY: Record<AdPlacement, { slot: string; height: string }> = {
   'list-banner': { slot: 'katha-list', height: 'h-20' },
   'story-sidebar': { slot: 'katha-sidebar', height: 'h-40' },
@@ -62,17 +69,21 @@ export function AdSlot({
 
   return (
     <aside
-      className={`relative overflow-hidden rounded-xl border border-dashed border-ink-300 bg-ink-200/40 px-3 py-3 ${className}`}
+      className={`relative overflow-hidden rounded-xl border border-dashed px-3 py-3 ${className}`}
+      style={NEUTRAL_SURFACE}
       data-ad-placement={placement}
       aria-label={t('ad')}
     >
       <div className="mb-2 flex items-center justify-between gap-2">
-        <span className="rounded bg-ink-300 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-600">
+        <span
+          className="rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider"
+          style={{ background: 'color-mix(in srgb, currentColor 15%, transparent)' }}
+        >
           {t('ad')}
         </span>
         <button
           onClick={() => setDismissed(true)}
-          className="text-[10px] text-ink-400 hover:text-ink-600"
+          className="text-[10px] opacity-50 hover:opacity-90"
           aria-label={t('removeAds')}
         >
           ✕
@@ -90,11 +101,12 @@ export function AdSlot({
         />
       ) : (
         <div
-          className={`grid ${copy.height} place-items-center rounded-lg bg-gradient-to-br from-saffron-500/15 via-ink-200 to-coral-500/10 text-center text-xs text-ink-500`}
+          className={`grid ${copy.height} place-items-center rounded-lg text-center text-xs opacity-80`}
+          style={{ background: 'color-mix(in srgb, currentColor 7%, transparent)' }}
         >
           <div>
-            <p className="font-semibold text-ink-600">{t('premiumShelf')}</p>
-            <p className="mt-0.5 text-[11px]">{t('adSlotHint')}</p>
+            <p className="font-semibold">{t('premiumShelf')}</p>
+            <p className="mt-0.5 text-[11px] opacity-80">{t('adSlotHint')}</p>
           </div>
         </div>
       )}

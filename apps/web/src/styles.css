@@ -52,7 +52,7 @@
   }
 
   .btn-primary {
-    @apply btn bg-coral-500 text-white hover:bg-coral-600 active:bg-coral-700;
+    @apply btn bg-saffron-500 text-night-950 hover:bg-saffron-400 active:bg-saffron-300;
   }
 
   .btn-accent {
@@ -116,29 +116,34 @@
   }
 }
 
-/* Reader canvas — three themes, one font-size variable. */
+/* Reader canvas — reading theme is its own axis (data-reader-theme), independent of
+   the app theme, so every app theme parks the reader on a paper that suits it. */
 .reader-shell {
+  --reader-bg: rgb(var(--ink-50));
+  --reader-fg: rgb(var(--ink-900));
+  --reader-muted: rgb(var(--ink-500));
+  --reader-rule: rgb(var(--ink-300) / 0.7);
   min-height: 100vh;
   background: var(--reader-bg);
   color: var(--reader-fg);
   transition: background 200ms ease, color 200ms ease;
 }
 
-[data-theme='light'] {
+.reader-shell[data-reader-theme='light'] {
   --reader-bg: #fdfbf7;
   --reader-fg: #241c14;
   --reader-muted: #7b6a58;
   --reader-rule: rgba(36, 28, 20, 0.1);
 }
 
-[data-theme='sepia'] {
+.reader-shell[data-reader-theme='sepia'] {
   --reader-bg: #f3e7d0;
   --reader-fg: #46331d;
   --reader-muted: #8a7251;
   --reader-rule: rgba(70, 51, 29, 0.14);
 }
 
-[data-theme='dark'] {
+.reader-shell[data-reader-theme='dark'] {
   --reader-bg: #0a0b0d;
   --reader-fg: #e6e9ee;
   --reader-muted: #8b929d;
