@@ -1,0 +1,28 @@
+{
+  "name": "katha",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Katha — a multi-language Indian storytelling platform (reader + writer + coins).",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "npm run build -w @katha/shared && npm run build -w @katha/api && npm run build -w @katha/web",
+    "dev:api": "npm run dev -w @katha/api",
+    "dev:web": "npm run dev -w @katha/web",
+    "dev:mobile": "npm run start -w @katha/mobile",
+    "dev:desktop": "npm run dev -w @katha/desktop",
+    "db:push": "npm run db:push -w @katha/api",
+    "db:seed": "npm run db:seed -w @katha/api",
+    "test": "npm run test -w @katha/api",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "npm run typecheck"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  }
+}

@@ -1,0 +1,110 @@
+import { z } from 'zod';
+import { CATEGORY_SLUGS, LANGUAGE_CODES, ROLES, ECONOMY } from './constants.js';
+
+const language = z.enum(LANGUAGE_CODES as [string, ...string[]]);
+const category = z.enum(CATEGORY_SLUGS as [string, ...string[]]);
+
+export const registerSchema = z.object({
+  email: z.string().email().max(254),
+  password: z.string().min(8).max(128),
+  displayName: z.string().trim().min(2).max(60),
+  role: z.enum(['READER', 'WRITER']).default('READER'),
+  locale: language.default('hi'),
+});
+
+export const loginSchema = z.object({
+  email: z.string().email().max(254),
+  password: z.string().min(1).max(128),
+});
+
+export const updateProfileSchema = z.object({
+  displayName: z.string().trim().min(2).max(60).optional(),
+  locale: language.optional(),
+  avatarUrl: z.string().url().max(500).nullable().optional(),
+});
+
+export const createStorySchema = z.object({
+  title: z.string().trim().min(2).max(140),
+  description: z.string().trim().min(10).max(2000),
+  language,
+  category,
+  coverUrl: z.string().url().max(500).nullable().optional(),
+});
+
+export const updateStorySchema = createStorySchema.partial();
+
+export const createChapterSchema = z.object({
+  title: z.string().trim().min(1).max(140),
+  body: z.string().trim().min(20).max(200_000),
+  coinPrice: z
+    .number()
+    .int()
+    .min(ECONOMY.minChapterPrice)
+    .max(ECONOMY.maxChapterPrice)
+    .default(0),
+  publish: z.boolean().default(false),
+});
+
+export const updateChapterSchema = createChapterSchema.partial().omit({ publish: true });
+
+export const discoverQuerySchema = z.object({
+  q: z.string().trim().max(120).optional(),
+  language: language.optional(),
+  category: category.optional(),
+  sort: z.enum(['recent', 'popular', 'rating']).default('recent'),
+  cursor: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+export const ratingSchema = z.object({ stars: z.number().int().min(1).max(5) });
+
+export const commentSchema = z.object({ body: z.string().trim().min(1).max(1000) });
+
+export const giftSchema = z.object({
+  coins: z.number().int().min(1).max(ECONOMY.maxGiftCoins),
+  message: z.string().trim().max(200).optional(),
+});
+
+export const createOrderSchema = z.object({ packId: z.string().min(1).max(60) });
+
+export const kycSchema = z.object({
+  pan: z.string().trim().toUpperCase().length(10),
+  /** Optional: Aadhaar is never stored, only the fact that DigiLocker returned it. */
+  digilockerVerified: z.boolean().default(false),
+});
+
+export const payoutSchema = z.object({
+  coins: z.number().int().min(1).max(1_000_000),
+  bankAccount: z.string().trim().min(6).max(34),
+  ifsc: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, 'invalid IFSC'),
+  accountHolderName: z.string().trim().min(2).max(120),
+});
+
+export const reportSchema = z.object({
+  targetType: z.enum(['STORY', 'CHAPTER', 'COMMENT', 'USER']),
+  targetId: z.string().min(1).max(60),
+  reason: z.enum(['COPYRIGHT', 'ABUSE', 'SPAM', 'ADULT', 'OTHER']),
+  details: z.string().trim().max(2000).optional(),
+});
+
+export const adminModerationSchema = z.object({
+  action: z.enum(['DISMISS', 'HIDE_TARGET', 'BAN_AUTHOR']),
+  note: z.string().trim().max(500).optional(),
+});
+
+export type RegisterInput = z.infer<typeof registerSchema>;
+export type LoginInput = z.infer<typeof loginSchema>;
+export type CreateStoryInput = z.infer<typeof createStorySchema>;
+export type UpdateStoryInput = z.infer<typeof updateStorySchema>;
+export type CreateChapterInput = z.infer<typeof createChapterSchema>;
+export type UpdateChapterInput = z.infer<typeof updateChapterSchema>;
+export type DiscoverQuery = z.infer<typeof discoverQuerySchema>;
+export type GiftInput = z.infer<typeof giftSchema>;
+export type KycInput = z.infer<typeof kycSchema>;
+export type PayoutInput = z.infer<typeof payoutSchema>;
+export type ReportInput = z.infer<typeof reportSchema>;
+export type RoleInput = (typeof ROLES)[number];

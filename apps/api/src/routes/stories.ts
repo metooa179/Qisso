@@ -1,0 +1,198 @@
+import type { FastifyInstance } from 'fastify';
+import {
+  createStorySchema,
+  discoverQuerySchema,
+  updateStorySchema,
+} from '@katha/shared';
+import { loadUserFromRequest } from '../lib/auth.js';
+import { prisma } from '../lib/db.js';
+import { conflict, forbidden, notFound } from '../lib/errors.js';
+import { decodeCursor, encodeCursor, parse } from '../lib/http.js';
+import { toChapterSummary, toStorySummary } from '../lib/serialize.js';
+import {
+  discoverStories,
+  findPublishedStoryBySlug,
+  findStoryOrThrow,
+  storyInclude,
+  uniqueSlug,
+} from '../services/stories.js';
+
+export async function storyRoutes(app: FastifyInstance): Promise<void> {
+  app.get('/stories', async (req) => {
+    const query = parse(discoverQuerySchema, req.query);
+    const { rows, hasMore } = await discoverStories({
+      q: query.q,
+      language: query.language,
+      category: query.category,
+      sort: query.sort,
+      offset: decodeCursor(query.cursor),
+      limit: query.limit,
+    });
+    return {
+      items: rows.map(toStorySummary),
+      nextCursor: hasMore ? encodeCursor(decodeCursor(query.cursor) + query.limit) : null,
+    };
+  });
+
+  app.get('/stories/:slug', async (req) => {
+    const { slug } = req.params as { slug: string };
+    const story = await findPublishedStoryBySlug(slug);
+    const viewer = await loadUserFromRequest(req);
+
+    const [chapters, unlocks, follow, rating, like] = await Promise.all([
+      prisma.chapter.findMany({
+        where: { storyId: story.id, status: 'PUBLISHED' },
+        orderBy: { index: 'asc' },
+      }),
+      viewer
+        ? prisma.unlock.findMany({ where: { userId: viewer.id, chapter: { storyId: story.id } } })
+        : Promise.resolve([]),
+      viewer
+        ? prisma.follow.findUnique({
+            where: { followerId_followingId: { followerId: viewer.id, followingId: story.authorId } },
+          })
+        : Promise.resolve(null),
+      viewer
+        ? prisma.rating.findUnique({
+            where: { userId_storyId: { userId: viewer.id, storyId: story.id } },
+          })
+        : Promise.resolve(null),
+      viewer
+        ? prisma.like.findUnique({
+            where: { userId_storyId: { userId: viewer.id, storyId: story.id } },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const unlockedIds = new Set(unlocks.map((u) => u.chapterId));
+    return {
+      ...toStorySummary(story),
+      chapters: chapters.map((c) => toChapterSummary(c, unlockedIds.has(c.id))),
+      isFollowingAuthor: Boolean(follow),
+      myRating: rating?.stars ?? null,
+      myReaction: like ? ('LIKE' as const) : null,
+    };
+  });
+
+  app.post('/stories', async (req, reply) => {
+    const auth = await app.requireRole(req, ['WRITER', 'ADMIN']);
+    const input = parse(createStorySchema, req.body);
+    const story = await prisma.story.create({
+      data: {
+        authorId: auth.id,
+        slug: await uniqueSlug(input.title),
+        title: input.title,
+        description: input.description,
+        language: input.language,
+        category: input.category,
+        coverUrl: input.coverUrl ?? null,
+      },
+      include: storyInclude,
+    });
+    reply.code(201);
+    return toStorySummary(story);
+  });
+
+  app.patch('/stories/:id', async (req) => {
+    const auth = await app.requireRole(req, ['WRITER', 'ADMIN']);
+    const { id } = req.params as { id: string };
+    const input = parse(updateStorySchema, req.body);
+    const story = await findStoryOrThrow(id);
+    if (story.authorId !== auth.id && auth.role !== 'ADMIN') throw forbidden();
+
+    const updated = await prisma.story.update({
+      where: { id },
+      data: {
+        ...(input.title ? { title: input.title } : {}),
+        ...(input.description ? { description: input.description } : {}),
+        ...(input.language ? { language: input.language } : {}),
+        ...(input.category ? { category: input.category } : {}),
+        ...(input.coverUrl !== undefined ? { coverUrl: input.coverUrl } : {}),
+      },
+      include: storyInclude,
+    });
+    return toStorySummary(updated);
+  });
+
+  app.post('/stories/:id/publish', async (req) => {
+    const auth = await app.requireRole(req, ['WRITER', 'ADMIN']);
+    const { id } = req.params as { id: string };
+    const story = await findStoryOrThrow(id);
+    if (story.authorId !== auth.id && auth.role !== 'ADMIN') throw forbidden();
+
+    const publishedChapters = await prisma.chapter.count({
+      where: { storyId: id, status: 'PUBLISHED' },
+    });
+    if (publishedChapters === 0) {
+      throw conflict('no_chapters', 'Publish at least one chapter before publishing the story');
+    }
+
+    const updated = await prisma.story.update({
+      where: { id },
+      data: { status: 'PUBLISHED', publishedAt: story.publishedAt ?? new Date() },
+      include: storyInclude,
+    });
+    return toStorySummary(updated);
+  });
+
+  app.get('/me/stories', async (req) => {
+    const auth = await app.authenticate(req);
+    const stories = await prisma.story.findMany({
+      where: { authorId: auth.id },
+      include: storyInclude,
+      orderBy: { updatedAt: 'desc' },
+    });
+    return stories.map(toStorySummary);
+  });
+
+  app.get('/writers/:id', async (req) => {
+    const { id } = req.params as { id: string };
+    const viewer = await loadUserFromRequest(req);
+    const author = await prisma.user.findUnique({ where: { id } });
+    if (!author || author.role === 'READER') throw notFound('Writer not found');
+
+    const [storyCount, followerCount, following] = await Promise.all([
+      prisma.story.count({ where: { authorId: id, status: 'PUBLISHED' } }),
+      prisma.follow.count({ where: { followingId: id } }),
+      viewer
+        ? prisma.follow.findUnique({
+            where: { followerId_followingId: { followerId: viewer.id, followingId: id } },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    return {
+      id: author.id,
+      displayName: author.displayName,
+      role: author.role,
+      locale: author.locale,
+      avatarUrl: author.avatarUrl,
+      createdAt: author.createdAt.toISOString(),
+      storyCount,
+      followerCount,
+      isFollowing: Boolean(following),
+    };
+  });
+
+  app.post('/writers/:id/follow', async (req) => {
+    const auth = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    if (id === auth.id) throw conflict('self_follow', 'You cannot follow yourself');
+
+    const author = await prisma.user.findUnique({ where: { id } });
+    if (!author) throw notFound('Writer not found');
+
+    const existing = await prisma.follow.findUnique({
+      where: { followerId_followingId: { followerId: auth.id, followingId: id } },
+    });
+
+    if (existing) {
+      await prisma.follow.delete({ where: { id: existing.id } });
+    } else {
+      await prisma.follow.create({ data: { followerId: auth.id, followingId: id } });
+    }
+
+    const followerCount = await prisma.follow.count({ where: { followingId: id } });
+    return { following: !existing, followerCount };
+  });
+}

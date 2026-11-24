@@ -1,0 +1,33 @@
+{
+  "name": "@katha/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Katha desktop shell (Electron wrapper around the web app)",
+  "main": "src/main.cjs",
+  "scripts": {
+    "dev": "cross-env KATHA_DEV_URL=http://localhost:5173 electron .",
+    "start": "electron .",
+    "build": "npm run build --workspace=@katha/web",
+    "package": "electron-builder",
+    "typecheck": "node --check src/main.cjs && node --check src/preload.cjs"
+  },
+  "devDependencies": {
+    "cross-env": "^7.0.3",
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "app.katha.desktop",
+    "productName": "Katha",
+    "files": ["src/**/*"],
+    "extraResources": [
+      {
+        "from": "../web/dist",
+        "to": "web"
+      }
+    ],
+    "mac": { "target": "dmg", "category": "public.app-category.books" },
+    "win": { "target": "nsis" },
+    "linux": { "target": ["AppImage", "deb"], "category": "Office" }
+  }
+}

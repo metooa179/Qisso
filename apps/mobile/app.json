@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "कथा",
+    "slug": "katha",
+    "scheme": "katha",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "backgroundColor": "#1b1611",
+      "resizeMode": "contain"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.katha.reader"
+    },
+    "android": {
+      "package": "app.katha.reader",
+      "adaptiveIcon": { "backgroundColor": "#1b1611" }
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": ["expo-router", "expo-secure-store"],
+    "experiments": { "typedRoutes": true },
+    "extra": {
+      "apiUrl": "http://localhost:4000"
+    }
+  }
+}

@@ -1,0 +1,327 @@
+// Katha data model. SQLite is the zero-setup default; swap `provider` to
+// "postgresql" for production — nothing else in the schema changes.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  displayName  String
+  role         String   @default("READER") // READER | WRITER | ADMIN
+  locale       String   @default("hi")
+  avatarUrl    String?
+  banned       Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  wallet        Wallet?
+  kyc           Kyc?
+  stories       Story[]
+  likes         Like[]
+  ratings       Rating[]
+  comments      Comment[]
+  following     Follow[]         @relation("Follower")
+  followers     Follow[]         @relation("Following")
+  unlocks       Unlock[]
+  coinTx        CoinTransaction[]
+  orders        PaymentOrder[]
+  giftsSent     Gift[]           @relation("GiftSender")
+  giftsReceived Gift[]           @relation("GiftAuthor")
+  earnings      AuthorEarning[]
+  payouts       PayoutRequest[]
+  reports       Report[]
+  progress      ReadProgress[]
+
+  @@index([role])
+}
+
+model Wallet {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  coinBalance       Int      @default(0)
+  lifetimePurchased Int      @default(0)
+  lifetimeSpent     Int      @default(0)
+  lifetimeEarned    Int      @default(0)
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model CoinPack {
+  id           String  @id
+  coins        Int
+  priceInPaise Int
+  label        String
+  active       Boolean @default(true)
+}
+
+model CoinTransaction {
+  id             String   @id @default(cuid())
+  userId         String
+  delta          Int
+  type           String // PURCHASE | UNLOCK | GIFT | REFUND | ADJUSTMENT | PAYOUT
+  balanceAfter   Int
+  reference      String?
+  idempotencyKey String?  @unique
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model PaymentOrder {
+  id                String    @id @default(cuid())
+  userId            String
+  packId            String
+  coins             Int
+  amountInPaise     Int
+  provider          String    @default("razorpay")
+  providerOrderId   String    @unique
+  providerPaymentId String?   @unique
+  status            String    @default("CREATED") // CREATED | PAID | FAILED
+  createdAt         DateTime  @default(now())
+  paidAt            DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+}
+
+model Story {
+  id          String    @id @default(cuid())
+  authorId    String
+  slug        String    @unique
+  title       String
+  description String
+  language    String
+  category    String
+  coverUrl    String?
+  status      String    @default("DRAFT") // DRAFT | PUBLISHED | ARCHIVED
+  readCount   Int       @default(0)
+  likeCount   Int       @default(0)
+  ratingSum   Int       @default(0)
+  ratingCount Int       @default(0)
+  chapterCount     Int  @default(0)
+  freeChapterCount Int  @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  publishedAt DateTime?
+
+  author   User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  chapters Chapter[]
+  likes    Like[]
+  ratings  Rating[]
+  comments Comment[]
+  gifts    Gift[]
+  progress ReadProgress[]
+
+  @@index([status, publishedAt])
+  @@index([language, category, status])
+  @@index([authorId])
+}
+
+model Chapter {
+  id          String    @id @default(cuid())
+  storyId     String
+  index       Int
+  title       String
+  body        String? // plaintext for free chapters only
+  isPremium   Boolean   @default(false)
+  coinPrice   Int       @default(0)
+  wordCount   Int       @default(0)
+  status      String    @default("DRAFT") // DRAFT | PUBLISHED
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  publishedAt DateTime?
+
+  story       Story             @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  premiumBody PremiumBody?
+  unlocks     Unlock[]
+  progress    ReadProgress[]
+
+  @@unique([storyId, index])
+  @@index([storyId, status])
+}
+
+// Premium chapter text lives in its own table, encrypted, and is only read after
+// an unlock is verified server-side (PRD §8).
+model PremiumBody {
+  chapterId  String @id
+  ciphertext String
+  iv         String
+  authTag    String
+
+  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+}
+
+model Unlock {
+  id         String   @id @default(cuid())
+  userId     String
+  chapterId  String
+  coinsSpent Int
+  createdAt  DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, chapterId])
+  @@index([chapterId])
+}
+
+model Like {
+  id        String   @id @default(cuid())
+  userId    String
+  storyId   String
+  createdAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, storyId])
+}
+
+model Rating {
+  id        String   @id @default(cuid())
+  userId    String
+  storyId   String
+  stars     Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, storyId])
+}
+
+model Comment {
+  id        String    @id @default(cuid())
+  userId    String
+  storyId   String
+  body      String
+  createdAt DateTime  @default(now())
+  deletedAt DateTime?
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@index([storyId, createdAt])
+}
+
+model Follow {
+  id          String   @id @default(cuid())
+  followerId  String
+  followingId String
+  createdAt   DateTime @default(now())
+
+  follower  User @relation("Follower", fields: [followerId], references: [id], onDelete: Cascade)
+  following User @relation("Following", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@unique([followerId, followingId])
+  @@index([followingId])
+}
+
+model Gift {
+  id         String   @id @default(cuid())
+  fromUserId String
+  storyId    String
+  authorId   String
+  coins      Int
+  message    String?
+  createdAt  DateTime @default(now())
+
+  fromUser User  @relation("GiftSender", fields: [fromUserId], references: [id], onDelete: Cascade)
+  author   User  @relation("GiftAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  story    Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@index([authorId, createdAt])
+}
+
+model AuthorEarning {
+  id            String   @id @default(cuid())
+  authorId      String
+  source        String // UNLOCK | GIFT
+  grossCoins    Int
+  authorCoins   Int
+  platformCoins Int
+  referenceId   String
+  createdAt     DateTime @default(now())
+
+  author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([authorId, createdAt])
+}
+
+model PayoutRequest {
+  id                String    @id @default(cuid())
+  authorId          String
+  coins             Int
+  status            String    @default("REQUESTED") // REQUESTED | PROCESSING | PAID | REJECTED
+  bankAccountMasked String
+  ifsc              String
+  accountHolderName String
+  createdAt         DateTime  @default(now())
+  processedAt       DateTime?
+
+  author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([authorId, status])
+}
+
+model Kyc {
+  id                 String    @id @default(cuid())
+  userId             String    @unique
+  panHash            String    @unique
+  panCiphertext      String
+  panIv              String
+  panAuthTag         String
+  panLast4           String
+  status             String    @default("PENDING") // PENDING | VERIFIED | REJECTED
+  attempts           Int       @default(0)
+  lastAttemptAt      DateTime?
+  digilockerVerified Boolean   @default(false)
+  verifiedAt         DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ReadProgress {
+  id        String   @id @default(cuid())
+  userId    String
+  storyId   String
+  chapterId String
+  updatedAt DateTime @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story   Story   @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, storyId])
+}
+
+model Report {
+  id         String    @id @default(cuid())
+  reporterId String
+  targetType String // STORY | CHAPTER | COMMENT | USER
+  targetId   String
+  reason     String // COPYRIGHT | ABUSE | SPAM | ADULT | OTHER
+  details    String?
+  status     String    @default("OPEN") // OPEN | DISMISSED | ACTIONED
+  adminNote  String?
+  createdAt  DateTime  @default(now())
+  resolvedAt DateTime?
+
+  reporter User @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+}

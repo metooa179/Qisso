@@ -1,0 +1,65 @@
+/** @type {import('tailwindcss').Config} */
+export default {
+  content: ['./index.html', './src/**/*.{ts,tsx}'],
+  theme: {
+    extend: {
+      colors: {
+        ink: {
+          50: '#f7f4ef',
+          100: '#e9e2d6',
+          200: '#d2c5b0',
+          300: '#b3a086',
+          400: '#8d7455',
+          500: '#6b563d',
+          600: '#4f3f2d',
+          700: '#3a2e21',
+          800: '#271f17',
+          900: '#1b1611',
+          950: '#0f0c09',
+        },
+        saffron: {
+          50: '#fdf6ed',
+          100: '#f9e7cd',
+          200: '#f2cc9a',
+          300: '#e9ab63',
+          400: '#e08c3a',
+          500: '#d2711f',
+          600: '#b45616',
+          700: '#8f4015',
+          800: '#743517',
+          900: '#602d16',
+        },
+        leaf: {
+          400: '#7a9a6a',
+          500: '#5f8250',
+          600: '#4a6940',
+        },
+      },
+      fontFamily: {
+        display: ['"Fraunces"', '"Noto Serif Devanagari"', 'Georgia', 'serif'],
+        serif: ['"Noto Serif Devanagari"', '"Tiro Devanagari Hindi"', 'Georgia', 'serif'],
+        sans: [
+          '"Inter"',
+          '"Noto Sans Devanagari"',
+          '"Noto Sans Bengali"',
+          '"Noto Sans Tamil"',
+          '"Noto Sans Telugu"',
+          '"Noto Sans Kannada"',
+          '"Noto Sans Malayalam"',
+          '"Noto Sans Gujarati"',
+          '"Noto Sans Gurmukhi"',
+          '"Noto Sans Oriya"',
+          '"Noto Sans Arabic"',
+          'system-ui',
+          'sans-serif',
+        ],
+      },
+      boxShadow: {
+        card: '0 1px 2px rgba(27,22,17,.06), 0 8px 24px -12px rgba(27,22,17,.18)',
+        lift: '0 2px 6px rgba(27,22,17,.08), 0 18px 40px -18px rgba(27,22,17,.28)',
+      },
+      maxWidth: { prose: '42rem' },
+    },
+  },
+  plugins: [],
+};

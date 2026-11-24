@@ -1,0 +1,105 @@
+/**
+ * Single source of truth for the Katha economy, catalogue taxonomy and ad rules.
+ * Every platform (API, web, iOS/Android, desktop) reads these values from here so
+ * the price a reader sees is always the price the server charges.
+ */
+
+export const LANGUAGES = [
+  { code: 'hi', label: 'हिन्दी', english: 'Hindi' },
+  { code: 'en', label: 'English', english: 'English' },
+  { code: 'mr', label: 'मराठी', english: 'Marathi' },
+  { code: 'bn', label: 'বাংলা', english: 'Bengali' },
+  { code: 'ta', label: 'தமிழ்', english: 'Tamil' },
+  { code: 'te', label: 'తెలుగు', english: 'Telugu' },
+  { code: 'kn', label: 'ಕನ್ನಡ', english: 'Kannada' },
+  { code: 'ml', label: 'മലയാളം', english: 'Malayalam' },
+  { code: 'gu', label: 'ગુજરાતી', english: 'Gujarati' },
+  { code: 'pa', label: 'ਪੰਜਾਬੀ', english: 'Punjabi' },
+  { code: 'or', label: 'ଓଡ଼ିଆ', english: 'Odia' },
+  { code: 'ur', label: 'اردو', english: 'Urdu' },
+] as const;
+
+export type LanguageCode = (typeof LANGUAGES)[number]['code'];
+export const LANGUAGE_CODES = LANGUAGES.map((l) => l.code) as LanguageCode[];
+
+export const CATEGORIES = [
+  { slug: 'romance', label: 'रोमांस', english: 'Romance' },
+  { slug: 'thriller', label: 'रोमांच', english: 'Thriller' },
+  { slug: 'horror', label: 'डरावनी', english: 'Horror' },
+  { slug: 'fantasy', label: 'फ़ैंटेसी', english: 'Fantasy' },
+  { slug: 'drama', label: 'सामाजिक', english: 'Drama' },
+  { slug: 'historical', label: 'ऐतिहासिक', english: 'Historical' },
+  { slug: 'comedy', label: 'हास्य', english: 'Comedy' },
+  { slug: 'mystery', label: 'रहस्य', english: 'Mystery' },
+  { slug: 'spiritual', label: 'आध्यात्मिक', english: 'Spiritual' },
+  { slug: 'children', label: 'बाल कहानी', english: "Children's" },
+] as const;
+
+export type CategorySlug = (typeof CATEGORIES)[number]['slug'];
+export const CATEGORY_SLUGS = CATEGORIES.map((c) => c.slug) as CategorySlug[];
+
+export const ROLES = ['READER', 'WRITER', 'ADMIN'] as const;
+export type Role = (typeof ROLES)[number];
+
+export const STORY_STATUS = ['DRAFT', 'PUBLISHED', 'ARCHIVED'] as const;
+export type StoryStatus = (typeof STORY_STATUS)[number];
+
+export const CHAPTER_STATUS = ['DRAFT', 'PUBLISHED'] as const;
+export type ChapterStatus = (typeof CHAPTER_STATUS)[number];
+
+/** Coin packs. Prices are in paise so no floating point ever touches money. */
+export const COIN_PACKS = [
+  { id: 'pack-50', coins: 50, priceInPaise: 4900, label: '50 कॉइन' },
+  { id: 'pack-120', coins: 120, priceInPaise: 9900, label: '120 कॉइन' },
+  { id: 'pack-300', coins: 300, priceInPaise: 19900, label: '300 कॉइन' },
+  { id: 'pack-700', coins: 700, priceInPaise: 39900, label: '700 कॉइन' },
+] as const;
+
+export const ECONOMY = {
+  /** Author's share of every coin a reader spends, in basis points (70.00%). */
+  authorShareBps: 7000,
+  minChapterPrice: 0,
+  maxChapterPrice: 500,
+  giftOptions: [5, 10, 50] as const,
+  maxGiftCoins: 500,
+  /** Below this balance we show a top-up prompt instead of a hard error. */
+  lowBalanceThreshold: 10,
+} as const;
+
+/** Ad frequency rules from the PRD, applied identically on every platform. */
+export const ADS = {
+  bannerAtChapterEnd: true,
+  bannerEveryNStoriesInList: 6,
+  interstitialEveryNChapters: 3,
+  interstitialMinGapMs: 3 * 60 * 1000,
+} as const;
+
+export const KYC = {
+  panFormat: /^[A-Z]{5}[0-9]{4}[A-Z]$/,
+  /** Failed attempts before the account is locked out of KYC for a while. */
+  maxAttempts: 5,
+  attemptWindowMs: 24 * 60 * 60 * 1000,
+} as const;
+
+/** Split a coin amount into the author's and the platform's share. */
+export function splitCoins(grossCoins: number): { authorCoins: number; platformCoins: number } {
+  const safe = Math.max(0, Math.trunc(grossCoins));
+  const authorCoins = Math.floor((safe * ECONOMY.authorShareBps) / 10_000);
+  return { authorCoins, platformCoins: safe - authorCoins };
+}
+
+export function isValidChapterPrice(price: number): boolean {
+  return (
+    Number.isInteger(price) &&
+    price >= ECONOMY.minChapterPrice &&
+    price <= ECONOMY.maxChapterPrice
+  );
+}
+
+export function isLanguageCode(value: string): value is LanguageCode {
+  return (LANGUAGE_CODES as string[]).includes(value);
+}
+
+export function isCategorySlug(value: string): value is CategorySlug {
+  return (CATEGORY_SLUGS as string[]).includes(value);
+}

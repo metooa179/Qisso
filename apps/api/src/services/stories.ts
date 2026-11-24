@@ -1,0 +1,115 @@
+import type { Prisma } from '@prisma/client';
+import { prisma } from '../lib/db.js';
+import { notFound } from '../lib/errors.js';
+import { randomId } from '../lib/crypto.js';
+
+const authorSelect = { id: true, displayName: true, avatarUrl: true } as const;
+
+export const storyInclude = { author: { select: authorSelect } } as const;
+
+export function slugify(title: string): string {
+  const base = title
+    .toLowerCase()
+    // Devanagari and other Indic vowel signs are combining marks, not letters.
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  return base || 'katha';
+}
+
+export async function uniqueSlug(title: string): Promise<string> {
+  const base = slugify(title);
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const candidate = `${base}-${randomId(3)}`;
+    const clash = await prisma.story.findUnique({ where: { slug: candidate } });
+    if (!clash) return candidate;
+  }
+  return `${base}-${randomId(6)}`;
+}
+
+export async function findPublishedStoryBySlug(slug: string) {
+  const story = await prisma.story.findUnique({
+    where: { slug },
+    include: storyInclude,
+  });
+  if (!story || story.status !== 'PUBLISHED') throw notFound('Story not found');
+  return story;
+}
+
+export async function findStoryOrThrow(id: string) {
+  const story = await prisma.story.findUnique({ where: { id }, include: storyInclude });
+  if (!story) throw notFound('Story not found');
+  return story;
+}
+
+/** Recompute the denormalised chapter counters after a chapter changes state. */
+export async function refreshStoryCounters(storyId: string): Promise<void> {
+  const chapters = await prisma.chapter.findMany({
+    where: { storyId, status: 'PUBLISHED' },
+    select: { isPremium: true },
+  });
+  await prisma.story.update({
+    where: { id: storyId },
+    data: {
+      chapterCount: chapters.length,
+      freeChapterCount: chapters.filter((c) => !c.isPremium).length,
+    },
+  });
+}
+
+export async function discoverStories(params: {
+  q?: string;
+  language?: string;
+  category?: string;
+  sort: 'recent' | 'popular' | 'rating';
+  offset: number;
+  limit: number;
+}) {
+  const where: Prisma.StoryWhereInput = { status: 'PUBLISHED' };
+  if (params.language) where.language = params.language;
+  if (params.category) where.category = params.category;
+  if (params.q) {
+    where.OR = [
+      { title: { contains: params.q } },
+      { description: { contains: params.q } },
+      { author: { displayName: { contains: params.q } } },
+    ];
+  }
+
+  const take = params.limit + 1;
+
+  if (params.sort === 'rating') {
+    // Average rating is derived from two counters, so rank the strongest candidates
+    // in memory rather than adding a denormalised average column.
+    const candidates = await prisma.story.findMany({
+      where,
+      include: storyInclude,
+      orderBy: [{ ratingCount: 'desc' }, { likeCount: 'desc' }],
+      take: 200,
+    });
+    const ranked = candidates
+      .filter((s) => s.ratingCount > 0)
+      .sort(
+        (a, b) =>
+          b.ratingSum / b.ratingCount - a.ratingSum / a.ratingCount || b.ratingCount - a.ratingCount,
+      );
+    const page = ranked.slice(params.offset, params.offset + take);
+    return {
+      rows: page.slice(0, params.limit),
+      hasMore: page.length > params.limit,
+    };
+  }
+
+  const rows = await prisma.story.findMany({
+    where,
+    include: storyInclude,
+    orderBy:
+      params.sort === 'popular'
+        ? [{ readCount: 'desc' }, { likeCount: 'desc' }, { id: 'desc' }]
+        : [{ publishedAt: 'desc' }, { id: 'desc' }],
+    skip: params.offset,
+    take,
+  });
+
+  return { rows: rows.slice(0, params.limit), hasMore: rows.length > params.limit };
+}

@@ -1,0 +1,93 @@
+import Fastify, { type FastifyError, type FastifyInstance, type FastifyRequest } from 'fastify';
+import cors from '@fastify/cors';
+import rateLimit from '@fastify/rate-limit';
+import { config } from './config.js';
+import { registerAuth } from './lib/auth.js';
+import { AppError } from './lib/errors.js';
+import { authRoutes } from './routes/auth.js';
+import { storyRoutes } from './routes/stories.js';
+import { chapterRoutes } from './routes/chapters.js';
+import { engagementRoutes } from './routes/engagement.js';
+import { commerceRoutes } from './routes/commerce.js';
+import { authorRoutes } from './routes/authors.js';
+import { moderationRoutes } from './routes/moderation.js';
+
+export interface BuildOptions {
+  logger?: boolean;
+}
+
+export async function buildApp(options: BuildOptions = {}): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger:
+      options.logger === false || config.logLevel === 'silent'
+        ? false
+        : { level: config.logLevel },
+    trustProxy: true,
+    bodyLimit: 2 * 1024 * 1024,
+  });
+
+  app.setErrorHandler((error: FastifyError, req, reply) => {
+    if (error instanceof AppError) {
+      reply.code(error.status).send({ error: { code: error.code, message: error.message } });
+      return;
+    }
+    if (error.validation) {
+      reply
+        .code(400)
+        .send({ error: { code: 'validation_failed', message: error.message } });
+      return;
+    }
+    req.log.error({ err: error }, 'unhandled error');
+    reply.code(500).send({
+      error: {
+        code: 'internal_error',
+        message: config.isProduction ? 'Something went wrong' : error.message,
+      },
+    });
+  });
+
+  app.setNotFoundHandler((req, reply) => {
+    reply.code(404).send({
+      error: { code: 'not_found', message: `No route for ${req.method} ${req.url}` },
+    });
+  });
+
+
+  // Keep the raw JSON so the Razorpay webhook can be verified byte-for-byte.
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
+    (req as FastifyRequest & { rawBody?: string }).rawBody = body as string;
+    if (!body) return done(null, {});
+    try {
+      done(null, JSON.parse(body as string));
+    } catch {
+      done(new AppError(400, 'invalid_json', 'Request body is not valid JSON'), undefined);
+    }
+  });
+
+  await app.register(cors, {
+    origin: config.corsOrigin === '*' ? true : config.corsOrigin.split(','),
+    credentials: true,
+  });
+
+  await app.register(rateLimit, {
+    max: config.isTest ? 10_000 : 300,
+    timeWindow: '1 minute',
+    errorResponseBuilder: () => ({
+      error: { code: 'rate_limited', message: 'Too many requests. Please slow down.' },
+    }),
+  });
+
+  registerAuth(app);
+
+  app.get('/health', async () => ({ status: 'ok', service: 'katha-api', version: '0.1.0' }));
+
+  await app.register(authRoutes);
+  await app.register(storyRoutes);
+  await app.register(chapterRoutes);
+  await app.register(engagementRoutes);
+  await app.register(commerceRoutes);
+  await app.register(authorRoutes);
+  await app.register(moderationRoutes);
+
+  return app;
+}

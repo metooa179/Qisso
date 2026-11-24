@@ -1,0 +1,47 @@
+import Constants from 'expo-constants';
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
+import { ApiError, KathaClient } from '@katha/shared';
+
+const TOKEN_KEY = 'katha.token';
+const fallbackBaseUrl = Platform.select({
+  android: 'http://10.0.2.2:4000',
+  default: 'http://localhost:4000',
+});
+
+const extra = (Constants.expoConfig?.extra ?? {}) as { apiUrl?: string };
+export const API_URL = extra.apiUrl ?? fallbackBaseUrl;
+
+let cachedToken: string | null = null;
+
+export const tokenStore = {
+  get(): string | null {
+    return cachedToken;
+  },
+  async load(): Promise<string | null> {
+    if (Platform.OS === 'web') {
+      cachedToken = globalThis.localStorage?.getItem(TOKEN_KEY) ?? null;
+    } else {
+      cachedToken = await SecureStore.getItemAsync(TOKEN_KEY);
+    }
+    return cachedToken;
+  },
+  async set(token: string | null): Promise<void> {
+    cachedToken = token;
+    if (Platform.OS === 'web') {
+      if (token) globalThis.localStorage?.setItem(TOKEN_KEY, token);
+      else globalThis.localStorage?.removeItem(TOKEN_KEY);
+      return;
+    }
+    if (token) await SecureStore.setItemAsync(TOKEN_KEY, token);
+    else await SecureStore.deleteItemAsync(TOKEN_KEY);
+  },
+};
+
+export const api = new KathaClient({ baseUrl: API_URL, getToken: () => tokenStore.get() });
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) return error.message;
+  if (error instanceof Error) return error.message;
+  return 'कुछ गड़बड़ हो गई। फिर कोशिश करें।';
+}

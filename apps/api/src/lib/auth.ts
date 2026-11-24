@@ -1,0 +1,66 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { User } from '@prisma/client';
+import { prisma } from './db.js';
+import { verifyToken } from './crypto.js';
+import { forbidden, unauthorized } from './errors.js';
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  role: string;
+  displayName: string;
+  locale: string;
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    /** Populated by `app.authenticate`; null for anonymous requests. */
+    currentUser: AuthUser | null;
+  }
+}
+
+export async function loadUserFromRequest(req: FastifyRequest): Promise<AuthUser | null> {
+  const header = req.headers.authorization;
+  if (!header?.startsWith('Bearer ')) return null;
+  const payload = verifyToken(header.slice(7).trim());
+  if (!payload) return null;
+
+  const user: User | null = await prisma.user.findUnique({ where: { id: payload.sub } });
+  if (!user || user.banned) return null;
+  return {
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    displayName: user.displayName,
+    locale: user.locale,
+  };
+}
+
+export function registerAuth(app: FastifyInstance): void {
+  app.decorateRequest('currentUser', null);
+
+  app.decorate('authenticate', async (req: FastifyRequest): Promise<AuthUser> => {
+    const user = await loadUserFromRequest(req);
+    if (!user) throw unauthorized();
+    req.currentUser = user;
+    return user;
+  });
+
+  app.decorate(
+    'requireRole',
+    async (req: FastifyRequest, roles: string[]): Promise<AuthUser> => {
+      const user = await loadUserFromRequest(req);
+      if (!user) throw unauthorized();
+      if (!roles.includes(user.role)) throw forbidden();
+      req.currentUser = user;
+      return user;
+    },
+  );
+}
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    authenticate: (req: FastifyRequest) => Promise<AuthUser>;
+    requireRole: (req: FastifyRequest, roles: string[]) => Promise<AuthUser>;
+  }
+}

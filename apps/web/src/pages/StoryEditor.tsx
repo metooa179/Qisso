@@ -1,0 +1,366 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { CATEGORIES, ECONOMY, LANGUAGES, type StoryDetail } from '@katha/shared';
+import { Alert, Button, Field, Spinner, TextArea } from '../components/UI';
+import { api, errorMessage } from '../lib/api';
+import { useAuth } from '../lib/auth';
+
+interface ChapterRow {
+  id: string;
+  index: number;
+  title: string;
+  coinPrice: number;
+  status: string;
+}
+
+export function StoryEditor() {
+  const { storyId = '' } = useParams();
+  const isNew = storyId === 'new';
+  const navigate = useNavigate();
+  const { user, loading: authLoading } = useAuth();
+
+  const [meta, setMeta] = useState({
+    title: '',
+    description: '',
+    language: 'hi',
+    category: 'drama',
+    coverUrl: '',
+  });
+  const [story, setStory] = useState<StoryDetail | null>(null);
+  const [chapters, setChapters] = useState<ChapterRow[]>([]);
+  const [draft, setDraft] = useState({ title: '', body: '', coinPrice: '0' });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const load = useCallback(async () => {
+    if (isNew) return;
+    const mine = await api.myStories();
+    const found = mine.find((item) => item.id === storyId);
+    if (!found) throw new Error('कहानी नहीं मिली');
+    const detail = await api.getStory(found.slug);
+    setStory(detail);
+    setMeta({
+      title: detail.title,
+      description: detail.description,
+      language: detail.language,
+      category: detail.category,
+      coverUrl: detail.coverUrl ?? '',
+    });
+    setChapters(
+      detail.chapters.map((chapter) => ({
+        id: chapter.id,
+        index: chapter.index,
+        title: chapter.title,
+        coinPrice: chapter.coinPrice,
+        status: chapter.publishedAt ? 'PUBLISHED' : 'DRAFT',
+      })),
+    );
+  }, [isNew, storyId]);
+
+  useEffect(() => {
+    if (!user) return;
+    void load().catch((err) => setError(errorMessage(err)));
+  }, [user, load]);
+
+  if (authLoading) return <Spinner />;
+  if (!user) {
+    return (
+      <div className="card p-6 text-sm text-ink-600">
+        पहले{' '}
+        <Link className="font-medium text-saffron-700 underline" to="/login">
+          साइन इन
+        </Link>{' '}
+        करें।
+      </div>
+    );
+  }
+
+  async function createStory(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const created = await api.createStory({
+        ...meta,
+        coverUrl: meta.coverUrl.trim() || undefined,
+      });
+      navigate(`/write/${created.id}`, { replace: true });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveMeta(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await api.updateStory(storyId, { ...meta, coverUrl: meta.coverUrl.trim() || null });
+      setNotice('कहानी की जानकारी सहेजी गई।');
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addChapter(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await api.createChapter(storyId, {
+        title: draft.title,
+        body: draft.body,
+        coinPrice: Number(draft.coinPrice) || 0,
+      });
+      setDraft({ title: '', body: '', coinPrice: '0' });
+      setNotice('अध्याय जुड़ गया।');
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function publishChapter(chapterId: string) {
+    setBusy(true);
+    try {
+      await api.publishChapter(chapterId);
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function publishStory() {
+    setBusy(true);
+    try {
+      await api.publishStory(storyId);
+      setNotice('कहानी प्रकाशित हो गई!');
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (isNew) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-4">
+        <h1 className="text-2xl font-semibold">नई कहानी</h1>
+        <form className="card space-y-4 p-6" onSubmit={createStory}>
+          <Field
+            label="शीर्षक"
+            value={meta.title}
+            onChange={(event) => setMeta({ ...meta, title: event.target.value })}
+            placeholder="कहानी का नाम"
+            required
+            minLength={2}
+          />
+          <TextArea
+            label="परिचय"
+            value={meta.description}
+            onChange={(event) => setMeta({ ...meta, description: event.target.value })}
+            placeholder="कहानी किस बारे में है? 10–2000 अक्षर।"
+            required
+            minLength={10}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="label">भाषा</span>
+              <select
+                className="field"
+                value={meta.language}
+                onChange={(event) => setMeta({ ...meta, language: event.target.value })}
+              >
+                {LANGUAGES.map((language) => (
+                  <option key={language.code} value={language.code}>
+                    {language.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="label">श्रेणी</span>
+              <select
+                className="field"
+                value={meta.category}
+                onChange={(event) => setMeta({ ...meta, category: event.target.value })}
+              >
+                {CATEGORIES.map((category) => (
+                  <option key={category.slug} value={category.slug}>
+                    {category.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {error && <Alert>{error}</Alert>}
+          <Button type="submit" className="w-full" disabled={busy}>
+            कहानी बनाएँ
+          </Button>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <Link to="/write" className="text-xs text-ink-400 hover:text-ink-700">
+            ← लेखक डेस्क
+          </Link>
+          <h1 className="mt-1 text-2xl font-semibold">{meta.title || 'कहानी'}</h1>
+        </div>
+        <div className="flex gap-2">
+          {story && (
+            <Link to={`/story/${story.slug}`} className="btn-ghost">
+              पाठक की तरह देखें
+            </Link>
+          )}
+          {story?.status !== 'PUBLISHED' && (
+            <Button variant="accent" onClick={publishStory} disabled={busy || chapters.length === 0}>
+              कहानी प्रकाशित करें
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {error && <Alert>{error}</Alert>}
+      {notice && <Alert tone="info">{notice}</Alert>}
+
+      <div className="grid gap-5 lg:grid-cols-[1fr_1.1fr]">
+        <form className="card space-y-4 p-5" onSubmit={saveMeta}>
+          <h2 className="font-display text-lg font-semibold">कहानी की जानकारी</h2>
+          <Field
+            label="शीर्षक"
+            value={meta.title}
+            onChange={(event) => setMeta({ ...meta, title: event.target.value })}
+          />
+          <TextArea
+            label="परिचय"
+            value={meta.description}
+            onChange={(event) => setMeta({ ...meta, description: event.target.value })}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="label">भाषा</span>
+              <select
+                className="field"
+                value={meta.language}
+                onChange={(event) => setMeta({ ...meta, language: event.target.value })}
+              >
+                {LANGUAGES.map((language) => (
+                  <option key={language.code} value={language.code}>
+                    {language.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="label">श्रेणी</span>
+              <select
+                className="field"
+                value={meta.category}
+                onChange={(event) => setMeta({ ...meta, category: event.target.value })}
+              >
+                {CATEGORIES.map((category) => (
+                  <option key={category.slug} value={category.slug}>
+                    {category.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <Field
+            label="कवर इमेज URL (वैकल्पिक)"
+            value={meta.coverUrl}
+            onChange={(event) => setMeta({ ...meta, coverUrl: event.target.value })}
+            placeholder="https://…"
+          />
+          <Button type="submit" className="w-full" disabled={busy}>
+            सहेजें
+          </Button>
+        </form>
+
+        <div className="space-y-4">
+          <div className="card p-5">
+            <h2 className="font-display text-lg font-semibold">अध्याय</h2>
+            <ul className="mt-3 divide-y divide-ink-100">
+              {chapters.map((chapter) => (
+                <li key={chapter.id} className="flex items-center gap-3 py-2.5 text-sm">
+                  <span className="grid h-7 w-7 place-items-center rounded-md bg-ink-100 text-xs">
+                    {chapter.index}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">{chapter.title}</span>
+                  <span className="text-xs text-ink-400">
+                    {chapter.coinPrice > 0 ? `${chapter.coinPrice} कॉइन` : 'मुफ़्त'}
+                  </span>
+                  {chapter.status === 'PUBLISHED' ? (
+                    <span className="rounded-full bg-leaf-400/20 px-2 py-0.5 text-[10px] text-leaf-600">
+                      लाइव
+                    </span>
+                  ) : (
+                    <button
+                      className="btn-quiet text-xs"
+                      onClick={() => publishChapter(chapter.id)}
+                      disabled={busy}
+                    >
+                      प्रकाशित
+                    </button>
+                  )}
+                </li>
+              ))}
+              {chapters.length === 0 && (
+                <li className="py-3 text-xs text-ink-400">पहला अध्याय जोड़ें।</li>
+              )}
+            </ul>
+          </div>
+
+          <form className="card space-y-3 p-5" onSubmit={addChapter}>
+            <h2 className="font-display text-lg font-semibold">नया अध्याय</h2>
+            <Field
+              label="अध्याय का शीर्षक"
+              value={draft.title}
+              onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+              required
+              minLength={1}
+            />
+            <TextArea
+              label="पाठ"
+              value={draft.body}
+              onChange={(event) => setDraft({ ...draft, body: event.target.value })}
+              placeholder="कहानी यहाँ लिखें…"
+              required
+              minLength={20}
+            />
+            <Field
+              label={`कॉइन कीमत (0 = मुफ़्त, अधिकतम ${ECONOMY.maxChapterPrice})`}
+              type="number"
+              min={0}
+              max={ECONOMY.maxChapterPrice}
+              value={draft.coinPrice}
+              onChange={(event) => setDraft({ ...draft, coinPrice: event.target.value })}
+            />
+            <p className="text-xs text-ink-400">
+              प्रीमियम अध्याय का पाठ पाठक को तब तक नहीं भेजा जाता जब तक कॉइन से अनलॉक न हो।
+            </p>
+            <Button type="submit" className="w-full" disabled={busy}>
+              अध्याय जोड़ें
+            </Button>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,179 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Link, useLocalSearchParams } from 'expo-router';
+import type { StoryDetail } from '@katha/shared';
+import { api, errorMessage } from '../../src/api';
+import { useAuth } from '../../src/auth';
+import { categoryLabel, compactNumber, languageLabel } from '../../src/format';
+import { Button, Card, ErrorNote, Loading } from '../../src/ui';
+import { colors, radius, space, type } from '../../src/theme';
+
+export default function StoryScreen() {
+  const { slug } = useLocalSearchParams<{ slug: string }>();
+  const { user } = useAuth();
+  const [story, setStory] = useState<StoryDetail | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setStory(await api.getStory(String(slug)));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, [slug]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (error) return <ErrorNote message={error} />;
+  if (!story) return <Loading />;
+
+  const startIndex = story.chapters.find((chapter) => chapter.isUnlocked)?.index ?? 1;
+
+  async function toggleLike() {
+    if (!user) {
+      Alert.alert('साइन इन करें', 'पसंद करने के लिए साइन इन ज़रूरी है।');
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.likeStory(story!.id);
+      await load();
+    } catch (err) {
+      Alert.alert('त्रुटि', errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <View style={styles.hero}>
+        <View style={styles.chips}>
+          <Text style={styles.chip}>{languageLabel(story.language)}</Text>
+          <Text style={styles.chip}>{categoryLabel(story.category)}</Text>
+          {story.ratingAverage !== null && <Text style={styles.chip}>★ {story.ratingAverage}</Text>}
+        </View>
+        <Text style={styles.title}>{story.title}</Text>
+        <Text style={styles.description}>{story.description}</Text>
+        <View style={styles.heroActions}>
+          <Link
+            href={{
+              pathname: '/read/[storyId]/[index]',
+              params: { storyId: story.id, index: String(startIndex) },
+            }}
+            asChild
+          >
+            <Pressable style={styles.readButton}>
+              <Text style={styles.readButtonText}>पढ़ना शुरू करें</Text>
+            </Pressable>
+          </Link>
+          <Button
+            label={story.myReaction === 'LIKE' ? 'पसंद है' : 'पसंद करें'}
+            variant="ghost"
+            onPress={toggleLike}
+            busy={busy}
+          />
+        </View>
+      </View>
+
+      <Card style={{ gap: space(1) }}>
+        <Text style={type.title}>{story.author.displayName}</Text>
+        <Text style={type.caption}>
+          {story.chapterCount} अध्याय · {story.freeChapterCount} मुफ़्त · ♥ {compactNumber(story.likeCount)} ·
+          👁 {compactNumber(story.readCount)}
+        </Text>
+      </Card>
+
+      <Text style={styles.section}>अध्याय</Text>
+      <View style={{ gap: space(2) }}>
+        {story.chapters.map((chapter) => (
+          <View key={chapter.id} style={styles.chapter}>
+            <View style={styles.chapterIndex}>
+              <Text style={styles.chapterIndexText}>{chapter.index}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.chapterTitle}>{chapter.title}</Text>
+              <Text style={type.caption}>
+                {chapter.wordCount} शब्द ·{' '}
+                {chapter.isUnlocked ? 'खुला है' : `लॉक · ${chapter.coinPrice} कॉइन`}
+              </Text>
+            </View>
+            {chapter.isUnlocked ? (
+              <Link
+                href={{
+                  pathname: '/read/[storyId]/[index]',
+                  params: { storyId: story.id, index: String(chapter.index) },
+                }}
+                asChild
+              >
+                <Pressable style={styles.chapterAction}>
+                  <Text style={styles.chapterActionText}>पढ़ें</Text>
+                </Pressable>
+              </Link>
+            ) : (
+              <Text style={styles.locked}>🔒</Text>
+            )}
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.paper },
+  content: { padding: space(4), gap: space(3), paddingBottom: space(10) },
+  hero: { backgroundColor: '#3f6b4a', borderRadius: radius.lg, padding: space(5), gap: space(2) },
+  chips: { flexDirection: 'row', gap: space(2) },
+  chip: {
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    color: '#fff',
+    fontSize: 11,
+    paddingHorizontal: space(2),
+    paddingVertical: space(1),
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  title: { color: '#fff', fontSize: 24, fontWeight: '700' },
+  description: { color: 'rgba(255,255,255,0.86)', fontSize: 14, lineHeight: 21 },
+  heroActions: { flexDirection: 'row', gap: space(2), marginTop: space(2) },
+  readButton: {
+    backgroundColor: '#fff',
+    paddingVertical: space(2.5),
+    paddingHorizontal: space(5),
+    borderRadius: radius.sm,
+  },
+  readButtonText: { color: colors.ink, fontWeight: '700', fontSize: 14 },
+  section: { ...type.title, marginTop: space(2) },
+  chapter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space(3),
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.md,
+    padding: space(3),
+  },
+  chapterIndex: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: '#f2ece2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chapterIndexText: { fontSize: 12, color: colors.inkSoft },
+  chapterTitle: { fontSize: 15, fontWeight: '600', color: colors.ink },
+  chapterAction: {
+    backgroundColor: colors.ink,
+    paddingHorizontal: space(3),
+    paddingVertical: space(1.5),
+    borderRadius: radius.sm,
+  },
+  chapterActionText: { color: '#fff', fontSize: 12, fontWeight: '600' },
+  locked: { fontSize: 16 },
+});
