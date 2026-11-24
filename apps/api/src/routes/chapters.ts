@@ -131,7 +131,18 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
     const viewer = await loadUserFromRequest(req);
     const chapter = await prisma.chapter.findUnique({
       where: { storyId_index: { storyId, index: chapterIndex } },
-      include: { story: { select: { authorId: true, status: true } }, premiumBody: true },
+      include: {
+        story: {
+          select: {
+            authorId: true,
+            status: true,
+            slug: true,
+            title: true,
+            author: { select: { id: true, displayName: true, avatarUrl: true } },
+          },
+        },
+        premiumBody: true,
+      },
     });
     if (!chapter || chapter.status !== 'PUBLISHED') throw notFound('Chapter not found');
 
@@ -177,6 +188,9 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
       locked: !unlocked,
       nextChapterIndex: neighbours[position + 1]?.index ?? null,
       previousChapterIndex: neighbours[position - 1]?.index ?? null,
+      storySlug: chapter.story.slug,
+      storyTitle: chapter.story.title,
+      author: chapter.story.author,
     };
   });
 

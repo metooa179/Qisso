@@ -175,6 +175,34 @@ async function main(): Promise<void> {
     update: {},
   });
 
+  const admin = await prisma.user.upsert({
+    where: { email: 'admin@katha.app' },
+    create: {
+      email: 'admin@katha.app',
+      passwordHash,
+      displayName: 'कथा एडमिन',
+      role: 'ADMIN',
+      locale: 'hi',
+      wallet: { create: {} },
+    },
+    update: { role: 'ADMIN' },
+  });
+
+  await prisma.kyc.upsert({
+    where: { userId: writer.id },
+    create: {
+      userId: writer.id,
+      panHash: 'seed-pan-hash',
+      panCiphertext: 'seed',
+      panIv: 'seed',
+      panAuthTag: 'seed',
+      panLast4: '2345',
+      status: 'VERIFIED',
+      verifiedAt: new Date(),
+    },
+    update: {},
+  });
+
   for (const story of STORIES) {
     const slug = `${story.title
       .toLowerCase()
@@ -239,6 +267,38 @@ async function main(): Promise<void> {
     await prisma.like.create({ data: { userId: reader.id, storyId: created.id } });
   }
 
+  const pendingPayout = await prisma.payoutRequest.findFirst({
+    where: { authorId: writer.id, status: 'REQUESTED' },
+  });
+  if (!pendingPayout) {
+    await prisma.payoutRequest.create({
+      data: {
+        authorId: writer.id,
+        coins: 350,
+        status: 'REQUESTED',
+        bankAccountMasked: '****4321',
+        ifsc: 'HDFC0001234',
+        accountHolderName: 'कथा लेखक',
+      },
+    });
+  }
+
+  const firstStory = await prisma.story.findFirst({ where: { authorId: writer.id } });
+  if (firstStory) {
+    const openReport = await prisma.report.findFirst({ where: { status: 'OPEN' } });
+    if (!openReport) {
+      await prisma.report.create({
+        data: {
+          reporterId: reader.id,
+          targetType: 'STORY',
+          targetId: firstStory.id,
+          reason: 'COPYRIGHT',
+          details: 'इस कहानी का कुछ हिस्सा कहीं और प्रकाशित सामग्री से मिलता है।',
+        },
+      });
+    }
+  }
+
   await prisma.follow.upsert({
     where: { followerId_followingId: { followerId: reader.id, followingId: writer.id } },
     create: { followerId: reader.id, followingId: writer.id },
@@ -248,6 +308,7 @@ async function main(): Promise<void> {
   console.log('Seed complete.');
   console.log(`  writer: lekhak@katha.app / ${PASSWORD}`);
   console.log(`  reader: pathak@katha.app / ${PASSWORD} (120 coins)`);
+  console.log(`  admin:  ${admin.email} / ${PASSWORD}`);
 }
 
 main()

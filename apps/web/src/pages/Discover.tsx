@@ -1,20 +1,41 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { ADS, CATEGORIES, LANGUAGES, type StorySummary } from '@katha/shared';
 import { AdSlot } from '../components/AdSlot';
+import { Cover } from '../components/Cover';
 import { Icon } from '../components/Icon';
-import { StoryCard } from '../components/StoryCard';
+import { StoryCard, StoryRow } from '../components/StoryCard';
 import { EmptyState, Spinner } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
+import { useAuth } from '../lib/auth';
+import { compactNumber } from '../lib/format';
+
+type Tab = 'for-you' | 'categories';
 
 export function Discover() {
+  const location = useLocation();
+  const { user } = useAuth();
+  const searchRef = useRef<HTMLInputElement | null>(null);
+
+  const [tab, setTab] = useState<Tab>('for-you');
   const [stories, setStories] = useState<StorySummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [language, setLanguage] = useState('');
   const [category, setCategory] = useState('');
-  const [sort, setSort] = useState<'recent' | 'popular' | 'rating'>('recent');
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [sort, setSort] = useState<'recent' | 'popular' | 'rating'>('popular');
+  const [continueStory, setContinueStory] = useState<{ story: StorySummary; index: number } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    const state = location.state as { focusSearch?: boolean } | null;
+    if (state?.focusSearch) {
+      setTab('categories');
+      searchRef.current?.focus();
+    }
+  }, [location.state]);
 
   useEffect(() => {
     let cancelled = false;
@@ -29,9 +50,7 @@ export function Discover() {
         limit: 24,
       })
       .then((page) => {
-        if (cancelled) return;
-        setStories(page.items);
-        setCursor(page.nextCursor);
+        if (!cancelled) setStories(page.items);
       })
       .catch((err) => !cancelled && setError(errorMessage(err)))
       .finally(() => !cancelled && setLoading(false));
@@ -40,142 +59,227 @@ export function Discover() {
     };
   }, [query, language, category, sort]);
 
+  useEffect(() => {
+    if (!user) {
+      setContinueStory(null);
+      return;
+    }
+    void api
+      .library()
+      .then((items) => {
+        const first = items[0];
+        if (first) setContinueStory({ story: first, index: first.lastChapter.index });
+      })
+      .catch(() => setContinueStory(null));
+  }, [user]);
+
+  const premium = useMemo(
+    () => stories.filter((story) => story.chapterCount > story.freeChapterCount).slice(0, 8),
+    [stories],
+  );
+
   const languageOptions = useMemo(
-    () => [
-      { code: '', label: 'सभी भाषाएँ' },
-      ...LANGUAGES.map((l) => ({ code: l.code, label: l.label })),
-    ],
+    () => [{ code: '', label: 'सभी भाषाएँ' }, ...LANGUAGES.map((l) => ({ code: l.code, label: l.label }))],
     [],
   );
 
   return (
-    <div className="space-y-8">
-      <section className="relative overflow-hidden rounded-3xl bg-ink-900 px-6 py-12 text-ink-50 sm:px-10">
-        <div
-          className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full opacity-40 blur-3xl"
-          style={{ background: 'radial-gradient(circle, #e08c3a 0%, transparent 70%)' }}
-        />
-        <div className="relative max-w-2xl">
-          <p className="eyebrow text-saffron-300">भारतीय भाषाओं की कहानियाँ</p>
-          <h1 className="mt-3 font-display text-4xl leading-[1.1] sm:text-5xl">
-            हर भाषा में एक कहानी,
-            <br />
-            हर कहानी में एक दुनिया।
-          </h1>
-          <p className="mt-4 max-w-xl text-sm leading-relaxed text-ink-200">
-            नए लेखक लिखते हैं, पाठक पढ़ते हैं, और पसंदीदा अध्याय खोलने पर कमाई सीधे लेखक तक
-            पहुँचती है।
-          </p>
+    <div className="space-y-5">
+      <div className="flex items-center gap-6 border-b border-ink-200 text-sm font-semibold">
+        {(
+          [
+            { id: 'for-you', label: 'आपके लिए' },
+            { id: 'categories', label: 'श्रेणी' },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            onClick={() => setTab(item.id)}
+            className={`-mb-px border-b-2 pb-2.5 transition ${
+              tab === item.id
+                ? 'border-saffron-500 text-saffron-600'
+                : 'border-transparent text-ink-500 hover:text-ink-800'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
 
-          <div className="mt-6 flex items-center gap-2 rounded-full bg-white/95 p-1.5 shadow-lg">
-            <span className="pl-3 text-ink-400">
-              <Icon name="search" size={16} />
+      {error && <p className="text-sm text-coral-400">{error}</p>}
+
+      {tab === 'for-you' ? (
+        <div className="space-y-6">
+          <Link
+            to="/wallet"
+            className="relative block overflow-hidden rounded-2xl border border-gold-500/30 bg-gradient-to-r from-[#20180b] via-[#2a1f10] to-[#151013] p-5"
+          >
+            <div className="relative z-10 max-w-[70%]">
+              <p className="text-[10px] uppercase tracking-[0.2em] text-gold-400">
+                एक्सक्लूसिव प्रतिलिपि ट्रॉफ़ी
+              </p>
+              <h2 className="mt-2 font-display text-2xl font-semibold text-gold-400">
+                प्रतिलिपि लेखन अवॉर्ड
+              </h2>
+              <p className="mt-1 text-xs text-gold-400/80">सीज़न 3 · आज ही भाग लें</p>
+              <span className="mt-3 inline-flex rounded-full border border-gold-500/50 px-3 py-1 text-[11px] font-semibold text-gold-400">
+                आज ही भाग लें
+              </span>
+            </div>
+            <span
+              aria-hidden="true"
+              className="absolute -right-2 top-1/2 -translate-y-1/2 text-gold-500/25"
+            >
+              <Icon name="diamond" size={92} />
             </span>
+          </Link>
+
+          {premium.length > 0 && (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-gold-400">
+                  <Icon name="diamond" size={16} /> प्रतिलिपि प्रीमियम
+                </h2>
+                <Link to="/library" className="flex items-center gap-1 text-xs text-ink-500">
+                  और <Icon name="chevronRight" size={12} />
+                </Link>
+              </div>
+              <div className="no-scrollbar -mx-3 flex gap-3 overflow-x-auto px-3 pb-1 sm:mx-0 sm:px-0">
+                {premium.map((story) => (
+                  <div key={story.id} className="w-[116px] shrink-0">
+                    <StoryCard story={story} />
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-semibold text-ink-900">आपके लिए कहानियाँ</h2>
+              <button
+                onClick={() => setTab('categories')}
+                className="text-xs font-semibold text-saffron-600"
+              >
+                सभी देखें
+              </button>
+            </div>
+
+            {loading && <Spinner />}
+            {!loading && stories.length === 0 && (
+              <EmptyState title="अभी कोई कहानी प्रकाशित नहीं है" hint="पहली कहानी लिखकर शुरुआत करें।" />
+            )}
+
+            <div className="space-y-2.5">
+              {stories.map((story, index) => (
+                <Fragment key={story.id}>
+                  <StoryRow story={story} />
+                  {ADS.bannerAtChapterEnd && (index + 1) % ADS.bannerEveryNStoriesInList === 0 && (
+                    <AdSlot placement="list" />
+                  )}
+                </Fragment>
+              ))}
+            </div>
+          </section>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2 rounded-full border border-ink-300 bg-ink-100 px-3 py-2">
+            <Icon name="search" size={16} className="text-ink-500" />
             <input
+              ref={searchRef}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="कहानी, लेखक या शब्द खोजें"
-              className="w-full bg-transparent py-2 text-sm text-ink-900 placeholder:text-ink-400 focus:outline-none"
+              className="w-full bg-transparent text-sm text-ink-900 placeholder:text-ink-400 focus:outline-none"
               aria-label="खोजें"
             />
-            <select
-              value={sort}
-              onChange={(event) => setSort(event.target.value as typeof sort)}
-              className="hidden shrink-0 rounded-full bg-ink-100 px-3 py-1.5 text-xs text-ink-700 focus:outline-none sm:block"
-              aria-label="क्रम"
-            >
-              <option value="recent">नई</option>
-              <option value="popular">लोकप्रिय</option>
-              <option value="rating">रेटिंग</option>
-            </select>
+            {query && (
+              <button onClick={() => setQuery('')} className="text-xs text-ink-500">
+                ✕
+              </button>
+            )}
           </div>
-        </div>
-      </section>
 
-      <section className="space-y-3">
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          {languageOptions.map((option) => (
-            <button
-              key={option.code}
-              onClick={() => setLanguage(option.code)}
-              className={`chip ${language === option.code ? 'chip-active' : ''}`}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          <button
-            onClick={() => setCategory('')}
-            className={`chip ${category === '' ? 'chip-active' : ''}`}
-          >
-            सभी श्रेणियाँ
-          </button>
-          {CATEGORIES.map((item) => (
-            <button
-              key={item.slug}
-              onClick={() => setCategory(item.slug)}
-              className={`chip ${category === item.slug ? 'chip-active' : ''}`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      </section>
+          <div className="no-scrollbar -mx-3 flex gap-2 overflow-x-auto px-3 sm:mx-0 sm:px-0">
+            {languageOptions.map((option) => (
+              <button
+                key={option.code || 'all'}
+                onClick={() => setLanguage(option.code)}
+                className={`chip ${language === option.code ? 'chip-active' : ''}`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
 
-      {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error} — क्या API चल रहा है? <code className="text-xs">npm run dev:api</code>
+          <div className="no-scrollbar -mx-3 flex gap-2 overflow-x-auto px-3 sm:mx-0 sm:px-0">
+            <button
+              onClick={() => setCategory('')}
+              className={`chip ${category === '' ? 'chip-active' : ''}`}
+            >
+              सभी श्रेणियाँ
+            </button>
+            {CATEGORIES.map((item) => (
+              <button
+                key={item.slug}
+                onClick={() => setCategory(item.slug)}
+                className={`chip ${category === item.slug ? 'chip-active' : ''}`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-2 text-xs text-ink-500">
+            क्रम:
+            {(
+              [
+                { id: 'recent', label: 'नई' },
+                { id: 'popular', label: 'लोकप्रिय' },
+                { id: 'rating', label: 'रेटिंग' },
+              ] as const
+            ).map((option) => (
+              <button
+                key={option.id}
+                onClick={() => setSort(option.id)}
+                className={`rounded-full px-2.5 py-1 ${
+                  sort === option.id ? 'bg-ink-200 text-ink-900' : 'hover:text-ink-800'
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+            <span className="ml-auto">{compactNumber(stories.length)} कहानियाँ</span>
+          </div>
+
+          {loading && <Spinner />}
+          {!loading && stories.length === 0 && (
+            <EmptyState title="इस फ़िल्टर में कुछ नहीं मिला" hint="भाषा या श्रेणी बदलकर देखें।" />
+          )}
+
+          <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-5">
+            {stories.map((story) => (
+              <StoryCard key={story.id} story={story} />
+            ))}
+          </div>
         </div>
       )}
 
-      {loading ? (
-        <Spinner />
-      ) : stories.length === 0 ? (
-        <EmptyState
-          title="कोई कहानी नहीं मिली"
-          hint="फ़िल्टर बदलकर देखें, या पहली कहानी आप ही लिख दें।"
-        />
-      ) : (
-        <>
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {stories.map((story, index) => (
-              <Fragment key={story.id}>
-                <StoryCard story={story} />
-                {(index + 1) % ADS.bannerEveryNStoriesInList === 0 &&
-                  index !== stories.length - 1 && (
-                    <AdSlot placement="list" className="sm:col-span-2 lg:col-span-3" />
-                  )}
-              </Fragment>
-            ))}
-          </div>
-          {cursor && (
-            <div className="flex justify-center pt-2">
-              <button
-                className="btn-ghost"
-                onClick={() => {
-                  setLoading(true);
-                  void api
-                    .discover({
-                      q: query || undefined,
-                      language: language || undefined,
-                      category: category || undefined,
-                      sort,
-                      limit: 24,
-                      cursor,
-                    })
-                    .then((page) => {
-                      setStories((current) => [...current, ...page.items]);
-                      setCursor(page.nextCursor);
-                    })
-                    .finally(() => setLoading(false));
-                }}
-              >
-                और कहानियाँ देखें
-              </button>
+      {continueStory && (
+        <div className="fixed inset-x-0 bottom-[72px] z-20 mx-auto max-w-5xl px-3 pb-2">
+          <Link
+            to={`/read/${continueStory.story.id}/${continueStory.index}`}
+            className="flex items-center gap-3 rounded-xl border border-ink-300 bg-ink-200/95 px-3 py-2 shadow-lift backdrop-blur"
+          >
+            <Cover story={continueStory.story} size="sm" className="w-8" />
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] text-ink-500">अगला भाग पढ़ना जारी रखें</p>
+              <p className="truncate text-sm font-semibold text-ink-900">{continueStory.story.title}</p>
             </div>
-          )}
-        </>
+            <span className="text-xs font-semibold text-saffron-600">पढ़िए</span>
+          </Link>
+        </div>
       )}
     </div>
   );

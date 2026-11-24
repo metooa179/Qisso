@@ -1,16 +1,20 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import {
-  ECONOMY,
-  type ChapterSummary,
-  type CommentView,
-  type StoryDetail,
-} from '@katha/shared';
+import type { StoryDetail } from '@katha/shared';
+import { Alert, Avatar, Spinner } from '../components/UI';
+import { Cover } from '../components/Cover';
 import { Icon } from '../components/Icon';
-import { Alert, Avatar, Button, CoinPill, Modal, Spinner } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { categoryLabel, compactNumber, coverGradient, languageLabel, relativeDate } from '../lib/format';
+import { categoryLabel, compactNumber, languageLabel, relativeDate } from '../lib/format';
+
+const SEASON_SIZE = 100;
+
+/** Reading time estimate: ~220 Devanagari words a minute. */
+function readingTime(wordCount: number): string {
+  const minutes = Math.max(1, Math.round(wordCount / 220));
+  return minutes >= 60 ? `${Math.round(minutes / 60)} घंटे` : `${minutes} मिनट`;
+}
 
 export function StoryPage() {
   const { slug = '' } = useParams();
@@ -18,20 +22,21 @@ export function StoryPage() {
   const { user } = useAuth();
 
   const [story, setStory] = useState<StoryDetail | null>(null);
-  const [comments, setComments] = useState<CommentView[]>([]);
-  const [comment, setComment] = useState('');
   const [error, setError] = useState('');
+  const [season, setSeason] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [giftOpen, setGiftOpen] = useState(false);
-  const [giftCoins, setGiftCoins] = useState<number>(ECONOMY.giftOptions[0]);
   const [notice, setNotice] = useState('');
+  const [expanded, setExpanded] = useState(false);
 
   const load = useCallback(async () => {
+    setError('');
     try {
       const detail = await api.getStory(slug);
       setStory(detail);
-      const page = await api.comments(detail.id);
-      setComments(page.items);
+      const published = detail.chapters.filter((chapter) => chapter.publishedAt);
+      const firstUnread = published.find((chapter) => !chapter.isUnlocked && chapter.isPremium);
+      const target = firstUnread ?? published[0];
+      if (target) setSeason(Math.floor((target.index - 1) / SEASON_SIZE));
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -41,313 +46,272 @@ export function StoryPage() {
     void load();
   }, [load]);
 
-  if (error) return <Alert>{error}</Alert>;
+  const seasons = useMemo(() => {
+    if (!story) return [] as StoryDetail['chapters'][];
+    const groups: StoryDetail['chapters'][] = [];
+    for (let start = 0; start < story.chapters.length; start += SEASON_SIZE) {
+      groups.push(story.chapters.slice(start, start + SEASON_SIZE));
+    }
+    return groups;
+  }, [story]);
+
+  const activeChapters = seasons[season] ?? [];
+  const firstChapter = activeChapters[0];
+
+  const tags = useMemo(() => {
+    if (!story) return [];
+    return [
+      `#${categoryLabel(story.category)}`,
+      `#${languageLabel(story.language)}`,
+      story.chapterCount > story.freeChapterCount ? '#प्रीमियम' : '#मुफ़्त',
+      '#कथा_ओरिजिनल',
+    ];
+  }, [story]);
+
+  async function toggleLibrary() {
+    if (!story) return;
+    if (!user) {
+      navigate('/login', { state: { next: `/story/${story.slug}` } });
+      return;
+    }
+    const index = firstChapter?.index ?? 1;
+    navigate(`/read/${story.id}/${index}`);
+  }
+
+  async function follow() {
+    if (!story) return;
+    if (!user) {
+      navigate('/login', { state: { next: `/story/${story.slug}` } });
+      return;
+    }
+    setBusy(true);
+    try {
+      await api.followAuthor(story.author.id);
+      await load();
+    } catch (err) {
+      setNotice(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (error) {
+    return (
+      <div className="space-y-4">
+        <Alert>{error}</Alert>
+        <Link to="/" className="btn-ghost">
+          होम पर लौटें
+        </Link>
+      </div>
+    );
+  }
   if (!story) return <Spinner />;
 
-  const firstChapter = story.chapters[0];
-  const firstUnlocked = story.chapters.find((chapter) => chapter.isUnlocked);
-
-  const requireAuth = (): boolean => {
-    if (user) return true;
-    navigate('/login', { state: { next: `/story/${slug}` } });
-    return false;
-  };
-
-  async function toggleLike() {
-    if (!requireAuth()) return;
-    setBusy(true);
-    try {
-      const result = await api.likeStory(story!.id);
-      setStory({ ...story!, myReaction: result.liked ? 'LIKE' : null, likeCount: result.likeCount });
-    } catch (err) {
-      setNotice(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function toggleFollow() {
-    if (!requireAuth()) return;
-    setBusy(true);
-    try {
-      const result = await api.followAuthor(story!.author.id);
-      setStory({ ...story!, isFollowingAuthor: result.following });
-    } catch (err) {
-      setNotice(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function unlock(chapter: ChapterSummary) {
-    if (!requireAuth()) return;
-    setBusy(true);
-    setNotice('');
-    try {
-      await api.unlockChapter(chapter.id);
-      await load();
-      navigate(`/read/${story!.id}/${chapter.index}`);
-    } catch (err) {
-      setNotice(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function rate(stars: number) {
-    if (!requireAuth()) return;
-    try {
-      const result = await api.rateStory(story!.id, stars);
-      setStory({
-        ...story!,
-        myRating: result.myRating,
-        ratingAverage: result.ratingAverage,
-        ratingCount: result.ratingCount,
-      });
-    } catch (err) {
-      setNotice(errorMessage(err));
-    }
-  }
-
-  async function sendGift() {
-    if (!requireAuth()) return;
-    setBusy(true);
-    try {
-      await api.gift(story!.id, giftCoins);
-      setGiftOpen(false);
-      setNotice(`लेखक को ${giftCoins} कॉइन की भेंट पहुँच गई। धन्यवाद!`);
-    } catch (err) {
-      setNotice(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function postComment() {
-    if (!requireAuth() || !comment.trim()) return;
-    setBusy(true);
-    try {
-      const created = await api.addComment(story!.id, comment.trim());
-      setComments((current) => [created, ...current]);
-      setComment('');
-    } catch (err) {
-      setNotice(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const totalWords = story.chapters.reduce((sum, chapter) => sum + chapter.wordCount, 0);
 
   return (
-    <div className="space-y-8">
-      <section className="card overflow-hidden">
-        <div
-          className="relative px-6 pb-8 pt-10 text-white sm:px-10"
-          style={
-            story.coverUrl
-              ? { backgroundImage: `url(${story.coverUrl})`, backgroundSize: 'cover' }
-              : { background: coverGradient(story.id) }
-          }
-        >
-          <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-transparent" />
-          <div className="relative">
-            <div className="flex flex-wrap items-center gap-2 text-[11px]">
-              <span className="rounded-full bg-white/20 px-2.5 py-1 backdrop-blur">
-                {languageLabel(story.language)}
-              </span>
-              <span className="rounded-full bg-white/20 px-2.5 py-1 backdrop-blur">
+    <div className="mx-auto max-w-3xl space-y-4 pb-24">
+      <button onClick={() => navigate(-1)} className="btn-quiet -ml-2 px-2 text-sm">
+        <Icon name="arrowLeft" size={16} /> वापस
+      </button>
+
+      <section className="card p-4 sm:p-5">
+        <div className="flex gap-4">
+          <Cover story={story} size="lg" className="w-[104px] shrink-0 sm:w-[124px]" />
+          <div className="min-w-0 flex-1">
+            <h1 className="font-display text-xl font-semibold leading-tight text-ink-900 sm:text-2xl">
+              {story.title}
+            </h1>
+            <Link
+              to={`/author/${story.author.id}`}
+              className="mt-2 inline-flex items-center gap-2 text-sm text-ink-600"
+            >
+              <Avatar name={story.author.displayName} size={22} />
+              <span className="truncate">{story.author.displayName}</span>
+            </Link>
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              <span className="rounded-full border border-ink-300 px-3 py-1 text-[11px] text-ink-600">
                 {categoryLabel(story.category)}
               </span>
-              {story.ratingAverage !== null && (
-                <span className="rounded-full bg-white/20 px-2.5 py-1 backdrop-blur">
-                  ★ {story.ratingAverage} · {story.ratingCount}
+              <span className="rounded-full border border-ink-300 px-3 py-1 text-[11px] text-ink-600">
+                {languageLabel(story.language)}
+              </span>
+              {story.status === 'PUBLISHED' && (
+                <span className="rounded-full border border-emerald-500/40 px-3 py-1 text-[11px] text-emerald-400">
+                  प्रकाशित
                 </span>
               )}
             </div>
-            <h1 className="mt-4 max-w-2xl font-display text-3xl leading-tight sm:text-4xl">
-              {story.title}
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-white/80">
-              {story.description}
-            </p>
-            <div className="mt-5 flex flex-wrap items-center gap-2">
-              {firstChapter && (
-                <Link
-                  to={`/read/${story.id}/${(firstUnlocked ?? firstChapter).index}`}
-                  className="btn bg-white text-ink-900 hover:bg-ink-100"
-                >
-                  {story.chapters.some((c) => c.isUnlocked) ? 'पढ़ना जारी रखें' : 'पहला अध्याय पढ़ें'}
-                </Link>
-              )}
-              <button
-                className="btn border border-white/30 bg-white/10 text-white hover:bg-white/20"
-                onClick={toggleLike}
-                disabled={busy}
-              >
-                <Icon name="heart" size={14} filled={story.myReaction === 'LIKE'} />
-                {story.myReaction === 'LIKE' ? 'पसंद है' : 'पसंद करें'} ·{' '}
-                {compactNumber(story.likeCount)}
-              </button>
-              <button
-                className="btn border border-white/30 bg-white/10 text-white hover:bg-white/20"
-                onClick={toggleFollow}
-                disabled={busy}
-              >
-                {story.isFollowingAuthor ? 'फ़ॉलो कर रहे हैं' : 'लेखक को फ़ॉलो करें'}
-              </button>
-              {user?.id !== story.author.id && (
-                <button
-                  className="btn border border-white/30 bg-white/10 text-white hover:bg-white/20"
-                  onClick={() => (requireAuth() ? setGiftOpen(true) : undefined)}
-                >
-                  भेंट दें
-                </button>
-              )}
-            </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink-100 px-6 py-4 text-sm text-ink-500 sm:px-10">
-          <div className="flex items-center gap-2">
-            <Avatar name={story.author.displayName} size={32} />
-            <span>
-              <span className="block font-medium text-ink-800">{story.author.displayName}</span>
-              <span className="text-xs text-ink-400">लेखक · {relativeDate(story.publishedAt)}</span>
-            </span>
+        <div className="mt-4 grid grid-cols-3 divide-x divide-ink-200 border-y border-ink-200 py-3 text-center">
+          <div>
+            <p className="flex items-center justify-center gap-1 font-display text-lg font-semibold text-ink-900">
+              <Icon name="star" size={14} filled className="text-gold-400" />
+              {story.ratingAverage !== null ? story.ratingAverage.toFixed(1) : '—'}
+            </p>
+            <p className="mt-0.5 text-[11px] text-ink-500">({compactNumber(story.ratingCount)})</p>
           </div>
-          <div className="flex items-center gap-3 text-xs">
-            <span>{story.chapterCount} अध्याय</span>
-            <span>{story.freeChapterCount} मुफ़्त</span>
-            <span className="inline-flex items-center gap-1">
-              <Icon name="eye" size={13} /> {compactNumber(story.readCount)}
-            </span>
+          <div>
+            <p className="font-display text-lg font-semibold text-ink-900">{readingTime(totalWords)}</p>
+            <p className="mt-0.5 text-[11px] text-ink-500">पढ़ने का समय</p>
+          </div>
+          <div>
+            <p className="font-display text-lg font-semibold text-ink-900">
+              {compactNumber(story.readCount)}
+            </p>
+            <p className="mt-0.5 text-[11px] text-ink-500">बार पढ़ा गया</p>
           </div>
         </div>
+
+        <button onClick={toggleLibrary} className="mt-3 flex w-full items-center justify-center gap-2 py-2 text-sm font-semibold text-ink-800">
+          <Icon name="plus" size={16} /> लाइब्रेरी
+        </button>
+      </section>
+
+      <section className="card p-4 sm:p-5">
+        <h2 className="font-display text-base font-semibold text-ink-900">सारांश</h2>
+        <p className={`mt-2 text-sm leading-relaxed text-ink-700 ${expanded ? '' : 'line-clamp-3'}`}>
+          {story.description}
+        </p>
+        <button
+          onClick={() => setExpanded((open) => !open)}
+          className="mt-1 text-xs font-semibold text-saffron-600"
+        >
+          {expanded ? 'कम दिखाएँ' : 'और पढ़ें'}
+        </button>
+
+        <div className="mt-3 flex flex-wrap gap-2">
+          {tags.map((tag) => (
+            <span
+              key={tag}
+              className="rounded-full border border-saffron-500/40 px-3 py-1 text-[11px] text-saffron-600"
+            >
+              {tag} ›
+            </span>
+          ))}
+        </div>
+      </section>
+
+      <section className="card overflow-hidden">
+        <div className="flex items-center gap-2 px-4 pt-4">
+          <Icon name="book" size={16} className="text-ink-500" />
+          <div>
+            <p className="text-sm font-semibold text-ink-900">सीजन - {season + 1}</p>
+            <p className="text-[11px] text-ink-500">{seasons.length} सीजन उपलब्ध</p>
+          </div>
+          <span className="ml-auto text-xs text-ink-500">भाग ({story.chapters.length})</span>
+        </div>
+
+        <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto px-4 pb-3">
+          {seasons.map((_, index) => (
+            <button
+              key={index}
+              onClick={() => setSeason(index)}
+              className={`shrink-0 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                season === index
+                  ? 'bg-saffron-500 text-night-950'
+                  : 'border border-ink-300 text-ink-600'
+              }`}
+            >
+              सीजन {index + 1}
+            </button>
+          ))}
+        </div>
+
+        <ul className="divide-y divide-ink-200 border-t border-ink-200">
+          {activeChapters.map((chapter) => (
+            <li key={chapter.id}>
+              <Link
+                to={`/read/${story.id}/${chapter.index}`}
+                className="block px-4 py-3.5 transition hover:bg-ink-200/40"
+              >
+                <div className="flex items-start gap-3">
+                  <p className="min-w-0 flex-1 text-sm font-medium leading-snug text-ink-900">
+                    {chapter.index}. {chapter.title}
+                  </p>
+                  {chapter.isPremium && (
+                    <span className="badge-gold shrink-0">
+                      <Icon name="lock" size={10} />
+                      {chapter.coinPrice}
+                    </span>
+                  )}
+                  <span className="shrink-0 text-ink-500">
+                    <Icon name="download" size={16} />
+                  </span>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-ink-500">
+                  <span className="inline-flex items-center gap-1">
+                    <Icon name="star" size={11} className="text-gold-400" filled />
+                    {story.ratingAverage !== null ? story.ratingAverage.toFixed(1) : '—'}
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <Icon name="eye" size={11} />
+                    {compactNumber(story.readCount)}
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <Icon name="clock" size={11} />
+                    {readingTime(chapter.wordCount)}
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <Icon name="calendar" size={11} />
+                    {relativeDate(chapter.publishedAt)}
+                  </span>
+                </div>
+                <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-saffron-500/40 px-2.5 py-1 text-[10px] text-saffron-600">
+                  {compactNumber(story.ratingCount)} समीक्षाएँ ›
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="card flex items-center gap-3 p-4">
+        <Avatar name={story.author.displayName} size={48} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold text-ink-900">{story.author.displayName}</p>
+          <p className="text-[11px] text-ink-500">नई रचनाओं के अपडेट पाने के लिए फॉलो करें</p>
+        </div>
+        <button
+          onClick={follow}
+          disabled={busy}
+          className={`shrink-0 rounded-full px-4 py-2 text-xs font-semibold ${
+            story.isFollowingAuthor
+              ? 'border border-ink-300 text-ink-700'
+              : 'bg-saffron-500 text-night-950'
+          }`}
+        >
+          {story.isFollowingAuthor ? 'फॉलो कर रहे हैं' : '+ फॉलो करें'}
+        </button>
       </section>
 
       {notice && <Alert tone="info">{notice}</Alert>}
 
-      <section className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
-        <div className="space-y-3">
-          <div className="flex items-baseline justify-between">
-            <h2 className="text-lg font-semibold text-ink-900">अध्याय</h2>
-            <span className="text-xs text-ink-400">मुफ़्त से शुरू करें</span>
-          </div>
-          <ol className="card divide-y divide-ink-100 overflow-hidden">
-            {story.chapters.map((chapter) => (
-              <li key={chapter.id} className="flex items-center gap-3 px-4 py-3.5">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-ink-100 font-display text-sm text-ink-600">
-                  {chapter.index}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-ink-900">{chapter.title}</p>
-                  <p className="text-xs text-ink-400">
-                    {chapter.wordCount} शब्द · {chapter.isUnlocked ? 'खुला है' : 'लॉक'}
-                  </p>
-                </div>
-                {chapter.isUnlocked ? (
-                  <Link to={`/read/${story.id}/${chapter.index}`} className="btn-ghost text-xs">
-                    पढ़ें
-                  </Link>
-                ) : (
-                  <button
-                    className="btn-accent text-xs"
-                    onClick={() => unlock(chapter)}
-                    disabled={busy}
-                  >
-                    {chapter.coinPrice} कॉइन में अनलॉक
-                  </button>
-                )}
-              </li>
-            ))}
-          </ol>
-        </div>
-
-        <div className="space-y-4">
-          <div className="card space-y-3 p-5">
-            <h3 className="font-display text-base font-semibold text-ink-900">कहानी को रेटिंग दें</h3>
-            <div className="flex items-center gap-1">
-              {[1, 2, 3, 4, 5].map((stars) => (
-                <button
-                  key={stars}
-                  onClick={() => rate(stars)}
-                  className={`text-2xl transition hover:scale-110 ${
-                    (story.myRating ?? 0) >= stars ? 'text-saffron-500' : 'text-ink-200'
-                  }`}
-                  aria-label={`${stars} स्टार`}
-                >
-                  ★
-                </button>
-              ))}
-            </div>
-            <p className="text-xs text-ink-400">
-              {story.myRating ? `आपने ${story.myRating} स्टार दिए` : 'आपकी रेटिंग लेखक को दिखती है'}
+      <div className="fixed inset-x-0 bottom-[72px] z-20 mx-auto max-w-3xl px-3">
+        <div className="flex items-center gap-3 rounded-2xl border border-ink-300 bg-ink-100/95 p-2 shadow-lift backdrop-blur">
+          <div className="min-w-0 flex-1 px-2">
+            <p className="truncate text-sm font-semibold text-ink-900">{story.title}</p>
+            <p className="truncate text-[11px] text-ink-500">
+              {firstChapter ? `${firstChapter.index}. ${firstChapter.title}` : 'अध्याय जल्द आ रहे हैं'}
             </p>
           </div>
-
-          <div className="card space-y-3 p-5">
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-semibold text-ink-900">
-                टिप्पणियाँ · {comments.length}
-              </h3>
-            </div>
-            <div className="flex gap-2">
-              <input
-                className="field"
-                placeholder="अपनी बात लिखें…"
-                value={comment}
-                onChange={(event) => setComment(event.target.value)}
-                onKeyDown={(event) => event.key === 'Enter' && postComment()}
-              />
-              <Button onClick={postComment} disabled={busy || !comment.trim()}>
-                भेजें
-              </Button>
-            </div>
-            <ul className="max-h-80 space-y-3 overflow-y-auto pt-1">
-              {comments.length === 0 && (
-                <li className="text-xs text-ink-400">पहली टिप्पणी आपकी हो सकती है।</li>
-              )}
-              {comments.map((item) => (
-                <li key={item.id} className="flex gap-2.5">
-                  <Avatar name={item.author.displayName} size={28} />
-                  <div>
-                    <p className="text-xs font-medium text-ink-800">{item.author.displayName}</p>
-                    <p className="text-sm leading-relaxed text-ink-600">{item.body}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-      </section>
-
-      <Modal open={giftOpen} title="लेखक को भेंट दें" onClose={() => setGiftOpen(false)}>
-        <p className="text-sm text-ink-500">
-          भेंट का {ECONOMY.authorShareBps / 100}% सीधे लेखक को मिलता है।
-        </p>
-        <div className="mt-4 flex gap-2">
-          {ECONOMY.giftOptions.map((option) => (
-            <button
-              key={option}
-              onClick={() => setGiftCoins(option)}
-              className={`flex-1 rounded-xl border px-3 py-3 text-sm font-semibold transition ${
-                giftCoins === option
-                  ? 'border-saffron-400 bg-saffron-50 text-saffron-800'
-                  : 'border-ink-200 text-ink-600 hover:border-ink-300'
-              }`}
+          {firstChapter ? (
+            <Link
+              to={`/read/${story.id}/${firstChapter.index}`}
+              className="shrink-0 rounded-xl bg-coral-500 px-8 py-2.5 text-sm font-semibold text-white"
             >
-              <CoinPill coins={option} />
-            </button>
-          ))}
+              पढ़िए
+            </Link>
+          ) : (
+            <span className="shrink-0 rounded-xl bg-ink-300 px-8 py-2.5 text-sm font-semibold text-ink-500">
+              जल्द
+            </span>
+          )}
         </div>
-        <div className="mt-5 flex justify-end gap-2">
-          <button className="btn-ghost" onClick={() => setGiftOpen(false)}>
-            रद्द करें
-          </button>
-          <Button variant="accent" onClick={sendGift} disabled={busy}>
-            {giftCoins} कॉइन भेंट करें
-          </Button>
-        </div>
-      </Modal>
+      </div>
     </div>
   );
 }

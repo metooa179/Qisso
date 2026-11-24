@@ -169,7 +169,7 @@ const styles = StyleSheet.create({
   chapterIndexText: { fontSize: 12, color: colors.inkSoft },
   chapterTitle: { fontSize: 15, fontWeight: '600', color: colors.ink },
   chapterAction: {
-    backgroundColor: colors.ink,
+    backgroundColor: colors.solid,
     paddingHorizontal: space(3),
     paddingVertical: space(1.5),
     borderRadius: radius.sm,

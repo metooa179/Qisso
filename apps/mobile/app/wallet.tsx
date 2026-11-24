@@ -122,7 +122,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.paper },
   content: { padding: space(4), gap: space(3), paddingBottom: space(10) },
   balance: {
-    backgroundColor: colors.ink,
+    backgroundColor: colors.solid,
     borderRadius: radius.lg,
     padding: space(6),
     gap: space(1),

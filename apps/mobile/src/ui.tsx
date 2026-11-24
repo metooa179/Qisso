@@ -31,7 +31,7 @@ export function Button({
       style={({ pressed }) => [style, (disabled || busy) && styles.disabled, pressed && styles.pressed]}
     >
       {busy ? (
-        <ActivityIndicator color={variant === 'ghost' ? colors.ink : '#fff'} />
+        <ActivityIndicator color={variant === 'ghost' ? colors.ink : colors.solidInk} />
       ) : (
         <Text style={textStyle}>{label}</Text>
       )}
@@ -91,7 +91,7 @@ const styles = StyleSheet.create({
     padding: space(4),
   },
   primary: {
-    backgroundColor: colors.ink,
+    backgroundColor: colors.solid,
     paddingVertical: space(3),
     paddingHorizontal: space(5),
     borderRadius: radius.sm,
@@ -124,7 +124,7 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
     backgroundColor: colors.card,
   },
-  chipActive: { backgroundColor: colors.ink, borderColor: colors.ink },
+  chipActive: { backgroundColor: colors.solid, borderColor: colors.ink },
   chipText: { fontSize: 12, color: colors.inkSoft, fontWeight: '500' },
   chipTextActive: { color: '#fff' },
   error: {

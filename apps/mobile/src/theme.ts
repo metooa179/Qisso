@@ -1,14 +1,19 @@
+/** Night palette shared with the web app: dark surfaces, teal accent, coral CTA. */
 export const colors = {
-  ink: '#1b1611',
-  inkSoft: '#5b5147',
-  inkMuted: '#8b8177',
-  paper: '#faf7f2',
-  card: '#ffffff',
-  line: '#e9e1d6',
-  saffron: '#d97706',
-  saffronSoft: '#fdf3e3',
-  leaf: '#2f7d55',
-  danger: '#b42318',
+  ink: '#f2f4f7',
+  inkSoft: '#a6adb8',
+  inkMuted: '#858c98',
+  paper: '#0a0b0d',
+  card: '#15171b',
+  line: '#2a2d34',
+  saffron: '#14b8d0',
+  saffronSoft: '#07282e',
+  leaf: '#34d399',
+  danger: '#ff5f63',
+  /** Solid fill used behind light text (primary buttons, active chips). */
+  solid: '#ff5f63',
+  solidInk: '#0a0b0d',
+  gold: '#f5b301',
 };
 
 export const space = (n: number) => n * 4;

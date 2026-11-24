@@ -46,7 +46,9 @@ describe('premium chapter gating', () => {
     expect(chapter.statusCode).toBe(200);
     expect(chapter.json().locked).toBe(true);
     expect(chapter.json().body).toBe('');
-    expect(chapter.body).not.toContain('दीया');
+    // The story title may appear in the payload, but the premium prose must never leak.
+    const premiumProse = 'यह अध्याय की शुरुआत है। इसमें एक लंबी रात है, एक छोटा दीया, और उस दीये के पीछे चलती हुई एक औरत।';
+    expect(chapter.body).not.toContain(premiumProse);
   });
 
   it('rejects an unlock the reader cannot afford', async () => {

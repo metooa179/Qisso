@@ -1,44 +1,56 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { CoinPackView, WalletSnapshot } from '@katha/shared';
-import { Alert, EmptyState, Spinner, Stat } from '../components/UI';
+import type { CoinPackView, CoinTransactionView, WalletSnapshot } from '@katha/shared';
+import { Icon } from '../components/Icon';
+import { Alert, EmptyState, Spinner } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { rupees } from '../lib/format';
 
-interface LedgerRow {
-  id: string;
-  delta: number;
-  type: string;
-  balanceAfter: number;
-  createdAt: string;
-}
-
 const TYPE_LABEL: Record<string, string> = {
   PURCHASE: 'कॉइन ख़रीदे',
-  UNLOCK: 'अध्याय अनलॉक',
+  UNLOCK: 'भाग अनलॉक',
   GIFT: 'लेखक को भेंट',
   REFUND: 'रिफ़ंड',
   ADJUSTMENT: 'समायोजन',
+  EARNING: 'लेखक कमाई',
+  PAYOUT: 'निकासी',
 };
 
+const FILTERS = [
+  { id: 'all', label: 'सभी' },
+  { id: 'PURCHASE', label: 'खरीद' },
+  { id: 'UNLOCK', label: 'अनलॉक' },
+  { id: 'GIFT', label: 'भेंट' },
+  { id: 'REFUND', label: 'रिफ़ंड' },
+] as const;
+
+const METHODS = [
+  { id: 'upi', label: 'UPI · GPay, PhonePe, Paytm', note: 'तुरंत सत्यापित', icon: 'coin' as const },
+  { id: 'card', label: 'कार्ड · Visa, Mastercard, RuPay', note: '3D Secure', icon: 'shield' as const },
+  { id: 'netbanking', label: 'नेट बैंकिंग · 58 बैंक', note: '1–2 मिनट', icon: 'chart' as const },
+];
+
 export function Wallet() {
-  const { user, loading: authLoading, refresh } = useAuth();
+  const { user, refresh } = useAuth();
   const [wallet, setWallet] = useState<WalletSnapshot | null>(null);
   const [packs, setPacks] = useState<CoinPackView[]>([]);
-  const [ledger, setLedger] = useState<LedgerRow[]>([]);
+  const [ledger, setLedger] = useState<CoinTransactionView[]>([]);
   const [busyPack, setBusyPack] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]['id']>('all');
+  const [method, setMethod] = useState('upi');
 
   const load = useCallback(async () => {
-    const [walletData, packData] = await Promise.all([api.wallet(), api.coinPacks()]);
+    const [walletData, packData, transactions] = await Promise.all([
+      api.wallet(),
+      api.coinPacks(),
+      api.transactions(),
+    ]);
     setWallet(walletData);
     setPacks(packData);
-    const response = await fetch(`${(import.meta.env.VITE_API_URL as string) ?? '/api'}/wallet/transactions`, {
-      headers: { authorization: `Bearer ${localStorage.getItem('katha.token') ?? ''}` },
-    });
-    if (response.ok) setLedger((await response.json()) as LedgerRow[]);
+    setLedger(transactions);
   }, []);
 
   useEffect(() => {
@@ -52,13 +64,10 @@ export function Wallet() {
     try {
       const order = await api.createOrder(packId);
       if (order.providerOrderId.startsWith('order_local_')) {
-        // No live Razorpay key configured — settle locally so the flow is testable.
         await api.devCapture(order.orderId);
-        setNotice(`${order.coins} कॉइन जुड़ गए (डेवलपमेंट भुगतान)।`);
+        setNotice(`${order.coins} कॉइन जुड़ गए · ${rupees(order.amountInPaise)} का भुगतान सफल।`);
       } else {
-        setNotice(
-          `Razorpay ऑर्डर ${order.providerOrderId} बन गया। असली ऐप में यहाँ चेकआउट खुलेगा।`,
-        );
+        setNotice(`Razorpay ऑर्डर ${order.providerOrderId} बन गया। यहाँ चेकआउट खुलेगा।`);
       }
       await load();
       await refresh();
@@ -69,12 +78,28 @@ export function Wallet() {
     }
   }
 
-  if (authLoading) return <Spinner />;
+  const visibleLedger = useMemo(
+    () => (filter === 'all' ? ledger : ledger.filter((row) => row.type === filter)),
+    [ledger, filter],
+  );
+
+  const spendByDay = useMemo(() => {
+    const buckets = new Map<string, number>();
+    for (const row of ledger) {
+      if (row.delta >= 0) continue;
+      const day = row.createdAt.slice(0, 10);
+      buckets.set(day, (buckets.get(day) ?? 0) + Math.abs(row.delta));
+    }
+    const rows = [...buckets.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-7);
+    const max = Math.max(1, ...rows.map(([, coins]) => coins));
+    return { rows, max };
+  }, [ledger]);
+
   if (!user) {
     return (
       <EmptyState
-        title="बटुआ देखने के लिए साइन इन करें"
-        hint="कॉइन खरीदने और अनलॉक करने के लिए लॉगिन ज़रूरी है।"
+        title="भुगतान देखने के लिए साइन इन करें"
+        hint="कॉइन, भुगतान इतिहास और लेखक कमाई आपके खाते से जुड़ी है।"
         action={
           <Link to="/login" className="btn-primary mt-2">
             साइन इन
@@ -86,82 +111,219 @@ export function Wallet() {
   if (error) return <Alert>{error}</Alert>;
   if (!wallet) return <Spinner />;
 
+  const coinValue = Math.round(wallet.coinBalance * 0.825);
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="eyebrow">कॉइन बटुआ</p>
-          <h1 className="mt-1 text-2xl font-semibold">आपका बैलेंस</h1>
-        </div>
-        <p className="max-w-sm text-xs text-ink-400">
-          कॉइन का पूरा हिसाब सर्वर पर रहता है। ऐप सीधे बैलेंस नहीं बदल सकता।
-        </p>
+    <div className="mx-auto max-w-3xl space-y-4">
+      <div className="flex items-center justify-between">
+        <h1 className="font-display text-xl font-semibold text-ink-900">भुगतान</h1>
+        <span className="badge-live">
+          <Icon name="shield" size={11} /> Razorpay सुरक्षित
+        </span>
       </div>
 
-      <section className="grid gap-3 sm:grid-cols-3">
-        <div className="card bg-ink-900 p-6 text-ink-50 sm:col-span-1">
-          <p className="text-xs uppercase tracking-widest text-saffron-300">उपलब्ध</p>
-          <p className="mt-2 font-display text-5xl">{wallet.coinBalance}</p>
-          <p className="mt-1 text-xs text-ink-300">कॉइन</p>
+      <section className="relative overflow-hidden rounded-2xl border border-gold-500/30 bg-gradient-to-br from-[#241a0a] via-[#2c2010] to-[#131013] p-5">
+        <div className="flex items-start justify-between">
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.18em] text-gold-400/80">कॉइन बैलेंस</p>
+            <p className="mt-1 font-display text-4xl font-semibold text-gold-400">
+              {wallet.coinBalance.toLocaleString('en-IN')}
+            </p>
+            <p className="mt-1 text-xs text-gold-400/70">≈ ₹{coinValue} मूल्य</p>
+          </div>
+          <span className="grid h-11 w-11 place-items-center rounded-full bg-gold-500/15 text-gold-400">
+            <Icon name="diamond" size={22} />
+          </span>
         </div>
-        <div className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
-          <Stat label="अब तक ख़रीदे" value={wallet.lifetimePurchased} />
-          <Stat label="अब तक खर्च" value={wallet.lifetimeSpent} />
-          <Stat label="लेखक कमाई" value={wallet.lifetimeEarned} />
-          <Stat label="निकासी लंबित" value={wallet.pendingPayoutCoins} />
+
+        <div className="mt-4 grid grid-cols-3 gap-2 border-t border-gold-500/20 pt-3 text-center">
+          <div>
+            <p className="text-sm font-semibold text-ink-900">{wallet.lifetimePurchased}</p>
+            <p className="text-[10px] text-gold-400/70">कुल खरीदे</p>
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-ink-900">{wallet.lifetimeSpent}</p>
+            <p className="text-[10px] text-gold-400/70">कुल खर्च</p>
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-ink-900">{wallet.lifetimeEarned}</p>
+            <p className="text-[10px] text-gold-400/70">लेखक कमाई</p>
+          </div>
         </div>
       </section>
 
       {notice && <Alert tone="info">{notice}</Alert>}
 
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold">कॉइन पैक</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {packs.map((pack) => (
-            <div key={pack.id} className="card flex flex-col gap-3 p-5">
-              <div>
-                <p className="font-display text-2xl text-ink-900">{pack.coins}</p>
-                <p className="text-xs text-ink-400">कॉइन</p>
-              </div>
-              <p className="text-sm text-ink-500">{rupees(pack.priceInPaise)}</p>
+      <section className="card p-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-base font-semibold text-ink-900">कॉइन पैक</h2>
+          <span className="text-[11px] text-ink-500">UPI · कार्ड · नेट बैंकिंग</span>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          {packs.map((pack) => {
+            const popular = pack.id === 'pack-120';
+            return (
               <button
-                className="btn-accent mt-auto w-full"
-                onClick={() => buy(pack.id)}
+                key={pack.id}
+                onClick={() => void buy(pack.id)}
                 disabled={busyPack !== null}
+                className={`relative rounded-xl border p-3 text-left transition ${
+                  popular
+                    ? 'border-gold-500/60 bg-gold-500/10'
+                    : 'border-ink-300 bg-ink-200/50 hover:border-saffron-400'
+                } disabled:opacity-60`}
               >
-                {busyPack === pack.id ? 'प्रोसेस…' : 'ख़रीदें'}
+                {popular && (
+                  <span className="absolute -top-2 left-2 rounded-full bg-gold-500 px-2 py-0.5 text-[9px] font-bold text-night-950">
+                    सबसे लोकप्रिय
+                  </span>
+                )}
+                <p className="font-display text-lg font-semibold text-ink-900">{pack.coins}</p>
+                <p className="text-[10px] text-ink-500">कॉइन</p>
+                <p className="mt-2 text-sm font-semibold text-ink-800">{rupees(pack.priceInPaise)}</p>
+                <p className="whitespace-nowrap text-[10px] text-ink-500">
+                  ₹{(pack.priceInPaise / 100 / pack.coins).toFixed(2)}/कॉइन
+                </p>
+                {busyPack === pack.id && <p className="mt-1 text-[10px] text-saffron-600">प्रोसेसिंग…</p>}
               </button>
-            </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="card p-4">
+        <div className="flex items-center gap-2">
+          <span className="grid h-8 w-8 place-items-center rounded-full bg-gold-500/15 text-gold-400">
+            <Icon name="diamond" size={16} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-ink-900">कथा प्रीमियम</p>
+            <p className="text-[11px] text-ink-500">विज्ञापन-मुक्त पठन, नए भाग पहले</p>
+          </div>
+          <button
+            onClick={() => setNotice('प्रीमियम सदस्यता अगले रिलीज़ में चालू होगी।')}
+            className="btn-gold px-3 py-1.5 text-xs"
+          >
+            ₹99/माह
+          </button>
+        </div>
+      </section>
+
+      <section className="card p-4">
+        <h2 className="font-display text-base font-semibold text-ink-900">भुगतान के तरीके</h2>
+        <div className="mt-2 space-y-1">
+          {METHODS.map((option) => (
+            <button
+              key={option.id}
+              onClick={() => setMethod(option.id)}
+              className="flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-ink-200/50"
+            >
+              <span className="grid h-8 w-8 place-items-center rounded-full bg-ink-200 text-ink-600">
+                <Icon name={option.icon} size={15} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm text-ink-800">{option.label}</span>
+                <span className="block text-[11px] text-ink-500">{option.note}</span>
+              </span>
+              <span
+                className={`grid h-5 w-5 place-items-center rounded-full border ${
+                  method === option.id ? 'border-saffron-500 bg-saffron-500' : 'border-ink-400'
+                }`}
+              >
+                {method === option.id && <Icon name="check" size={12} className="text-night-950" />}
+              </span>
+            </button>
           ))}
         </div>
       </section>
 
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold">हाल का लेन-देन</h2>
-        {ledger.length === 0 ? (
-          <p className="text-sm text-ink-400">अभी कोई लेन-देन नहीं।</p>
-        ) : (
-          <ul className="card divide-y divide-ink-100 overflow-hidden">
-            {ledger.map((row) => (
-              <li key={row.id} className="flex items-center justify-between px-4 py-3 text-sm">
-                <div>
-                  <p className="text-ink-800">{TYPE_LABEL[row.type] ?? row.type}</p>
-                  <p className="text-[11px] text-ink-400">
-                    {new Date(row.createdAt).toLocaleString('hi-IN')}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className={row.delta > 0 ? 'text-leaf-600' : 'text-saffron-700'}>
-                    {row.delta > 0 ? '+' : ''}
-                    {row.delta}
-                  </p>
-                  <p className="text-[11px] text-ink-400">शेष {row.balanceAfter}</p>
-                </div>
-              </li>
+      {spendByDay.rows.length > 0 && (
+        <section className="card p-4">
+          <h2 className="font-display text-base font-semibold text-ink-900">खर्च का रुझान</h2>
+          <p className="text-[11px] text-ink-500">पिछले दिनों में खर्च हुए कॉइन</p>
+          <div className="mt-3 flex h-24 items-end gap-2">
+            {spendByDay.rows.map(([day, coins]) => (
+              <div key={day} className="flex flex-1 flex-col items-center gap-1">
+                <div
+                  className="w-full rounded-t bg-gradient-to-t from-saffron-500/40 to-saffron-500"
+                  style={{ height: `${Math.max(6, (coins / spendByDay.max) * 80)}px` }}
+                  title={`${coins} कॉइन`}
+                />
+                <span className="text-[9px] text-ink-500">{day.slice(5)}</span>
+              </div>
             ))}
-          </ul>
-        )}
+          </div>
+        </section>
+      )}
+
+      <section className="card overflow-hidden">
+        <div className="flex items-center justify-between px-4 pt-4">
+          <h2 className="font-display text-base font-semibold text-ink-900">भुगतान गतिविधि</h2>
+          <span className="text-[11px] text-ink-500">{ledger.length} लेन-देन</span>
+        </div>
+
+        <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto px-4">
+          {FILTERS.map((option) => (
+            <button
+              key={option.id}
+              onClick={() => setFilter(option.id)}
+              className={`chip ${filter === option.id ? 'chip-active' : ''}`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+
+        <ul className="mt-2 divide-y divide-ink-200">
+          {visibleLedger.length === 0 && (
+            <li className="px-4 py-8 text-center text-sm text-ink-500">अभी कोई लेन-देन नहीं है।</li>
+          )}
+          {visibleLedger.map((row) => (
+            <li key={row.id} className="flex items-center gap-3 px-4 py-3">
+              <span
+                className={`grid h-8 w-8 shrink-0 place-items-center rounded-full ${
+                  row.delta > 0 ? 'bg-emerald-500/15 text-emerald-400' : 'bg-coral-500/15 text-coral-400'
+                }`}
+              >
+                <Icon name={row.delta > 0 ? 'plus' : 'coin'} size={14} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm text-ink-800">
+                  {TYPE_LABEL[row.type] ?? row.type}
+                </p>
+                <p className="text-[11px] text-ink-500">
+                  {new Date(row.createdAt).toLocaleString('hi-IN', {
+                    day: '2-digit',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </p>
+              </div>
+              <div className="text-right">
+                <p
+                  className={`text-sm font-semibold ${
+                    row.delta > 0 ? 'text-emerald-400' : 'text-coral-400'
+                  }`}
+                >
+                  {row.delta > 0 ? '+' : ''}
+                  {row.delta}
+                </p>
+                <p className="text-[10px] text-ink-500">बैलेंस {row.balanceAfter}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
       </section>
+
+      <Link
+        to="/write"
+        className="card flex items-center gap-3 p-4 text-sm text-ink-700 hover:bg-ink-200/40"
+      >
+        <Icon name="chart" size={16} className="text-saffron-600" />
+        <span className="flex-1">लेखक कमाई, KYC और निकासी देखें</span>
+        <Icon name="chevronRight" size={14} className="text-ink-500" />
+      </Link>
     </div>
   );
 }

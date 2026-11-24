@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { loginSchema, registerSchema, updateProfileSchema } from '@katha/shared';
+import { changePasswordSchema, loginSchema, registerSchema, updateProfileSchema } from '@katha/shared';
 import { config } from '../config.js';
 import { hashPassword, signToken, verifyPassword } from '../lib/crypto.js';
 import { prisma } from '../lib/db.js';
@@ -56,6 +56,21 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     return toPublicUser(user);
   });
 
+  app.post('/me/password', async (req) => {
+    const auth = await app.authenticate(req);
+    const input = parse(changePasswordSchema, req.body);
+    const user = await prisma.user.findUnique({ where: { id: auth.id } });
+    if (!user) throw notFound('User not found');
+    if (!verifyPassword(input.currentPassword, user.passwordHash)) {
+      throw unauthorized('Current password is incorrect');
+    }
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: hashPassword(input.newPassword) },
+    });
+    return { updated: true };
+  });
+
   app.patch('/me', async (req) => {
     const auth = await app.authenticate(req);
     const input = parse(updateProfileSchema, req.body);
@@ -65,6 +80,9 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         ...(input.displayName ? { displayName: input.displayName } : {}),
         ...(input.locale ? { locale: input.locale } : {}),
         ...(input.avatarUrl !== undefined ? { avatarUrl: input.avatarUrl } : {}),
+        ...(input.phone !== undefined ? { phone: input.phone } : {}),
+        ...(input.birthDate !== undefined ? { birthDate: input.birthDate } : {}),
+        ...(input.gender !== undefined ? { gender: input.gender } : {}),
       },
     });
     return toPublicUser(user);

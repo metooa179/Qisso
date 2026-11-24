@@ -11,6 +11,8 @@ import { engagementRoutes } from './routes/engagement.js';
 import { commerceRoutes } from './routes/commerce.js';
 import { authorRoutes } from './routes/authors.js';
 import { moderationRoutes } from './routes/moderation.js';
+import { supportRoutes } from './routes/support.js';
+import { adminRoutes } from './routes/admin.js';
 
 export interface BuildOptions {
   logger?: boolean;
@@ -88,6 +90,8 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
   await app.register(commerceRoutes);
   await app.register(authorRoutes);
   await app.register(moderationRoutes);
+  await app.register(supportRoutes);
+  await app.register(adminRoutes);
 
   return app;
 }

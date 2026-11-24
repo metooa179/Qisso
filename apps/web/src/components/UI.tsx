@@ -3,7 +3,7 @@ import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTML
 export function Spinner({ label = 'लोड हो रहा है…' }: { label?: string }) {
   return (
     <div className="flex items-center justify-center gap-3 py-16 text-sm text-ink-400">
-      <span className="h-4 w-4 animate-spin rounded-full border-2 border-ink-200 border-t-saffron-500" />
+      <span className="h-4 w-4 animate-spin rounded-full border-2 border-ink-300 border-t-saffron-500" />
       {label}
     </div>
   );
@@ -57,8 +57,8 @@ export function TextArea({
 export function Alert({ tone = 'error', children }: { tone?: 'error' | 'info'; children: ReactNode }) {
   const styles =
     tone === 'error'
-      ? 'border-red-200 bg-red-50 text-red-700'
-      : 'border-saffron-200 bg-saffron-50 text-saffron-800';
+      ? 'border-coral-500/40 bg-coral-500/10 text-coral-400'
+      : 'border-saffron-500/40 bg-saffron-500/10 text-saffron-600';
   return (
     <div className={`rounded-xl border px-3.5 py-2.5 text-sm ${styles}`} role="alert">
       {children}
@@ -69,9 +69,9 @@ export function Alert({ tone = 'error', children }: { tone?: 'error' | 'info'; c
 export function CoinPill({ coins, className = '' }: { coins: number; className?: string }) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full bg-saffron-100 px-2.5 py-1 text-xs font-semibold text-saffron-800 ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 py-1 text-xs font-semibold text-gold-400 ${className}`}
     >
-      <span className="grid h-4 w-4 place-items-center rounded-full bg-saffron-400 text-[9px] text-white">
+      <span className="grid h-4 w-4 place-items-center rounded-full bg-gold-500 text-[9px] text-night-950">
         ₹
       </span>
       {coins.toLocaleString('en-IN')}
@@ -82,7 +82,7 @@ export function CoinPill({ coins, className = '' }: { coins: number; className?:
 export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
   return (
     <span
-      className="grid shrink-0 place-items-center rounded-full bg-ink-800 font-display text-ink-50"
+      className="grid shrink-0 place-items-center rounded-full bg-gradient-to-br from-saffron-500 to-coral-500 font-display text-night-950"
       style={{ width: size, height: size, fontSize: size * 0.4 }}
     >
       {name.trim().slice(0, 1)}
@@ -104,7 +104,7 @@ export function Modal({
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-ink-950/50 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md animate-fade-up rounded-2xl bg-white p-6 shadow-lift">
+      <div className="w-full max-w-md animate-fade-up rounded-2xl border border-ink-300 bg-ink-100 p-6 shadow-lift">
         <div className="mb-4 flex items-start justify-between gap-4">
           <h3 className="text-lg font-semibold text-ink-900">{title}</h3>
           <button className="btn-quiet -mr-2 -mt-1 px-2" onClick={onClose} aria-label="बंद करें">
@@ -119,7 +119,7 @@ export function Modal({
 
 export function Stat({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <div className="rounded-xl border border-ink-100 bg-white/70 px-4 py-3">
+    <div className="rounded-xl border border-ink-200 bg-ink-200/50 px-4 py-3">
       <div className="text-xs uppercase tracking-wider text-ink-400">{label}</div>
       <div className="mt-1 font-display text-xl text-ink-900">{value}</div>
     </div>

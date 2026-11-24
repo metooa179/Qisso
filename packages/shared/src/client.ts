@@ -1,8 +1,15 @@
 import type {
+  AdminOverview,
+  AdminPaymentRow,
+  AdminPayoutRow,
+  AdminReportRow,
+  AdminStoryRow,
+  AdminUserRow,
   AuthSession,
   AuthorSummary,
   ChapterContent,
   CoinPackView,
+  CoinTransactionView,
   CommentView,
   EarningsSummary,
   KycView,
@@ -12,6 +19,7 @@ import type {
   PublicUser,
   StoryDetail,
   StorySummary,
+  SupportReply,
   WalletSnapshot,
 } from './types.js';
 
@@ -109,7 +117,14 @@ export class KathaClient {
     return this.request<PublicUser>('GET', '/me');
   }
 
-  updateProfile(input: { displayName?: string; locale?: string; avatarUrl?: string | null }) {
+  updateProfile(input: {
+    displayName?: string;
+    locale?: string;
+    avatarUrl?: string | null;
+    phone?: string | null;
+    birthDate?: string | null;
+    gender?: 'FEMALE' | 'MALE' | 'OTHER' | null;
+  }) {
     return this.request<PublicUser>('PATCH', '/me', input);
   }
 
@@ -209,6 +224,10 @@ export class KathaClient {
     return this.request<WalletSnapshot>('GET', '/wallet');
   }
 
+  transactions() {
+    return this.request<CoinTransactionView[]>('GET', '/wallet/transactions');
+  }
+
   coinPacks() {
     return this.request<CoinPackView[]>('GET', '/coin-packs');
   }
@@ -255,6 +274,71 @@ export class KathaClient {
 
   requestPayout(input: { coins: number; bankAccount: string; ifsc: string; accountHolderName: string }) {
     return this.request<PayoutView>('POST', '/payouts', input);
+  }
+
+  supportChat(message: string) {
+    return this.request<SupportReply>('POST', '/support/chat', { message });
+  }
+
+  supportFaq() {
+    return this.request<{ topics: Array<{ id: string; question: string }> }>('GET', '/support/faq');
+  }
+
+  changePassword(currentPassword: string, newPassword: string) {
+    return this.request<{ updated: boolean }>('POST', '/me/password', {
+      currentPassword,
+      newPassword,
+    });
+  }
+
+  adminOverview() {
+    return this.request<AdminOverview>('GET', '/admin/overview');
+  }
+
+  adminUsers(query: { q?: string; role?: string } = {}) {
+    return this.request<AdminUserRow[]>('GET', '/admin/users', undefined, query);
+  }
+
+  adminUpdateUser(id: string, input: { banned?: boolean; role?: string }) {
+    return this.request<{ id: string; banned: boolean; role: string }>(
+      'PATCH',
+      `/admin/users/${id}`,
+      input,
+    );
+  }
+
+  adminStories(query: { status?: string; q?: string } = {}) {
+    return this.request<AdminStoryRow[]>('GET', '/admin/stories', undefined, query);
+  }
+
+  adminUpdateStory(id: string, status: string) {
+    return this.request<{ id: string; status: string }>('PATCH', `/admin/stories/${id}`, {
+      status,
+    });
+  }
+
+  adminPayments(status?: string) {
+    return this.request<AdminPaymentRow[]>('GET', '/admin/payments', undefined, { status });
+  }
+
+  adminPayouts(status?: string) {
+    return this.request<AdminPayoutRow[]>('GET', '/admin/payouts', undefined, { status });
+  }
+
+  adminUpdatePayout(id: string, status: string) {
+    return this.request<{ id: string; status: string }>('PATCH', `/admin/payouts/${id}`, {
+      status,
+    });
+  }
+
+  adminReports(status = 'OPEN') {
+    return this.request<AdminReportRow[]>('GET', '/admin/reports', undefined, { status });
+  }
+
+  adminResolveReport(id: string, action: 'DISMISS' | 'HIDE_TARGET' | 'BAN_AUTHOR') {
+    return this.request<{ id: string; status: string }>('PATCH', `/admin/reports/${id}`, {
+      action,
+    });
   }
 
   report(input: { targetType: string; targetId: string; reason: string; details?: string }) {

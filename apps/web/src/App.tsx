@@ -1,11 +1,14 @@
 import { Link, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { EmptyState } from './components/UI';
+import { Account } from './pages/Account';
+import { Admin } from './pages/Admin';
 import { Auth } from './pages/Auth';
 import { Discover } from './pages/Discover';
 import { Library } from './pages/Library';
 import { Profile } from './pages/Profile';
 import { Reader } from './pages/Reader';
+import { Settings } from './pages/Settings';
 import { StoryEditor } from './pages/StoryEditor';
 import { StoryPage } from './pages/StoryPage';
 import { Wallet } from './pages/Wallet';
@@ -23,6 +26,9 @@ export function App() {
         <Route path="/write" element={<WriterDashboard />} />
         <Route path="/write/:storyId" element={<StoryEditor />} />
         <Route path="/profile" element={<Profile />} />
+        <Route path="/settings" element={<Settings />} />
+        <Route path="/account" element={<Account />} />
+        <Route path="/admin" element={<Admin />} />
         <Route path="/login" element={<Auth mode="login" />} />
         <Route path="/signup" element={<Auth mode="signup" />} />
         <Route

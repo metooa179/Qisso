@@ -1,20 +1,24 @@
 import { useEffect, useState } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { Icon, type IconName } from './Icon';
+import { SupportBot } from './SupportBot';
 import { Avatar, CoinPill } from './UI';
 
-const NAV = [
-  { to: '/', label: 'खोजें', end: true },
-  { to: '/library', label: 'लाइब्रेरी' },
-  { to: '/write', label: 'लिखें' },
-  { to: '/wallet', label: 'बटुआ' },
+const NAV: Array<{ to: string; label: string; icon: IconName; end?: boolean }> = [
+  { to: '/', label: 'होम', icon: 'home', end: true },
+  { to: '/library', label: 'लाइब्रेरी', icon: 'book' },
+  { to: '/write', label: 'लिखें', icon: 'pen' },
+  { to: '/wallet', label: 'बटुआ', icon: 'coin' },
 ];
 
 export function Layout() {
   const { user, signOut } = useAuth();
   const [coins, setCoins] = useState<number | null>(null);
+  const [menu, setMenu] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => {
     if (!user) {
@@ -25,108 +29,137 @@ export function Layout() {
       .wallet()
       .then((wallet) => setCoins(wallet.coinBalance))
       .catch(() => setCoins(null));
-  }, [user]);
+  }, [user, location.pathname]);
+
+  useEffect(() => {
+    setMenu(false);
+  }, [location.pathname]);
 
   return (
-    <div className="min-h-screen">
-      <header className="sticky top-0 z-30 border-b border-ink-100/80 bg-ink-50/85 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4 sm:px-6">
-          <Link to="/" className="flex items-center gap-2.5">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-ink-900 font-display text-lg text-saffron-400">
-              क
-            </span>
-            <span className="font-display text-lg font-semibold tracking-tight text-ink-900">
-              कथा
-            </span>
+    <div className="min-h-screen pb-24">
+      <header className="sticky top-0 z-30 border-b border-ink-200 bg-ink-50/90 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-5xl items-center gap-2 px-3 sm:h-16 sm:px-5">
+          <Link
+            to="/settings"
+            title="पढ़ने की सेटिंग्स"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-ink-200 text-[13px] font-semibold text-ink-700"
+          >
+            अ<span className="text-[9px]">/A</span>
           </Link>
 
-          <nav className="ml-2 hidden items-center gap-1 sm:flex">
-            {NAV.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  `rounded-full px-3 py-1.5 text-sm transition ${
-                    isActive
-                      ? 'bg-ink-900 text-ink-50'
-                      : 'text-ink-500 hover:bg-ink-100/70 hover:text-ink-900'
-                  }`
-                }
-              >
-                {item.label}
-              </NavLink>
-            ))}
-          </nav>
+          <Link
+            to="/wallet"
+            className="mx-auto flex min-w-0 items-center gap-2 rounded-full border border-gold-500/40 bg-gold-500/10 px-3 py-1.5 text-xs font-medium text-gold-400 sm:text-sm"
+          >
+            <Icon name="diamond" size={14} className="shrink-0 text-gold-400" />
+            <span className="truncate">ऐड-फ्री पढ़ने का आनंद लें</span>
+          </Link>
 
-          <div className="ml-auto flex items-center gap-2">
-            {coins !== null && (
-              <Link to="/wallet" title="कॉइन बटुआ">
-                <CoinPill coins={coins} />
-              </Link>
-            )}
-            {user ? (
-              <div className="flex items-center gap-2">
-                <Link
-                  to="/profile"
-                  className="flex items-center gap-2 rounded-full py-1 pl-1 pr-3 transition hover:bg-ink-100/70"
-                >
-                  <Avatar name={user.displayName} size={30} />
-                  <span className="hidden max-w-24 truncate text-sm text-ink-700 sm:block">
-                    {user.displayName}
-                  </span>
-                </Link>
-                <button
-                  className="btn-quiet hidden text-xs sm:inline-flex"
-                  onClick={() => {
-                    signOut();
-                    navigate('/');
-                  }}
-                >
-                  साइन आउट
-                </button>
-              </div>
-            ) : (
-              <>
-                <Link className="btn-ghost" to="/login">
-                  साइन इन
-                </Link>
-                <Link className="btn-primary" to="/signup">
-                  साइन अप
-                </Link>
-              </>
-            )}
-          </div>
+          <Link
+            to="/"
+            state={{ focusSearch: true }}
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-ink-200 text-ink-700"
+            aria-label="खोजें"
+          >
+            <Icon name="search" size={16} />
+          </Link>
+
+          {user ? (
+            <div className="relative shrink-0">
+              <button
+                onClick={() => setMenu((open) => !open)}
+                className="grid h-9 w-9 place-items-center"
+                aria-label="प्रोफ़ाइल मेन्यू"
+              >
+                <Avatar name={user.displayName} size={34} />
+              </button>
+              {menu && (
+                <div className="absolute right-0 top-11 w-56 animate-fade-up overflow-hidden rounded-2xl border border-ink-300 bg-ink-100 shadow-lift">
+                  <div className="border-b border-ink-200 px-4 py-3">
+                    <p className="truncate text-sm font-semibold text-ink-900">{user.displayName}</p>
+                    <p className="truncate text-[11px] text-ink-500">
+                      {user.role === 'ADMIN' ? 'प्रशासक' : user.role === 'WRITER' ? 'लेखक' : 'पाठक'}
+                    </p>
+                  </div>
+                  {[
+                    { to: '/profile', label: 'प्रोफ़ाइल' },
+                    { to: '/settings', label: 'सेटिंग्स' },
+                    ...(user.role === 'ADMIN' ? [{ to: '/admin', label: 'एडमिन पैनल' }] : []),
+                    { to: '/wallet', label: 'भुगतान' },
+                  ].map((item) => (
+                    <Link
+                      key={item.to}
+                      to={item.to}
+                      className="block px-4 py-2.5 text-sm text-ink-700 hover:bg-ink-200"
+                    >
+                      {item.label}
+                    </Link>
+                  ))}
+                  <button
+                    onClick={() => {
+                      signOut();
+                      navigate('/');
+                    }}
+                    className="block w-full border-t border-ink-200 px-4 py-2.5 text-left text-sm text-coral-400 hover:bg-ink-200"
+                  >
+                    साइन आउट
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <Link to="/login" className="btn-primary shrink-0 px-3 py-1.5 text-xs">
+              साइन इन
+            </Link>
+          )}
         </div>
 
-        <nav className="flex items-center gap-1 overflow-x-auto px-4 pb-2 sm:hidden">
+        {coins !== null && (
+          <div className="mx-auto flex max-w-5xl items-center justify-end px-3 pb-2 sm:px-5">
+            <Link to="/wallet" title="कॉइन बटुआ">
+              <CoinPill coins={coins} />
+            </Link>
+          </div>
+        )}
+      </header>
+
+      <main className="mx-auto max-w-5xl px-3 pb-10 pt-4 sm:px-5">
+        <Outlet />
+      </main>
+
+      <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-ink-200 bg-ink-100/95 backdrop-blur-md">
+        <div className="mx-auto grid max-w-5xl grid-cols-4">
           {NAV.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
               end={item.end}
               className={({ isActive }) =>
-                `shrink-0 rounded-full px-3 py-1.5 text-sm ${
-                  isActive ? 'bg-ink-900 text-ink-50' : 'text-ink-500'
+                `flex flex-col items-center gap-1 py-2.5 text-[11px] transition ${
+                  isActive
+                    ? 'text-saffron-600'
+                    : 'text-ink-500 hover:text-ink-800'
                 }`
               }
             >
-              {item.label}
+              {({ isActive }) => (
+                <>
+                  <span
+                    className={`grid h-8 w-8 place-items-center rounded-full ${
+                      isActive ? 'bg-saffron-500/15' : ''
+                    }`}
+                  >
+                    <Icon name={item.icon} size={19} filled={isActive && item.icon === 'home'} />
+                  </span>
+                  {item.label}
+                </>
+              )}
             </NavLink>
           ))}
-        </nav>
-      </header>
+        </div>
+      </nav>
 
-      <main className="mx-auto max-w-6xl px-4 pb-24 pt-8 sm:px-6">
-        <Outlet />
-      </main>
-
-      <footer className="border-t border-ink-100 py-8 text-center text-xs text-ink-400">
-        <p>
-          कथा · भारतीय भाषाओं की कहानियाँ · लेखक लिखते हैं, पाठक पढ़ते हैं, कमाई बँटती है।
-        </p>
-        <p className="mt-1">चरण 1–7 · MVP · प्रीमियम अध्याय सर्वर पर सुरक्षित रहते हैं</p>
-      </footer>
+      <SupportBot />
     </div>
   );
 }

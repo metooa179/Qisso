@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CATEGORY_SLUGS, LANGUAGE_CODES, ROLES, ECONOMY } from './constants.js';
+import { CATEGORY_SLUGS, LANGUAGE_CODES, ROLES, ECONOMY, STORY_STATUS } from './constants.js';
 
 const language = z.enum(LANGUAGE_CODES as [string, ...string[]]);
 const category = z.enum(CATEGORY_SLUGS as [string, ...string[]]);
@@ -21,6 +21,18 @@ export const updateProfileSchema = z.object({
   displayName: z.string().trim().min(2).max(60).optional(),
   locale: language.optional(),
   avatarUrl: z.string().url().max(500).nullable().optional(),
+  phone: z
+    .string()
+    .trim()
+    .regex(/^[0-9]{10}$/, 'phone must be 10 digits')
+    .nullable()
+    .optional(),
+  birthDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'use YYYY-MM-DD')
+    .nullable()
+    .optional(),
+  gender: z.enum(['FEMALE', 'MALE', 'OTHER']).nullable().optional(),
 });
 
 export const createStorySchema = z.object({
@@ -108,3 +120,29 @@ export type KycInput = z.infer<typeof kycSchema>;
 export type PayoutInput = z.infer<typeof payoutSchema>;
 export type ReportInput = z.infer<typeof reportSchema>;
 export type RoleInput = (typeof ROLES)[number];
+
+export const supportChatSchema = z.object({
+  message: z.string().trim().min(1).max(600),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(8).max(200),
+  newPassword: z.string().min(8).max(200),
+});
+
+export const adminUserPatchSchema = z.object({
+  banned: z.boolean().optional(),
+  role: z.enum(ROLES).optional(),
+});
+
+export const adminStoryPatchSchema = z.object({
+  status: z.enum(STORY_STATUS),
+});
+
+export const adminPayoutPatchSchema = z.object({
+  status: z.enum(['PROCESSING', 'PAID', 'REJECTED']),
+  note: z.string().trim().max(500).optional(),
+});
+
+export type SupportChatInput = z.infer<typeof supportChatSchema>;
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;

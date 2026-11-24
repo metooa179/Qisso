@@ -2,20 +2,28 @@ import type { Chapter, Story, User } from '@prisma/client';
 
 export interface PublicUserView {
   id: string;
+  email: string;
   displayName: string;
   role: string;
   locale: string;
   avatarUrl: string | null;
+  phone: string | null;
+  birthDate: string | null;
+  gender: string | null;
   createdAt: string;
 }
 
 export function toPublicUser(user: User): PublicUserView {
   return {
     id: user.id,
+    email: user.email,
     displayName: user.displayName,
     role: user.role,
     locale: user.locale,
     avatarUrl: user.avatarUrl,
+    phone: user.phone,
+    birthDate: user.birthDate,
+    gender: user.gender,
     createdAt: user.createdAt.toISOString(),
   };
 }
