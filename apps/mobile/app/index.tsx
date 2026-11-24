@@ -65,6 +65,20 @@ export default function DiscoverScreen() {
                 />
               ))}
             </ScrollView>
+            {user ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space(2) }}>
+                {[
+                  { href: '/write', label: 'लिखें' },
+                  { href: '/feed', label: 'अपडेट' },
+                  { href: '/library', label: 'लाइब्रेरी' },
+                  { href: '/wallet', label: 'बटुआ' },
+                ].map((action) => (
+                  <Pressable key={action.href} onPress={() => router.push(action.href)} style={styles.action}>
+                    <Text style={styles.actionText}>{action.label}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            ) : null}
             {error ? <ErrorNote message={error} /> : null}
             {user ? null : (
               <Pressable onPress={() => router.push('/login')} style={styles.banner}>
@@ -123,6 +137,15 @@ const styles = StyleSheet.create({
     padding: space(3),
   },
   bannerText: { color: '#92400e', fontSize: 13, fontWeight: '500' },
+  action: {
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.lg,
+    paddingHorizontal: space(3),
+    paddingVertical: space(2),
+  },
+  actionText: { color: colors.ink, fontSize: 13, fontWeight: '600' },
   card: {
     flexDirection: 'row',
     gap: space(3),

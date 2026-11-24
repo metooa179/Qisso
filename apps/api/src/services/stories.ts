@@ -27,12 +27,13 @@ export async function uniqueSlug(title: string): Promise<string> {
   return `${base}-${randomId(6)}`;
 }
 
-export async function findPublishedStoryBySlug(slug: string) {
-  const story = await prisma.story.findUnique({
-    where: { slug },
-    include: storyInclude,
-  });
-  if (!story || story.status !== 'PUBLISHED') throw notFound('Story not found');
+/** Drafts stay hidden from the public, but the author needs them to keep editing. */
+export async function findStoryBySlugForViewer(slug: string, viewerId: string | null, role?: string) {
+  const story = await prisma.story.findUnique({ where: { slug }, include: storyInclude });
+  const isOwner = story && viewerId === story.authorId;
+  if (!story || (story.status !== 'PUBLISHED' && !isOwner && role !== 'ADMIN')) {
+    throw notFound('Story not found');
+  }
   return story;
 }
 

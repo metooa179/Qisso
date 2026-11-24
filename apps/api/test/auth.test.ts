@@ -113,7 +113,7 @@ describe('accounts', () => {
     expect(response.statusCode).toBe(401);
   });
 
-  it('keeps writing behind the WRITER role', async () => {
+  it('lets a reader write and promotes them to writer', async () => {
     const reader = await registerUser(app, { role: 'READER' });
     const response = await app.inject({
       method: 'POST',
@@ -126,7 +126,10 @@ describe('accounts', () => {
         category: 'drama',
       },
     });
-    expect(response.statusCode).toBe(403);
+    expect(response.statusCode).toBe(201);
+
+    const me = await app.inject({ method: 'GET', url: '/me', headers: reader.auth });
+    expect(me.json().role).toBe('WRITER');
   });
 
   it('blocks a suspended account immediately', async () => {

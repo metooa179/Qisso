@@ -20,16 +20,18 @@ export function WriterDashboard() {
   const [pan, setPan] = useState('');
   const [payout, setPayout] = useState({ coins: '', bankAccount: '', ifsc: '', accountHolderName: '' });
 
+  const isWriter = user?.role === 'WRITER' || user?.role === 'ADMIN';
+
   const load = useCallback(async () => {
     const [storyList, earningsSummary, kycState] = await Promise.all([
       api.myStories(),
-      api.earnings(),
-      api.kyc(),
+      isWriter ? api.earnings() : Promise.resolve(null),
+      isWriter ? api.kyc() : Promise.resolve(null),
     ]);
     setStories(storyList);
     setEarnings(earningsSummary);
     setKyc(kycState);
-  }, []);
+  }, [isWriter]);
 
   useEffect(() => {
     if (!user) {
@@ -46,7 +48,7 @@ export function WriterDashboard() {
     return (
       <EmptyState
         title="लिखने के लिए साइन इन करें"
-        hint="लेखक खाते से आप कहानियाँ लिख सकते हैं और कमाई देख सकते हैं।"
+        hint="साइन इन कर के आप कहानियाँ लिख सकते हैं और कमाई देख सकते हैं।"
         action={
           <Link to="/login" className="btn-primary mt-2">
             साइन इन
@@ -153,29 +155,36 @@ export function WriterDashboard() {
         </ul>
       )}
 
-      <section className="grid gap-4 lg:grid-cols-2">
-        <div className="card space-y-4 p-5">
-          <div>
-            <h2 className="text-lg font-semibold">कमाई</h2>
-            <p className="text-xs text-ink-400">
-              हर अनलॉक और भेंट का 70% लेखक को, 30% प्लेटफ़ॉर्म को।
-            </p>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Stat label="कुल" value={earnings?.totalAuthorCoins ?? 0} />
-            <Stat label="उपलब्ध" value={earnings?.availableCoins ?? 0} />
-            <Stat label="लंबित निकासी" value={earnings?.pendingPayoutCoins ?? 0} />
-            <Stat label="भुगतान हो चुका" value={earnings?.paidOutCoins ?? 0} />
-          </div>
-          <div className="space-y-1">
-            {(earnings?.recent ?? []).slice(0, 5).map((row) => (
-              <div key={row.id} className="flex justify-between text-xs text-ink-500">
-                <span>{row.source === 'UNLOCK' ? 'अध्याय अनलॉक' : 'पाठक की भेंट'}</span>
-                <span className="text-ink-800">+{row.authorCoins} कॉइन</span>
-              </div>
-            ))}
-            {(earnings?.recent.length ?? 0) === 0 && (
-              <p className="text-xs text-ink-400">अभी कोई कमाई नहीं।</p>
+      {!isWriter && (
+        <div className="card px-5 py-4 text-sm text-ink-600">
+          पहली कहानी लिखते ही आप लेखक बन जाते हैं — उसके बाद कमाई और निकासी यहीं दिखेगी।
+        </div>
+      )}
+
+      {isWriter && (
+        <section className="grid gap-4 lg:grid-cols-2">
+          <div className="card space-y-4 p-5">
+            <div>
+              <h2 className="text-lg font-semibold">कमाई</h2>
+              <p className="text-xs text-ink-400">
+                हर अनलॉक और भेंट का 70% लेखक को, 30% प्लेटफ़ॉर्म को।
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Stat label="कुल" value={earnings?.totalAuthorCoins ?? 0} />
+              <Stat label="उपलब्ध" value={earnings?.availableCoins ?? 0} />
+              <Stat label="लंबित निकासी" value={earnings?.pendingPayoutCoins ?? 0} />
+              <Stat label="भुगतान हो चुका" value={earnings?.paidOutCoins ?? 0} />
+            </div>
+            <div className="space-y-1">
+              {(earnings?.recent ?? []).slice(0, 5).map((row) => (
+                <div key={row.id} className="flex justify-between text-xs text-ink-500">
+                  <span>{row.source === 'UNLOCK' ? 'अध्याय अनलॉक' : 'पाठक की भेंट'}</span>
+                  <span className="text-ink-800">+{row.authorCoins} कॉइन</span>
+                </div>
+              ))}
+              {(earnings?.recent.length ?? 0) === 0 && (
+                <p className="text-xs text-ink-400">अभी कोई कमाई नहीं।</p>
             )}
           </div>
         </div>
@@ -249,6 +258,7 @@ export function WriterDashboard() {
           </Button>
         </div>
       </section>
+      )}
     </div>
   );
 }

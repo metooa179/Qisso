@@ -14,13 +14,12 @@ interface NavItem {
   label: StringKey;
   icon: IconName;
   end?: boolean;
-  writersOnly?: boolean;
 }
 
 const NAV: NavItem[] = [
   { to: '/', label: 'home', icon: 'home', end: true },
   { to: '/library', label: 'library', icon: 'book' },
-  { to: '/write', label: 'write', icon: 'pen', writersOnly: true },
+  { to: '/write', label: 'write', icon: 'pen' },
   { to: '/feed', label: 'updates', icon: 'bell' },
   { to: '/wallet', label: 'wallet', icon: 'coin' },
 ];
@@ -37,7 +36,7 @@ export function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const items = NAV.filter((item) => !item.writersOnly || user?.role !== 'READER');
+  const items = NAV;
 
   useEffect(() => {
     if (!user) {

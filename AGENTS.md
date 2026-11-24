@@ -31,6 +31,17 @@ Demo logins: `lekhak@katha.app` (writer), `pathak@katha.app` (reader, 120 coins)
   `.field` component classes instead of new class soup. `apps/mobile/src/theme.ts` mirrors the same
   palette (`colors.solid` is the fill behind light text).
 
+## Who can write
+
+- `READER` is a starting role, not a hard gate: story and chapter write routes use `app.authenticate`,
+  so any signed-in user can author. `POST /stories` promotes a `READER` to `WRITER`, which is what
+  opens the earnings and KYC endpoints (`requireRole(...['WRITER','ADMIN'])` stays on money routes).
+- The web `लिखें` tab (`/write`) is shown to every signed-in user; `WriterDashboard` hides the
+  earnings/KYC cards until the role is `WRITER`, and `StoryEditor` calls `refresh()` after the first
+  story so the header and dashboard pick up the new role immediately.
+- `GET /stories/:slug` serves drafts to their author (and admins) and includes draft chapters in that
+  owner view; everyone else still gets a 404 for unpublished stories.
+
 ## Social layer
 
 - Feed: `apps/api/src/routes/posts.ts` (posts, likes, comments) — web `pages/Feed.tsx`, mobile

@@ -18,7 +18,7 @@ export function StoryEditor() {
   const { storyId = '' } = useParams();
   const isNew = storyId === 'new';
   const navigate = useNavigate();
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, refresh } = useAuth();
 
   const [meta, setMeta] = useState({
     title: '',
@@ -117,6 +117,8 @@ export function StoryEditor() {
         ...meta,
         coverUrl: meta.coverUrl.trim() || undefined,
       });
+      // Creating a first story upgrades a reader to writer; pick the role up now.
+      await refresh();
       navigate(`/write/${created.id}`, { replace: true });
     } catch (err) {
       setError(errorMessage(err));

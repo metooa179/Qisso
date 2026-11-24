@@ -10,7 +10,7 @@ import { recordAuthorEarning } from '../services/coins.js';
 
 export async function chapterRoutes(app: FastifyInstance): Promise<void> {
   app.post('/stories/:storyId/chapters', async (req, reply) => {
-    const auth = await app.requireRole(req, ['WRITER', 'ADMIN']);
+    const auth = await app.authenticate(req);
     const { storyId } = req.params as { storyId: string };
     const input = parse(createChapterSchema, req.body);
 
@@ -61,7 +61,7 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.patch('/chapters/:id', async (req) => {
-    const auth = await app.requireRole(req, ['WRITER', 'ADMIN']);
+    const auth = await app.authenticate(req);
     const { id } = req.params as { id: string };
     const input = parse(updateChapterSchema, req.body);
 
@@ -106,7 +106,7 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.post('/chapters/:id/publish', async (req) => {
-    const auth = await app.requireRole(req, ['WRITER', 'ADMIN']);
+    const auth = await app.authenticate(req);
     const { id } = req.params as { id: string };
     const chapter = await prisma.chapter.findUnique({
       where: { id },

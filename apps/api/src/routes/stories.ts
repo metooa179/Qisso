@@ -11,7 +11,7 @@ import { decodeCursor, encodeCursor, parse } from '../lib/http.js';
 import { toChapterSummary, toStorySummary } from '../lib/serialize.js';
 import {
   discoverStories,
-  findPublishedStoryBySlug,
+  findStoryBySlugForViewer,
   findStoryOrThrow,
   storyInclude,
   uniqueSlug,
@@ -36,12 +36,13 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/stories/:slug', async (req) => {
     const { slug } = req.params as { slug: string };
-    const story = await findPublishedStoryBySlug(slug);
     const viewer = await loadUserFromRequest(req);
+    const story = await findStoryBySlugForViewer(slug, viewer?.id ?? null, viewer?.role);
+    const isOwnerView = Boolean(viewer && (viewer.id === story.authorId || viewer.role === 'ADMIN'));
 
     const [chapters, unlocks, follow, rating, like] = await Promise.all([
       prisma.chapter.findMany({
-        where: { storyId: story.id, status: 'PUBLISHED' },
+        where: { storyId: story.id, ...(isOwnerView ? {} : { status: 'PUBLISHED' }) },
         orderBy: { index: 'asc' },
       }),
       viewer
@@ -75,7 +76,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.post('/stories', async (req, reply) => {
-    const auth = await app.requireRole(req, ['WRITER', 'ADMIN']);
+    const auth = await app.authenticate(req);
     const input = parse(createStorySchema, req.body);
     const story = await prisma.story.create({
       data: {
@@ -89,12 +90,15 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
       },
       include: storyInclude,
     });
+    if (auth.role === 'READER') {
+      await prisma.user.update({ where: { id: auth.id }, data: { role: 'WRITER' } });
+    }
     reply.code(201);
     return toStorySummary(story);
   });
 
   app.patch('/stories/:id', async (req) => {
-    const auth = await app.requireRole(req, ['WRITER', 'ADMIN']);
+    const auth = await app.authenticate(req);
     const { id } = req.params as { id: string };
     const input = parse(updateStorySchema, req.body);
     const story = await findStoryOrThrow(id);
@@ -115,7 +119,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.post('/stories/:id/publish', async (req) => {
-    const auth = await app.requireRole(req, ['WRITER', 'ADMIN']);
+    const auth = await app.authenticate(req);
     const { id } = req.params as { id: string };
     const story = await findStoryOrThrow(id);
     if (story.authorId !== auth.id && auth.role !== 'ADMIN') throw forbidden();
