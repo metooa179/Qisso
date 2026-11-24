@@ -1,11 +1,22 @@
 import type { FastifyInstance } from 'fastify';
-import { changePasswordSchema, loginSchema, registerSchema, updateProfileSchema } from '@katha/shared';
+import {
+  changePasswordSchema,
+  loginSchema,
+  phoneRequestSchema,
+  phoneVerifySchema,
+  privacySchema,
+  registerSchema,
+  socialAuthSchema,
+  updateProfileSchema,
+} from '@katha/shared';
 import { config } from '../config.js';
-import { hashPassword, signToken, verifyPassword } from '../lib/crypto.js';
+import { hashPassword, randomId, signToken, verifyPassword } from '../lib/crypto.js';
 import { prisma } from '../lib/db.js';
 import { conflict, forbidden, notFound, unauthorized } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
 import { toPublicUser } from '../lib/serialize.js';
+
+const DEMO_OTP = '123456';
 
 export async function authRoutes(app: FastifyInstance): Promise<void> {
   app.post(
@@ -48,6 +59,89 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       return { token: signToken(user.id, user.role), user: toPublicUser(user) };
     },
   );
+
+  /**
+   * Phone sign-in. The OTP is fixed outside production so the demo flow works
+   * without an SMS gateway; production swaps this for an MSG91/Twilio call.
+   */
+  app.post(
+    '/auth/phone/request',
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (req) => {
+      const input = parse(phoneRequestSchema, req.body);
+      return {
+        phone: input.phone,
+        devCode: config.isProduction ? null : DEMO_OTP,
+        expiresInSeconds: 300,
+      };
+    },
+  );
+
+  app.post(
+    '/auth/phone/verify',
+    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (req) => {
+      const input = parse(phoneVerifySchema, req.body);
+      if (!config.isProduction && input.code !== DEMO_OTP) {
+        throw unauthorized('OTP ग़लत है');
+      }
+      if (config.isProduction) {
+        throw forbidden('Phone sign-in needs the SMS gateway configured');
+      }
+
+      const email = `${input.phone}@phone.katha.app`;
+      let user = await prisma.user.findUnique({ where: { email } });
+      if (!user) {
+        user = await prisma.user.create({
+          data: {
+            email,
+            passwordHash: hashPassword(randomId(24)),
+            displayName: input.displayName ?? `पाठक ${input.phone.slice(-4)}`,
+            phone: input.phone,
+            wallet: { create: {} },
+          },
+        });
+      }
+      if (user.banned) throw forbidden('This account has been suspended');
+      return { token: signToken(user.id, user.role), user: toPublicUser(user) };
+    },
+  );
+
+  /** Google / Facebook demo hand-off: the real build exchanges an OAuth code. */
+  app.post(
+    '/auth/social',
+    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (req) => {
+      const input = parse(socialAuthSchema, req.body);
+      const email =
+        input.email?.toLowerCase() ?? `${input.provider}.demo@${input.provider}.katha.app`;
+
+      let user = await prisma.user.findUnique({ where: { email } });
+      if (!user) {
+        user = await prisma.user.create({
+          data: {
+            email,
+            passwordHash: hashPassword(randomId(24)),
+            displayName:
+              input.displayName ?? (input.provider === 'google' ? 'Google पाठक' : 'Facebook पाठक'),
+            wallet: { create: {} },
+          },
+        });
+      }
+      if (user.banned) throw forbidden('This account has been suspended');
+      return { token: signToken(user.id, user.role), user: toPublicUser(user) };
+    },
+  );
+
+  app.patch('/me/privacy', async (req) => {
+    const auth = await app.authenticate(req);
+    const input = parse(privacySchema, req.body);
+    const user = await prisma.user.update({
+      where: { id: auth.id },
+      data: { messagePrivacy: input.messagePrivacy },
+    });
+    return toPublicUser(user);
+  });
 
   app.get('/me', async (req) => {
     const auth = await app.authenticate(req);

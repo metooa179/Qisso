@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type {
+  AdStats,
   AdminOverview,
   AdminPaymentRow,
   AdminPayoutRow,
@@ -10,11 +11,12 @@ import type {
 } from '@katha/shared';
 import { Icon, type IconName } from '../components/Icon';
 import { Alert, EmptyState, Spinner } from '../components/UI';
+import { VerifiedBadge } from '../components/VerifiedBadge';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { categoryLabel, compactNumber, languageLabel, relativeDate, rupees } from '../lib/format';
 
-type Tab = 'overview' | 'payments' | 'payouts' | 'users' | 'stories' | 'reports';
+type Tab = 'overview' | 'payments' | 'payouts' | 'users' | 'stories' | 'reports' | 'ads';
 
 const TABS: Array<{ id: Tab; label: string; icon: IconName }> = [
   { id: 'overview', label: 'अवलोकन', icon: 'chart' },
@@ -23,7 +25,15 @@ const TABS: Array<{ id: Tab; label: string; icon: IconName }> = [
   { id: 'users', label: 'उपयोगकर्ता', icon: 'users' },
   { id: 'stories', label: 'कहानियाँ', icon: 'book' },
   { id: 'reports', label: 'रिपोर्ट', icon: 'alert' },
+  { id: 'ads', label: 'विज्ञापन', icon: 'chart' },
 ];
+
+const PLACEMENT_LABEL: Record<string, string> = {
+  'list-banner': 'लिस्ट बैनर',
+  'story-sidebar': 'स्टोरी साइडबार',
+  'chapter-end': 'चैप्टर एंड',
+  interstitial: 'इंटरस्टिशियल',
+};
 
 const PAYOUT_LABEL: Record<string, string> = {
   REQUESTED: 'नई रिक्वेस्ट',
@@ -69,6 +79,7 @@ export function Admin() {
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [stories, setStories] = useState<AdminStoryRow[]>([]);
   const [reports, setReports] = useState<AdminReportRow[]>([]);
+  const [ads, setAds] = useState<AdStats | null>(null);
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -85,6 +96,7 @@ export function Admin() {
         if (target === 'users') setUsers(await api.adminUsers({ q: query || undefined }));
         if (target === 'stories') setStories(await api.adminStories());
         if (target === 'reports') setReports(await api.adminReports());
+        if (target === 'ads') setAds(await api.adminAds());
       } catch (err) {
         setError(errorMessage(err));
       }
@@ -101,6 +113,12 @@ export function Admin() {
     const series = overview?.series ?? [];
     return { series, max: Math.max(1, ...series.map((point) => point.paise)) };
   }, [overview]);
+
+  const daily = useMemo(() => ads?.daily ?? [], [ads]);
+  const dailyMax = useMemo(
+    () => Math.max(1, ...daily.map((point) => point.impressions)),
+    [daily],
+  );
 
   if (loading) return <Spinner />;
   if (!isAdmin) {
@@ -424,14 +442,27 @@ export function Admin() {
             {users.map((row) => (
               <div key={row.id} className="flex items-center gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm text-ink-800">
+                  <p className="flex items-center gap-1 truncate text-sm text-ink-800">
                     {row.displayName}
-                    {row.banned && <span className="ml-2 text-[10px] text-coral-400">निलंबित</span>}
+                    {row.verified && <VerifiedBadge size={12} tier={(row.verifiedTier ?? 'SILVER') as 'SILVER' | 'GOLD' | 'DIAMOND'} />}
+                    {row.banned && <span className="ml-1 text-[10px] text-coral-400">निलंबित</span>}
                   </p>
                   <p className="truncate text-[11px] text-ink-500">
                     {row.email} · {row.role} · {row.coins} कॉइन
                   </p>
                 </div>
+                <button
+                  onClick={() => void act(() => api.verifyUser(row.id, !row.verified))}
+                  disabled={busy}
+                  title="ब्लू टिक दें या हटाएँ"
+                  className={`rounded-full px-3 py-1.5 text-[11px] font-semibold ${
+                    row.verified
+                      ? 'bg-sky-500/15 text-sky-400'
+                      : 'bg-ink-200 text-ink-500 hover:text-ink-800'
+                  }`}
+                >
+                  {row.verified ? '✓ सत्यापित' : 'ब्लू टिक'}
+                </button>
                 <button
                   onClick={() => void act(() => api.adminUpdateUser(row.id, { banned: !row.banned }))}
                   disabled={busy}
@@ -534,6 +565,49 @@ export function Admin() {
               </div>
             </div>
           ))}
+        </section>
+      )}
+
+      {tab === 'ads' && (
+        <section className="space-y-3">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <Kpi label="कुल इंप्रेशन" value={compactNumber(ads?.total ?? 0)} tone="aqua" />
+            {(ads?.byPlacement ?? []).slice(0, 3).map((row) => (
+              <Kpi
+                key={row.placement}
+                label={PLACEMENT_LABEL[row.placement] ?? row.placement}
+                value={compactNumber(row.impressions)}
+              />
+            ))}
+          </div>
+
+          <div className="card p-4">
+            <h2 className="text-sm font-semibold text-ink-900">पिछले 14 दिन के इंप्रेशन</h2>
+            <div className="mt-3 flex h-32 items-end gap-1.5">
+              {daily.map((row) => (
+                <div
+                  key={row.day}
+                  className="w-full flex-1 rounded-t bg-saffron-500/70"
+                  style={{
+                    height: `${(row.impressions / dailyMax) * 100}%`,
+                    minHeight: row.impressions ? 3 : 0,
+                  }}
+                  title={`${row.day}: ${row.impressions}`}
+                />
+              ))}
+            </div>
+            <div className="mt-1 flex gap-1.5">
+              {daily.map((row) => (
+                <span key={row.day} className="flex-1 text-center text-[9px] text-ink-400">
+                  {row.day.slice(8)}
+                </span>
+              ))}
+            </div>
+            <p className="mt-3 text-[11px] text-ink-500">
+              AdSense क्लाइंट आईडी सेट करने पर यही स्लॉट असली विज्ञापन दिखाएँगे
+              (VITE_ADSENSE_CLIENT).
+            </p>
+          </div>
         </section>
       )}
     </div>

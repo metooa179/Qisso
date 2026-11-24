@@ -112,9 +112,13 @@ export async function engagementRoutes(app: FastifyInstance): Promise<void> {
     const story = await prisma.story.findUnique({ where: { id }, select: { id: true } });
     if (!story) throw notFound('Story not found');
 
-    const comment = await prisma.comment.create({
-      data: { userId: auth.id, storyId: id, body },
-      include: { user: { select: commentAuthor } },
+    const comment = await prisma.$transaction(async (tx) => {
+      const created = await tx.comment.create({
+        data: { userId: auth.id, storyId: id, body },
+        include: { user: { select: commentAuthor } },
+      });
+      await tx.story.update({ where: { id }, data: { commentCount: { increment: 1 } } });
+      return created;
     });
 
     reply.code(201);

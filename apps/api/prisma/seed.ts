@@ -162,6 +162,11 @@ async function main(): Promise<void> {
     update: {},
   });
 
+  await prisma.user.update({
+    where: { email: 'lekhak@katha.app' },
+    data: { verified: true, verifiedTier: 'GOLD', verifiedAt: new Date() },
+  });
+
   const reader = await prisma.user.upsert({
     where: { email: 'pathak@katha.app' },
     create: {
@@ -222,8 +227,10 @@ async function main(): Promise<void> {
         category: story.category,
         status: 'PUBLISHED',
         publishedAt: new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000),
-        readCount: Math.floor(Math.random() * 400),
-        likeCount: Math.floor(Math.random() * 40),
+        readCount: Math.floor(Math.random() * 400) + 40,
+        likeCount: Math.floor(Math.random() * 40) + 4,
+        shareCount: Math.floor(Math.random() * 60) + 6,
+        commentCount: 1,
       },
     });
 
@@ -304,6 +311,214 @@ async function main(): Promise<void> {
     create: { followerId: reader.id, followingId: writer.id },
     update: {},
   });
+
+  // Backfill counters for rows seeded before the share/comment counters existed.
+  const uncounted = await prisma.story.findMany({ where: { shareCount: 0 } });
+  for (const story of uncounted) {
+    const comments = await prisma.comment.count({ where: { storyId: story.id, deletedAt: null } });
+    await prisma.story.update({
+      where: { id: story.id },
+      data: {
+        shareCount: 6 + Math.floor(Math.random() * 60),
+        commentCount: comments,
+      },
+    });
+  }
+
+  // Spread seeded shares and comments over the past two weeks so the author
+  // dashboard's daily chart shows a real trend instead of one tall bar.
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  if ((await prisma.auditLog.count({ where: { action: 'STORY_SHARED' } })) === 0) {
+    const shared = await prisma.story.findMany({
+      select: { id: true, shareCount: true, authorId: true },
+    });
+    const rows = shared.flatMap((story) =>
+      Array.from({ length: story.shareCount }, (_, index) => ({
+        actorId: story.authorId,
+        action: 'STORY_SHARED',
+        targetType: 'STORY',
+        targetId: story.id,
+        createdAt: new Date(Date.now() - (index % 14) * DAY_MS - (index % 9) * 60 * 60 * 1000),
+      })),
+    );
+    if (rows.length > 0) await prisma.auditLog.createMany({ data: rows });
+  }
+
+  const seededComments = await prisma.comment.findMany({ select: { id: true } });
+  for (const [index, comment] of seededComments.entries()) {
+    await prisma.comment.update({
+      where: { id: comment.id },
+      data: { createdAt: new Date(Date.now() - (index % 14) * DAY_MS - (index % 5) * 3600 * 1000) },
+    });
+  }
+
+  const existingAds = await prisma.adImpression.count();
+  if (existingAds === 0) {
+    const placements = ['list-banner', 'story-sidebar', 'chapter-end', 'interstitial'];
+    const seedStories = await prisma.story.findMany({ select: { id: true }, take: 5 });
+    const rows = [] as Array<{ placement: string; storyId: string | null; createdAt: Date }>;
+    for (let day = 0; day < 14; day += 1) {
+      for (const placement of placements) {
+        const hits = 3 + ((day * 7 + placement.length) % 9);
+        for (let hit = 0; hit < hits; hit += 1) {
+          rows.push({
+            placement,
+            storyId: seedStories[(day + hit) % Math.max(seedStories.length, 1)]?.id ?? null,
+            createdAt: new Date(Date.now() - day * 24 * 60 * 60 * 1000),
+          });
+        }
+      }
+    }
+    await prisma.adImpression.createMany({ data: rows });
+  }
+
+  // Social demo data: a few neighbours in the feed, chat rooms and an inbox.
+  const community = [
+    { email: 'priya@katha.app', displayName: 'प्रिया', tier: 'SILVER' as const },
+    { email: 'suraj@katha.app', displayName: 'सूरज सिंह', tier: null },
+    { email: 'anubhav@katha.app', displayName: 'अनुभव', tier: 'DIAMOND' as const },
+    { email: 'indukala@katha.app', displayName: 'इंदुकला', tier: null },
+  ];
+
+  const neighbours = [] as Array<{ id: string; displayName: string }>;
+  for (const person of community) {
+    const row = await prisma.user.upsert({
+      where: { email: person.email },
+      create: {
+        email: person.email,
+        passwordHash,
+        displayName: person.displayName,
+        role: 'READER',
+        locale: 'hi',
+        verified: Boolean(person.tier),
+        verifiedTier: person.tier,
+        verifiedAt: person.tier ? new Date() : null,
+        wallet: { create: { coinBalance: 40 } },
+      },
+      update: { verified: Boolean(person.tier), verifiedTier: person.tier },
+    });
+    neighbours.push({ id: row.id, displayName: row.displayName });
+  }
+
+  if ((await prisma.post.count()) === 0) {
+    const seededPosts = [
+      { author: writer.id, body: 'आज “The Last Local” का नया भाग लिखा। मुंबई की लोकल में बैठकर कहानी और भी ज़िंदा लगने लगी।', likes: 24 },
+      { author: neighbours[0]!.id, body: 'कथा पर पहली बार पढ़ा और रात 2 बज गए। इतनी अच्छी हिंदी कहानियाँ कहीं नहीं मिलीं।', likes: 12 },
+      { author: neighbours[1]!.id, body: 'सवाल: प्रीमियम अध्याय अनलॉक करने के बाद दोबारा कॉइन कटते हैं?', likes: 5 },
+      { author: neighbours[2]!.id, body: 'डायमंड मेंबरशिप ले ली — सुपरफैन चैटरूम में मज़ा आ रहा है। सब आ जाओ!', likes: 31 },
+      { author: neighbours[3]!.id, body: 'तमिल कहानी “Nilavu Veedu” का अनुवाद किसी ने पढ़ा? भाषा बदलकर ज़रूर देखें।', likes: 9 },
+    ];
+    for (const [index, item] of seededPosts.entries()) {
+      const post = await prisma.post.create({
+        data: {
+          authorId: item.author,
+          body: item.body,
+          likeCount: item.likes,
+          commentCount: index === 2 ? 1 : 0,
+          createdAt: new Date(Date.now() - index * 5 * 60 * 60 * 1000),
+        },
+      });
+      if (index === 2) {
+        await prisma.postComment.create({
+          data: {
+            postId: post.id,
+            userId: writer.id,
+            body: 'नहीं, एक बार अनलॉक हुआ अध्याय हमेशा खुला रहता है।',
+          },
+        });
+      }
+      await prisma.postLike.create({ data: { postId: post.id, userId: reader.id } }).catch(() => undefined);
+    }
+  }
+
+  if ((await prisma.chatRoom.count()) === 0) {
+    const superfan = await prisma.chatRoom.create({
+      data: {
+        name: 'सुपरफैन चैटरूम',
+        kind: 'SUPERFAN',
+        description: 'सब्सक्राइब्ड पाठकों के लिए — लेखक सीधे जवाब देते हैं',
+        memberCount: 2,
+        members: { create: [{ userId: writer.id, role: 'OWNER' }, { userId: neighbours[2]!.id }] },
+      },
+    });
+    const club = await prisma.chatRoom.create({
+      data: {
+        name: 'कथा कहानी क्लब',
+        kind: 'PUBLIC',
+        description: 'हर भाषा के पाठक और लेखक एक जगह',
+        memberCount: 3,
+        members: {
+          create: [
+            { userId: writer.id, role: 'OWNER' },
+            { userId: reader.id },
+            { userId: neighbours[0]!.id },
+          ],
+        },
+      },
+    });
+    const direct = await prisma.chatRoom.create({
+      data: {
+        name: 'कथा लेखक · कथा पाठक',
+        kind: 'DIRECT',
+        memberCount: 2,
+        members: { create: [{ userId: writer.id }, { userId: reader.id }] },
+      },
+    });
+
+    const messages: Array<[string, string, string, number]> = [
+      [superfan.id, writer.id, 'स्वागत है! इस हफ़्ते “The Last Local” का नया भाग आ रहा है।', 26],
+      [superfan.id, neighbours[2]!.id, 'बहुत बढ़िया! डायमंड मेंबरशिप से सबसे पहले पढ़ने को मिलेगा?', 25],
+      [club.id, neighbours[0]!.id, 'किसी ने तमिल कहानी Nilavu Veedu पढ़ी? अनुवाद बहुत सुंदर है।', 20],
+      [club.id, reader.id, 'हाँ! भाषा बदलकर पढ़ा, मज़ा आ गया।', 19],
+      [direct.id, writer.id, 'आपकी टिप्पणी पढ़ी — धन्यवाद! अगला भाग रविवार को।', 2],
+    ];
+    for (const [roomId, userId, body, hoursAgo] of messages) {
+      await prisma.chatMessage.create({
+        data: {
+          roomId,
+          userId,
+          body,
+          createdAt: new Date(Date.now() - hoursAgo * 60 * 60 * 1000),
+        },
+      });
+    }
+    await prisma.chatMember.updateMany({
+      where: { roomId: direct.id, userId: reader.id },
+      data: { lastReadAt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+    });
+  }
+
+  if ((await prisma.notification.count()) === 0) {
+    const inbox: Array<{ userId: string; type: string; title: string; body: string; href: string; hoursAgo: number }> = [
+      { userId: reader.id, type: 'POST_LIKE', title: 'कथा लेखक ने आपकी पोस्ट पसंद की', body: 'आज “The Last Local” का नया भाग लिखा…', href: '/feed', hoursAgo: 3 },
+      { userId: reader.id, type: 'MESSAGE', title: 'कथा लेखक का नया संदेश', body: 'आपकी टिप्पणी पढ़ी — धन्यवाद!', href: '/feed', hoursAgo: 2 },
+      { userId: reader.id, type: 'MEMBERSHIP', title: 'सिल्वर मेंबरशिप के लिए 30% छूट', body: 'इस हफ़्ते खत्म हो रही है।', href: '/membership', hoursAgo: 20 },
+      { userId: writer.id, type: 'POST_COMMENT', title: 'कथा पाठक ने आपकी पोस्ट पर टिप्पणी की', body: 'नहीं, एक बार अनलॉक हुआ अध्याय…', href: '/feed', hoursAgo: 5 },
+    ];
+    for (const item of inbox) {
+      await prisma.notification.create({
+        data: {
+          userId: item.userId,
+          type: item.type,
+          title: item.title,
+          body: item.body,
+          href: item.href,
+          createdAt: new Date(Date.now() - item.hoursAgo * 60 * 60 * 1000),
+        },
+      });
+    }
+  }
+
+  if ((await prisma.membership.count()) === 0) {
+    await prisma.membership.create({
+      data: {
+        userId: neighbours[2]!.id,
+        tier: 'DIAMOND',
+        priceInPaise: 49900,
+        expiresAt: new Date(Date.now() + 26 * 24 * 60 * 60 * 1000),
+      },
+    });
+  }
 
   console.log('Seed complete.');
   console.log(`  writer: lekhak@katha.app / ${PASSWORD}`);

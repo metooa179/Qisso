@@ -7,7 +7,7 @@ Repository notes for future sessions on the Katha monorepo.
 ```bash
 npm install
 npm run build -w @katha/shared   # required before typechecking any client
-npm test                         # API suite, 44 tests, real Fastify + SQLite
+npm test                         # API suite, 80 tests, real Fastify + SQLite
 npm run typecheck                # all workspaces
 npm run db:push && npm run db:seed
 npm run dev:api                  # :4000
@@ -31,6 +31,22 @@ Demo logins: `lekhak@katha.app` (writer), `pathak@katha.app` (reader, 120 coins)
   `.field` component classes instead of new class soup. `apps/mobile/src/theme.ts` mirrors the same
   palette (`colors.solid` is the fill behind light text).
 
+## Social layer
+
+- Feed: `apps/api/src/routes/posts.ts` (posts, likes, comments) — web `pages/Feed.tsx`, mobile
+  `app/feed.tsx`. Payloads reuse `PublicUser.verifiedTier` so every surface can draw the same tick.
+- Chat: `apps/api/src/routes/chat.ts` (rooms, members, messages) — DM, `SUPERFAN` and club rooms,
+  `messagePrivacy` on the user gates new DMs. Web `pages/Chat.tsx` serves both the `/chat/:roomId`
+  room and the messages tab.
+- Membership + ticks: `apps/api/src/routes/membership.ts` sells `SILVER` / `GOLD` / `DIAMOND` (tick,
+  ad-free, coins included); ad suppression reads `adFree` from the session user, premium chapters
+  read `unlockedChapterIds`.
+- Notifications: `apps/api/src/routes/notifications.ts` plus `services/notify.ts`; every social write
+  fans out through it, so new endpoints should call `notify()` rather than writing rows by hand.
+- Meera (help bot) is rule-based in `apps/api/src/services/support.ts`; each reply carries
+  `actions` (deep links) and `suggestions` (next questions). The UI renders the sponsored card after
+  two answers — keep the API contract stable when adding topics.
+
 ## Pitfalls
 
 - `app.setErrorHandler` must be registered at the top of `buildApp`, before route plugins. Inside a
@@ -46,3 +62,7 @@ Demo logins: `lekhak@katha.app` (writer), `pathak@katha.app` (reader, 120 coins)
 - Long heredocs in one shell call can be truncated, leaving a file untouched. Verify with `grep`
   after writing large files.
 - `ALLOW_DEV_PAYMENTS` gates `POST /payments/dev-capture`; keep it off in production.
+- Theme palettes (`:root` / `html[data-theme=...]`) must live in `apps/web/public/theme.css`, not in
+  `src/styles.css`. Tailwind inlines custom properties it sees while compiling a stylesheet, which
+  freezes every `rgb(var(--ink-*))` utility to whichever palette was in scope at build time — theme
+  switching then does nothing. `public/theme.css` is linked from `index.html` before the app CSS.

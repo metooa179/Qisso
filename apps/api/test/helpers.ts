@@ -10,6 +10,15 @@ export async function makeApp(): Promise<FastifyInstance> {
 
 /** Delete every row in FK-safe order so each test starts from an empty platform. */
 export async function resetDb(): Promise<void> {
+  await prisma.notification.deleteMany();
+  await prisma.chatMessage.deleteMany();
+  await prisma.chatMember.deleteMany();
+  await prisma.chatRoom.deleteMany();
+  await prisma.postComment.deleteMany();
+  await prisma.postLike.deleteMany();
+  await prisma.post.deleteMany();
+  await prisma.membership.deleteMany();
+  await prisma.follow.deleteMany();
   await prisma.premiumBody.deleteMany();
   await prisma.unlock.deleteMany();
   await prisma.like.deleteMany();
@@ -21,6 +30,8 @@ export async function resetDb(): Promise<void> {
   await prisma.kyc.deleteMany();
   await prisma.readProgress.deleteMany();
   await prisma.report.deleteMany();
+  await prisma.adImpression.deleteMany();
+  await prisma.auditLog.deleteMany();
   await prisma.chapter.deleteMany();
   await prisma.story.deleteMany();
   await prisma.paymentOrder.deleteMany();

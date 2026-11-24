@@ -1,4 +1,12 @@
-import type { CategorySlug, ChapterStatus, LanguageCode, Role, StoryStatus } from './constants.js';
+import type {
+  CategorySlug,
+  ChapterStatus,
+  LanguageCode,
+  MessagePrivacy,
+  Role,
+  StoryStatus,
+  TickTier,
+} from './constants.js';
 
 export interface PublicUser {
   id: string;
@@ -10,6 +18,12 @@ export interface PublicUser {
   phone: string | null;
   birthDate: string | null;
   gender: string | null;
+  /** Blue tick: identity checked by the Katha team. */
+  verified: boolean;
+  /** Which tick the account holds — silver, gold or diamond. */
+  verifiedTier: TickTier | null;
+  /** Who may open a direct message thread with this account. */
+  messagePrivacy: MessagePrivacy;
   createdAt: string;
 }
 
@@ -34,7 +48,9 @@ export interface StorySummary {
   ratingAverage: number | null;
   ratingCount: number;
   readCount: number;
-  author: Pick<PublicUser, 'id' | 'displayName' | 'avatarUrl'>;
+  shareCount: number;
+  commentCount: number;
+  author: Pick<PublicUser, 'id' | 'displayName' | 'avatarUrl' | 'verified'>;
   publishedAt: string | null;
   updatedAt: string;
 }
@@ -73,7 +89,7 @@ export interface ChapterContent {
   previousChapterIndex: number | null;
   storySlug: string;
   storyTitle: string;
-  author: Pick<PublicUser, 'id' | 'displayName' | 'avatarUrl'>;
+  author: Pick<PublicUser, 'id' | 'displayName' | 'avatarUrl' | 'verified'>;
 }
 
 export interface WalletSnapshot {
@@ -204,6 +220,8 @@ export interface AdminUserRow {
   role: string;
   locale: string;
   banned: boolean;
+  verified: boolean;
+  verifiedTier?: TickTier | null;
   coins: number;
   createdAt: string;
 }
@@ -253,4 +271,133 @@ export interface AdminReportRow {
   status: string;
   createdAt: string;
   reporter: { id: string; displayName: string };
+}
+
+export interface StoryAnalytics {
+  storyId: string;
+  slug: string;
+  title: string;
+  views: number;
+  comments: number;
+  shares: number;
+  likes: number;
+  ratingAverage: number | null;
+  ratingCount: number;
+  revenueCoins: number;
+}
+
+export interface AuthorAnalytics {
+  totals: {
+    stories: number;
+    views: number;
+    comments: number;
+    shares: number;
+    likes: number;
+    followers: number;
+    ratingAverage: number | null;
+    revenueCoins: number;
+    adImpressions: number;
+  };
+  stories: StoryAnalytics[];
+  daily: Array<{ day: string; views: number; shares: number; comments: number }>;
+  adPlacements: Array<{ placement: string; impressions: number }>;
+}
+
+export type AdPlacement =
+  | 'list-banner'
+  | 'story-sidebar'
+  | 'chapter-end'
+  | 'interstitial'
+  | 'feed-inline'
+  | 'bot-inline';
+
+export interface AdStats {
+  total: number;
+  byPlacement: Array<{ placement: string; impressions: number }>;
+  daily: Array<{ day: string; impressions: number }>;
+}
+
+export interface PostAuthor {
+  id: string;
+  displayName: string;
+  avatarUrl: string | null;
+  verified: boolean;
+  verifiedTier: TickTier | null;
+}
+
+export interface PostView {
+  id: string;
+  body: string;
+  imageUrl: string | null;
+  likeCount: number;
+  commentCount: number;
+  likedByMe: boolean;
+  createdAt: string;
+  author: PostAuthor;
+  comments: PostCommentView[];
+}
+
+export interface PostCommentView {
+  id: string;
+  body: string;
+  createdAt: string;
+  author: Pick<PostAuthor, 'id' | 'displayName' | 'avatarUrl' | 'verifiedTier'>;
+}
+
+export interface ChatRoomView {
+  id: string;
+  name: string;
+  kind: 'PUBLIC' | 'SUPERFAN' | 'DIRECT';
+  description: string | null;
+  memberCount: number;
+  unreadCount: number;
+  lastMessage: { body: string; createdAt: string; authorName: string } | null;
+  /** Direct rooms carry the other participant so the list can show their name. */
+  peer: PostAuthor | null;
+  isMember: boolean;
+}
+
+export interface ChatMessageView {
+  id: string;
+  roomId: string;
+  body: string;
+  createdAt: string;
+  deleted: boolean;
+  mine: boolean;
+  author: Pick<PostAuthor, 'id' | 'displayName' | 'avatarUrl' | 'verifiedTier'>;
+}
+
+export interface NotificationView {
+  id: string;
+  type: string;
+  title: string;
+  body: string | null;
+  href: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface MembershipPlanView {
+  id: string;
+  tier: TickTier;
+  label: string;
+  priceInPaise: number;
+  days: number;
+  perks: string[];
+}
+
+export interface MembershipView {
+  tier: TickTier | null;
+  status: 'ACTIVE' | 'CANCELLED' | null;
+  startedAt: string | null;
+  expiresAt: string | null;
+  priceInPaise: number | null;
+  daysRemaining: number | null;
+}
+
+export interface PhoneAuthChallenge {
+  phone: string;
+  /** Present outside production so the demo OTP can be shown in the UI. */
+  devCode: string | null;
+  expiresInSeconds: number;
 }

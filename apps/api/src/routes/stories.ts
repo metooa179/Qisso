@@ -167,6 +167,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
       role: author.role,
       locale: author.locale,
       avatarUrl: author.avatarUrl,
+      verified: author.verified,
       createdAt: author.createdAt.toISOString(),
       storyCount,
       followerCount,

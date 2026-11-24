@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import type { StoryDetail } from '@katha/shared';
 import { Alert, Avatar, Spinner } from '../components/UI';
+import { AdSlot } from '../components/AdSlot';
 import { Cover } from '../components/Cover';
 import { Icon } from '../components/Icon';
+import { VerifiedBadge } from '../components/VerifiedBadge';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { categoryLabel, compactNumber, languageLabel, relativeDate } from '../lib/format';
@@ -78,6 +80,25 @@ export function StoryPage() {
     navigate(`/read/${story.id}/${index}`);
   }
 
+  async function share() {
+    if (!story) return;
+    const url = `${window.location.origin}/story/${story.slug}`;
+    try {
+      let channel = 'copy';
+      if (navigator.share) {
+        await navigator.share({ title: story.title, text: `${story.title} — कथा पर पढ़ें`, url });
+        channel = 'native';
+      } else {
+        await navigator.clipboard.writeText(url);
+      }
+      const { shareCount } = await api.shareStory(story.id, channel);
+      setStory((current) => (current ? { ...current, shareCount } : current));
+      setNotice('लिंक साझा हो गया — धन्यवाद!');
+    } catch {
+      /* the reader dismissed the share sheet */
+    }
+  }
+
   async function follow() {
     if (!story) return;
     if (!user) {
@@ -128,6 +149,7 @@ export function StoryPage() {
             >
               <Avatar name={story.author.displayName} size={22} />
               <span className="truncate">{story.author.displayName}</span>
+              {story.author.verified && <VerifiedBadge size={14} tier={(story.author as { verifiedTier?: 'SILVER' | 'GOLD' | 'DIAMOND' | null }).verifiedTier ?? 'SILVER'} />}
             </Link>
 
             <div className="mt-3 flex flex-wrap gap-2">
@@ -146,7 +168,7 @@ export function StoryPage() {
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-3 divide-x divide-ink-200 border-y border-ink-200 py-3 text-center">
+        <div className="mt-4 grid grid-cols-4 divide-x divide-ink-200 border-y border-ink-200 py-3 text-center">
           <div>
             <p className="flex items-center justify-center gap-1 font-display text-lg font-semibold text-ink-900">
               <Icon name="star" size={14} filled className="text-gold-400" />
@@ -164,6 +186,13 @@ export function StoryPage() {
             </p>
             <p className="mt-0.5 text-[11px] text-ink-500">बार पढ़ा गया</p>
           </div>
+          <button onClick={() => void share()} className="group">
+            <p className="flex items-center justify-center gap-1 font-display text-lg font-semibold text-ink-900 group-hover:text-saffron-600">
+              <Icon name="share" size={13} />
+              {compactNumber(story.shareCount)}
+            </p>
+            <p className="mt-0.5 text-[11px] text-ink-500">शेयर</p>
+          </button>
         </div>
 
         <button onClick={toggleLibrary} className="mt-3 flex w-full items-center justify-center gap-2 py-2 text-sm font-semibold text-ink-800">
@@ -272,8 +301,13 @@ export function StoryPage() {
       <section className="card flex items-center gap-3 p-4">
         <Avatar name={story.author.displayName} size={48} />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-ink-900">{story.author.displayName}</p>
-          <p className="text-[11px] text-ink-500">नई रचनाओं के अपडेट पाने के लिए फॉलो करें</p>
+          <p className="flex items-center gap-1 truncate text-sm font-semibold text-ink-900">
+            {story.author.displayName}
+            {story.author.verified && <VerifiedBadge size={13} tier={(story.author as { verifiedTier?: 'SILVER' | 'GOLD' | 'DIAMOND' | null }).verifiedTier ?? 'SILVER'} />}
+          </p>
+          <p className="text-[11px] text-ink-500">
+            {story.author.verified ? 'सत्यापित लेखक · ' : ''}नई रचनाओं के अपडेट पाने के लिए फॉलो करें
+          </p>
         </div>
         <button
           onClick={follow}
@@ -287,6 +321,8 @@ export function StoryPage() {
           {story.isFollowingAuthor ? 'फॉलो कर रहे हैं' : '+ फॉलो करें'}
         </button>
       </section>
+
+      <AdSlot placement="story-sidebar" storyId={story.id} />
 
       {notice && <Alert tone="info">{notice}</Alert>}
 

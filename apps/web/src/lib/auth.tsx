@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { PublicUser } from '@katha/shared';
+import type { AuthSession, PublicUser } from '@katha/shared';
 import { api, TOKEN_KEY } from './api';
 
 interface AuthState {
@@ -23,6 +23,8 @@ interface AuthState {
   }) => Promise<void>;
   signOut: () => void;
   refresh: () => Promise<void>;
+  /** Adopt a session the caller already obtained (phone OTP, Google, Facebook). */
+  adoptSession: (session: AuthSession) => void;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -60,14 +62,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(session.user);
   }, []);
 
+  const adoptSession = useCallback((session: AuthSession) => {
+    localStorage.setItem(TOKEN_KEY, session.token);
+    setUser(session.user);
+  }, []);
+
   const signOut = useCallback(() => {
     localStorage.removeItem(TOKEN_KEY);
     setUser(null);
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, signIn, signUp, signOut, refresh }),
-    [user, loading, signIn, signUp, signOut, refresh],
+    () => ({ user, loading, signIn, signUp, signOut, refresh, adoptSession }),
+    [user, loading, signIn, signUp, signOut, refresh, adoptSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

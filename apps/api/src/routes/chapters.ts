@@ -138,7 +138,7 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
             status: true,
             slug: true,
             title: true,
-            author: { select: { id: true, displayName: true, avatarUrl: true } },
+            author: { select: { id: true, displayName: true, avatarUrl: true, verified: true, verifiedTier: true } },
           },
         },
         premiumBody: true,

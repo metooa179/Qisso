@@ -1,0 +1,242 @@
+/* Theme palettes live in /public so Tailwind never sees these declarations.
+   Tailwind inlines custom properties declared in the stylesheets it processes,
+   which would freeze every utility class to a single palette at build time. */
+
+/* ---------------------------------------------------------------------------
+   Theme tokens. Each theme is a full palette, so switching is a single
+   `data-theme` attribute on <html> — no re-render, no flash.
+   --------------------------------------------------------------------------- */
+:root,
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --ink-50: 10 11 13;
+  --ink-100: 18 19 23;
+  --ink-200: 27 29 34;
+  --ink-300: 42 45 52;
+  --ink-400: 92 98 109;
+  --ink-500: 133 140 152;
+  --ink-600: 166 173 184;
+  --ink-700: 194 200 209;
+  --ink-800: 221 225 231;
+  --ink-900: 242 244 247;
+  --ink-950: 255 255 255;
+  --accent-50: 7 40 46;
+  --accent-100: 8 53 61;
+  --accent-200: 11 75 86;
+  --accent-300: 13 109 125;
+  --accent-400: 16 145 166;
+  --accent-500: 20 184 208;
+  --accent-600: 56 207 228;
+  --accent-700: 113 223 238;
+  --accent-800: 168 237 246;
+  --accent-900: 214 248 252;
+  --coral-400: 255 139 142;
+  --coral-500: 255 95 99;
+  --coral-600: 240 69 74;
+  --coral-700: 207 52 57;
+  --gold-400: 255 209 102;
+  --gold-500: 245 179 1;
+  --gold-600: 217 154 0;
+  --night-800: 21 23 27;
+  --night-900: 16 18 21;
+  --night-950: 8 9 11;
+  --shadow-line: 255 255 255;
+  --shadow-strength: 0.9;
+  --page-glow: radial-gradient(circle at 12% -5%, rgb(20 184 208 / 0.12), transparent 42%),
+    radial-gradient(circle at 88% 0%, rgb(255 95 99 / 0.1), transparent 38%);
+}
+
+html[data-theme='light'] {
+  color-scheme: light;
+  --ink-50: 246 246 249;
+  --ink-100: 255 255 255;
+  --ink-200: 233 234 240;
+  --ink-300: 210 213 222;
+  --ink-400: 139 145 158;
+  --ink-500: 100 107 120;
+  --ink-600: 74 81 94;
+  --ink-700: 54 60 72;
+  --ink-800: 34 38 47;
+  --ink-900: 18 20 26;
+  --ink-950: 0 0 0;
+  --accent-50: 240 252 254;
+  --accent-100: 224 248 252;
+  --accent-200: 190 240 248;
+  --accent-300: 140 226 240;
+  --accent-400: 45 199 220;
+  --accent-500: 14 165 183;
+  --accent-600: 11 125 142;
+  --accent-700: 8 100 114;
+  --accent-800: 6 78 89;
+  --accent-900: 4 58 66;
+  --coral-400: 255 128 132;
+  --coral-500: 232 62 68;
+  --coral-600: 205 44 50;
+  --coral-700: 173 34 40;
+  --gold-400: 214 158 0;
+  --gold-500: 176 126 0;
+  --gold-600: 138 98 0;
+  --night-800: 255 255 255;
+  --night-900: 250 250 252;
+  --night-950: 10 11 13;
+  --shadow-line: 15 20 30;
+  --shadow-strength: 0.12;
+  --page-glow: radial-gradient(circle at 10% -8%, rgb(14 165 183 / 0.14), transparent 45%),
+    radial-gradient(circle at 92% 0%, rgb(232 62 68 / 0.1), transparent 40%);
+}
+
+html[data-theme='sepia'] {
+  color-scheme: light;
+  --ink-50: 243 233 215;
+  --ink-100: 251 245 233;
+  --ink-200: 229 216 194;
+  --ink-300: 210 193 166;
+  --ink-400: 150 131 105;
+  --ink-500: 118 100 77;
+  --ink-600: 92 76 56;
+  --ink-700: 71 58 42;
+  --ink-800: 52 42 30;
+  --ink-900: 35 27 18;
+  --ink-950: 0 0 0;
+  --accent-50: 252 244 227;
+  --accent-100: 248 235 207;
+  --accent-200: 238 214 168;
+  --accent-300: 220 183 120;
+  --accent-400: 196 148 74;
+  --accent-500: 166 112 36;
+  --accent-600: 138 89 24;
+  --accent-700: 110 69 16;
+  --accent-800: 84 52 12;
+  --accent-900: 60 37 8;
+  --coral-400: 198 96 58;
+  --coral-500: 178 74 40;
+  --coral-600: 152 58 30;
+  --coral-700: 124 45 22;
+  --gold-400: 170 118 12;
+  --gold-500: 143 96 8;
+  --gold-600: 112 74 4;
+  --night-800: 251 245 233;
+  --night-900: 246 238 222;
+  --night-950: 20 15 10;
+  --shadow-line: 60 45 25;
+  --shadow-strength: 0.16;
+  --page-glow: radial-gradient(circle at 12% -5%, rgb(166 112 36 / 0.16), transparent 45%),
+    radial-gradient(circle at 88% 0%, rgb(178 74 40 / 0.12), transparent 40%);
+}
+
+html[data-theme='ocean'] {
+  color-scheme: dark;
+  --ink-50: 7 12 20;
+  --ink-100: 12 20 32;
+  --ink-200: 19 30 46;
+  --ink-300: 31 46 66;
+  --ink-400: 80 99 124;
+  --ink-500: 122 143 170;
+  --ink-600: 156 175 199;
+  --ink-700: 186 201 220;
+  --ink-800: 214 225 238;
+  --ink-900: 238 244 251;
+  --ink-950: 255 255 255;
+  --accent-50: 8 26 45;
+  --accent-100: 10 38 66;
+  --accent-200: 12 56 96;
+  --accent-300: 15 84 143;
+  --accent-400: 22 116 194;
+  --accent-500: 56 148 224;
+  --accent-600: 104 180 240;
+  --accent-700: 152 206 249;
+  --accent-800: 197 228 252;
+  --accent-900: 226 242 254;
+  --coral-400: 255 150 130;
+  --coral-500: 255 112 88;
+  --coral-600: 232 86 62;
+  --coral-700: 199 65 44;
+  --gold-400: 255 209 102;
+  --gold-500: 245 179 1;
+  --gold-600: 217 154 0;
+  --night-800: 12 20 32;
+  --night-900: 9 15 24;
+  --night-950: 5 9 15;
+  --shadow-line: 200 220 255;
+  --shadow-strength: 0.9;
+  --page-glow: radial-gradient(circle at 12% -5%, rgb(56 148 224 / 0.18), transparent 45%),
+    radial-gradient(circle at 88% 0%, rgb(255 112 88 / 0.1), transparent 40%);
+}
+
+html[data-theme='forest'] {
+  color-scheme: dark;
+  --ink-50: 8 14 11;
+  --ink-100: 13 22 18;
+  --ink-200: 21 33 27;
+  --ink-300: 33 50 41;
+  --ink-400: 84 105 93;
+  --ink-500: 126 148 134;
+  --ink-600: 160 179 167;
+  --ink-700: 190 205 195;
+  --ink-800: 217 228 221;
+  --ink-900: 240 246 242;
+  --ink-950: 255 255 255;
+  --accent-50: 8 33 22;
+  --accent-100: 10 47 31;
+  --accent-200: 13 70 46;
+  --accent-300: 18 103 67;
+  --accent-400: 26 143 92;
+  --accent-500: 52 211 153;
+  --accent-600: 96 227 176;
+  --accent-700: 141 238 198;
+  --accent-800: 188 246 219;
+  --accent-900: 222 252 238;
+  --coral-400: 255 168 120;
+  --coral-500: 255 138 76;
+  --coral-600: 232 111 52;
+  --coral-700: 199 88 36;
+  --gold-400: 255 214 112;
+  --gold-500: 240 180 20;
+  --gold-600: 208 152 8;
+  --night-800: 13 22 18;
+  --night-900: 10 17 14;
+  --night-950: 6 10 8;
+  --shadow-line: 210 255 230;
+  --shadow-strength: 0.9;
+  --page-glow: radial-gradient(circle at 12% -5%, rgb(52 211 153 / 0.16), transparent 45%),
+    radial-gradient(circle at 88% 0%, rgb(255 138 76 / 0.1), transparent 40%);
+}
+
+html[data-theme='rose'] {
+  color-scheme: dark;
+  --ink-50: 15 9 14;
+  --ink-100: 24 15 22;
+  --ink-200: 37 23 33;
+  --ink-300: 54 34 48;
+  --ink-400: 110 80 98;
+  --ink-500: 150 116 136;
+  --ink-600: 180 148 167;
+  --ink-700: 205 178 193;
+  --ink-800: 226 206 217;
+  --ink-900: 246 236 242;
+  --ink-950: 255 255 255;
+  --accent-50: 45 10 28;
+  --accent-100: 62 14 38;
+  --accent-200: 92 22 56;
+  --accent-300: 130 32 79;
+  --accent-400: 176 48 108;
+  --accent-500: 236 72 153;
+  --accent-600: 244 114 182;
+  --accent-700: 249 168 212;
+  --accent-800: 252 205 232;
+  --accent-900: 253 232 244;
+  --coral-400: 255 154 154;
+  --coral-500: 255 118 118;
+  --coral-600: 232 92 92;
+  --coral-700: 199 70 70;
+  --gold-400: 255 209 102;
+  --gold-500: 245 179 1;
+  --gold-600: 217 154 0;
+  --night-800: 24 15 22;
+  --night-900: 18 11 17;
+  --night-950: 11 7 10;
+  --shadow-line: 255 220 240;
+  --shadow-strength: 0.9;
+  --page-glow: radial-gradient(circle at 12% -5%, rgb(236 72 153 / 0.16), transparent 45%),
+    radial-gradient(circle at 88% 0%, rgb(255 118 118 / 0.1), transparent 40%);
+}

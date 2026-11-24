@@ -1,4 +1,14 @@
 import type {
+  AdPlacement,
+  AdStats,
+  ChatMessageView,
+  ChatRoomView,
+  MembershipPlanView,
+  MembershipView,
+  NotificationView,
+  PhoneAuthChallenge,
+  PostCommentView,
+  PostView,
   AdminOverview,
   AdminPaymentRow,
   AdminPayoutRow,
@@ -6,6 +16,7 @@ import type {
   AdminStoryRow,
   AdminUserRow,
   AuthSession,
+  AuthorAnalytics,
   AuthorSummary,
   ChapterContent,
   CoinPackView,
@@ -113,8 +124,24 @@ export class KathaClient {
     return this.request<AuthSession>('POST', '/auth/login', input);
   }
 
+  requestPhoneCode(phone: string) {
+    return this.request<PhoneAuthChallenge>('POST', '/auth/phone/request', { phone });
+  }
+
+  verifyPhoneCode(input: { phone: string; code: string; displayName?: string }) {
+    return this.request<AuthSession>('POST', '/auth/phone/verify', input);
+  }
+
+  socialSignIn(input: { provider: 'google' | 'facebook'; email?: string; displayName?: string }) {
+    return this.request<AuthSession>('POST', '/auth/social', input);
+  }
+
   me() {
     return this.request<PublicUser>('GET', '/me');
+  }
+
+  setMessagePrivacy(messagePrivacy: string) {
+    return this.request<PublicUser>('PATCH', '/me/privacy', { messagePrivacy });
   }
 
   updateProfile(input: {
@@ -244,6 +271,39 @@ export class KathaClient {
     >('GET', '/me/library');
   }
 
+  verifyPayment(input: { orderId: string; paymentId: string; signature: string }) {
+    return this.request<{ status: string; coins: number; wallet: WalletSnapshot }>(
+      'POST',
+      '/payments/verify',
+      input,
+    );
+  }
+
+  orderStatus(orderId: string) {
+    return this.request<{
+      orderId: string;
+      status: 'CREATED' | 'PAID' | 'FAILED';
+      coins: number;
+      amountInPaise: number;
+      providerOrderId: string;
+      paidAt: string | null;
+    }>('GET', `/payments/orders/${orderId}`);
+  }
+
+  shareStory(storyIdOrSlug: string, channel?: string) {
+    return this.request<{ shareCount: number }>('POST', `/stories/${storyIdOrSlug}/share`, {
+      channel,
+    });
+  }
+
+  analytics() {
+    return this.request<AuthorAnalytics>('GET', '/me/analytics');
+  }
+
+  recordAdImpression(input: { placement: AdPlacement; storyId?: string; network?: string }) {
+    return this.request<{ status: string }>('POST', '/ads/impression', input);
+  }
+
   /** Local-only helper that simulates a successful Razorpay capture. */
   devCapture(orderId: string) {
     return this.request<{ status: string; coins: number; wallet: WalletSnapshot }>(
@@ -260,6 +320,18 @@ export class KathaClient {
     });
   }
 
+  verifyUser(userId: string, verified: boolean) {
+    return this.request<{ id: string; verified: boolean }>(
+      'POST',
+      `/admin/users/${userId}/verify`,
+      { verified },
+    );
+  }
+
+  adminAds() {
+    return this.request<AdStats>('GET', '/admin/ads');
+  }
+
   kyc() {
     return this.request<KycView>('GET', '/kyc');
   }
@@ -274,6 +346,92 @@ export class KathaClient {
 
   requestPayout(input: { coins: number; bankAccount: string; ifsc: string; accountHolderName: string }) {
     return this.request<PayoutView>('POST', '/payouts', input);
+  }
+
+  posts(limit = 20) {
+    return this.request<PostView[]>('GET', '/posts', undefined, { limit });
+  }
+
+  createPost(input: { body: string; imageUrl?: string }) {
+    return this.request<PostView>('POST', '/posts', input);
+  }
+
+  deletePost(id: string) {
+    return this.request<{ id: string; deleted: boolean }>('DELETE', `/posts/${id}`);
+  }
+
+  likePost(id: string) {
+    return this.request<{ liked: boolean; likeCount: number }>('POST', `/posts/${id}/like`);
+  }
+
+  commentOnPost(id: string, body: string) {
+    return this.request<PostCommentView>('POST', `/posts/${id}/comments`, { body });
+  }
+
+  chatRooms() {
+    return this.request<ChatRoomView[]>('GET', '/chat/rooms');
+  }
+
+  chatRoom(id: string) {
+    return this.request<ChatRoomView>('GET', `/chat/rooms/${id}`);
+  }
+
+  chatMessages(roomId: string, after?: string) {
+    return this.request<ChatMessageView[]>('GET', `/chat/rooms/${roomId}/messages`, undefined, {
+      after,
+    });
+  }
+
+  sendChatMessage(roomId: string, body: string) {
+    return this.request<ChatMessageView>('POST', `/chat/rooms/${roomId}/messages`, { body });
+  }
+
+  joinChatRoom(roomId: string) {
+    return this.request<ChatRoomView>('POST', `/chat/rooms/${roomId}/join`);
+  }
+
+  leaveChatRoom(roomId: string) {
+    return this.request<{ id: string; left: boolean }>('POST', `/chat/rooms/${roomId}/leave`);
+  }
+
+  deleteChatMessage(messageId: string) {
+    return this.request<{ id: string; deleted: boolean }>('DELETE', `/chat/messages/${messageId}`);
+  }
+
+  openDirect(userId: string) {
+    return this.request<ChatRoomView>('POST', '/chat/direct', { userId });
+  }
+
+  notifications() {
+    return this.request<NotificationView[]>('GET', '/notifications');
+  }
+
+  markNotificationRead(id: string) {
+    return this.request<{ id: string; read: boolean }>('POST', `/notifications/${id}/read`);
+  }
+
+  markAllNotificationsRead() {
+    return this.request<{ updated: number }>('POST', '/notifications/read-all');
+  }
+
+  membershipPlans() {
+    return this.request<MembershipPlanView[]>('GET', '/membership/plans');
+  }
+
+  myMembership() {
+    return this.request<MembershipView>('GET', '/membership');
+  }
+
+  subscribeMembership(tier: string) {
+    return this.request<MembershipView>('POST', '/membership', { tier });
+  }
+
+  cancelMembership() {
+    return this.request<MembershipView>('DELETE', '/membership');
+  }
+
+  uploadCover(data: string) {
+    return this.request<{ url: string }>('POST', '/uploads/cover', { data });
   }
 
   supportChat(message: string) {

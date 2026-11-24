@@ -17,6 +17,8 @@ export const LANGUAGES = [
   { code: 'pa', label: 'ਪੰਜਾਬੀ', english: 'Punjabi' },
   { code: 'or', label: 'ଓଡ଼ିଆ', english: 'Odia' },
   { code: 'ur', label: 'اردو', english: 'Urdu' },
+  { code: 'as', label: 'অসমীয়া', english: 'Assamese' },
+  { code: 'sa', label: 'संस्कृतम्', english: 'Sanskrit' },
 ] as const;
 
 export type LanguageCode = (typeof LANGUAGES)[number]['code'];
@@ -73,6 +75,43 @@ export const ADS = {
   interstitialEveryNChapters: 3,
   interstitialMinGapMs: 3 * 60 * 1000,
 } as const;
+
+/**
+ * Verified badge tiers. The tick colour is the reader's proof of which
+ * membership the account holds; admins can also grant a tier by hand.
+ */
+export const TICK_TIERS = ['SILVER', 'GOLD', 'DIAMOND'] as const;
+export type TickTier = (typeof TICK_TIERS)[number];
+
+export const MEMBERSHIP_PLANS = [
+  {
+    id: 'SILVER',
+    tier: 'SILVER',
+    label: 'सिल्वर',
+    priceInPaise: 9900,
+    days: 30,
+    perks: ['सिल्वर टिक', 'विज्ञापन-मुक्त पढ़ना', 'सुपरफैन चैटरूम'],
+  },
+  {
+    id: 'GOLD',
+    tier: 'GOLD',
+    label: 'गोल्ड',
+    priceInPaise: 24900,
+    days: 30,
+    perks: ['गोल्ड टिक', 'सभी प्रीमियम अध्याय खुले', 'लेखक से सीधी बात'],
+  },
+  {
+    id: 'DIAMOND',
+    tier: 'DIAMOND',
+    label: 'डायमंड',
+    priceInPaise: 49900,
+    days: 30,
+    perks: ['डायमंड टिक', 'हर महीने 100 कॉइन', 'सुपरफैन बैज + प्राथमिक सहायता'],
+  },
+] as const;
+
+export const MESSAGE_PRIVACY = ['EVERYONE', 'FOLLOWERS', 'NOBODY'] as const;
+export type MessagePrivacy = (typeof MESSAGE_PRIVACY)[number];
 
 export const KYC = {
   panFormat: /^[A-Z]{5}[0-9]{4}[A-Z]$/,

@@ -10,19 +10,26 @@ datasource db {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
+  id           String    @id @default(cuid())
+  email        String    @unique
   passwordHash String
   displayName  String
-  role         String   @default("READER") // READER | WRITER | ADMIN
-  locale       String   @default("hi")
+  role         String    @default("READER") // READER | WRITER | ADMIN
+  locale       String    @default("hi")
   avatarUrl    String?
   phone        String?
   birthDate    String?
   gender       String?
-  banned       Boolean  @default(false)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  banned       Boolean   @default(false)
+  // Blue tick: granted by admins to authors with a verified identity.
+  verified     Boolean   @default(false)
+  verifiedAt   DateTime?
+  // Tick colour — SILVER | GOLD | DIAMOND. Null means no tick.
+  verifiedTier String?
+  // Who may open a direct message thread with this account.
+  messagePrivacy String @default("EVERYONE") // EVERYONE | FOLLOWERS | NOBODY
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   wallet        Wallet?
   kyc           Kyc?
@@ -30,17 +37,24 @@ model User {
   likes         Like[]
   ratings       Rating[]
   comments      Comment[]
-  following     Follow[]         @relation("Follower")
-  followers     Follow[]         @relation("Following")
+  following     Follow[]          @relation("Follower")
+  followers     Follow[]          @relation("Following")
   unlocks       Unlock[]
   coinTx        CoinTransaction[]
   orders        PaymentOrder[]
-  giftsSent     Gift[]           @relation("GiftSender")
-  giftsReceived Gift[]           @relation("GiftAuthor")
+  giftsSent     Gift[]            @relation("GiftSender")
+  giftsReceived Gift[]            @relation("GiftAuthor")
   earnings      AuthorEarning[]
   payouts       PayoutRequest[]
   reports       Report[]
   progress      ReadProgress[]
+  posts         Post[]
+  postLikes     PostLike[]
+  postComments  PostComment[]
+  chatMembers   ChatMember[]
+  chatMessages  ChatMessage[]
+  notifications Notification[]
+  membership    Membership?
 
   @@index([role])
 }
@@ -99,26 +113,28 @@ model PaymentOrder {
 }
 
 model Story {
-  id          String    @id @default(cuid())
-  authorId    String
-  slug        String    @unique
-  title       String
-  description String
-  language    String
-  category    String
-  coverUrl    String?
-  status      String    @default("DRAFT") // DRAFT | PUBLISHED | ARCHIVED
-  readCount   Int       @default(0)
-  likeCount   Int       @default(0)
-  ratingSum   Int       @default(0)
-  ratingCount Int       @default(0)
-  chapterCount     Int  @default(0)
-  freeChapterCount Int  @default(0)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  publishedAt DateTime?
+  id               String    @id @default(cuid())
+  authorId         String
+  slug             String    @unique
+  title            String
+  description      String
+  language         String
+  category         String
+  coverUrl         String?
+  status           String    @default("DRAFT") // DRAFT | PUBLISHED | ARCHIVED
+  readCount        Int       @default(0)
+  likeCount        Int       @default(0)
+  shareCount       Int       @default(0)
+  commentCount     Int       @default(0)
+  ratingSum        Int       @default(0)
+  ratingCount      Int       @default(0)
+  chapterCount     Int       @default(0)
+  freeChapterCount Int       @default(0)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  publishedAt      DateTime?
 
-  author   User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  author   User           @relation(fields: [authorId], references: [id], onDelete: Cascade)
   chapters Chapter[]
   likes    Like[]
   ratings  Rating[]
@@ -145,7 +161,7 @@ model Chapter {
   updatedAt   DateTime  @updatedAt
   publishedAt DateTime?
 
-  story       Story             @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  story       Story          @relation(fields: [storyId], references: [id], onDelete: Cascade)
   premiumBody PremiumBody?
   unlocks     Unlock[]
   progress    ReadProgress[]
@@ -279,6 +295,34 @@ model PayoutRequest {
   @@index([authorId, status])
 }
 
+// One row per rendered ad unit, so the dashboard can show real fill and
+// placement performance instead of guesses.
+// Append-only trail for privileged actions (blue tick grants, takedowns).
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String
+  action     String
+  targetType String
+  targetId   String
+  metadata   String?
+  createdAt  DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([targetType, targetId])
+}
+
+model AdImpression {
+  id        String   @id @default(cuid())
+  placement String
+  storyId   String?
+  userId    String?
+  network   String   @default("house")
+  createdAt DateTime @default(now())
+
+  @@index([placement, createdAt])
+  @@index([createdAt])
+}
+
 model Kyc {
   id                 String    @id @default(cuid())
   userId             String    @unique
@@ -327,4 +371,121 @@ model Report {
   reporter User @relation(fields: [reporterId], references: [id], onDelete: Cascade)
 
   @@index([status, createdAt])
+}
+
+model Post {
+  id           String    @id @default(cuid())
+  authorId     String
+  body         String
+  imageUrl     String?
+  likeCount    Int       @default(0)
+  commentCount Int       @default(0)
+  createdAt    DateTime  @default(now())
+  deletedAt    DateTime?
+
+  author   User          @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  likes    PostLike[]
+  comments PostComment[]
+
+  @@index([createdAt])
+  @@index([authorId])
+}
+
+model PostLike {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+}
+
+model PostComment {
+  id        String    @id @default(cuid())
+  postId    String
+  userId    String
+  body      String
+  createdAt DateTime  @default(now())
+  deletedAt DateTime?
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([postId, createdAt])
+}
+
+// PUBLIC rooms are open to everyone, SUPERFAN rooms need a membership and
+// DIRECT rooms are the 1:1 threads the privacy setting gates.
+model ChatRoom {
+  id          String   @id @default(cuid())
+  name        String
+  kind        String   @default("PUBLIC") // PUBLIC | SUPERFAN | DIRECT
+  description String?
+  memberCount Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  members  ChatMember[]
+  messages ChatMessage[]
+
+  @@index([kind])
+}
+
+model ChatMember {
+  id         String    @id @default(cuid())
+  roomId     String
+  userId     String
+  role       String    @default("MEMBER") // MEMBER | OWNER
+  lastReadAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  room ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@index([userId])
+}
+
+model ChatMessage {
+  id        String    @id @default(cuid())
+  roomId    String
+  userId    String
+  body      String
+  createdAt DateTime  @default(now())
+  deletedAt DateTime?
+
+  room ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, createdAt])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  type      String // POST_LIKE | POST_COMMENT | FOLLOW | MESSAGE | MEMBERSHIP | SYSTEM
+  title     String
+  body      String?
+  href      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model Membership {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  tier         String // SILVER | GOLD | DIAMOND
+  status       String   @default("ACTIVE") // ACTIVE | CANCELLED
+  priceInPaise Int
+  startedAt    DateTime @default(now())
+  expiresAt    DateTime
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

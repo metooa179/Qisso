@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CATEGORIES } from '@katha/shared';
+import { CATEGORIES, LANGUAGES, isLocale } from '@katha/shared';
 import { Icon, type IconName } from '../components/Icon';
 import { Avatar, EmptyState } from '../components/UI';
+import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { THEMES, usePrefs } from '../lib/prefs';
 import { useReaderSettings } from '../lib/reader-settings';
 
 const PREFS_KEY = 'katha.prefs';
@@ -24,8 +26,9 @@ function readPrefs(): Prefs {
 }
 
 export function Settings() {
-  const { user, signOut } = useAuth();
+  const { user, signOut, refresh } = useAuth();
   const { settings, setTheme } = useReaderSettings();
+  const { theme, setTheme: setAppTheme, locale, setLocale, t } = usePrefs();
   const navigate = useNavigate();
   const [prefs, setPrefs] = useState<Prefs>(readPrefs);
   const [notice, setNotice] = useState('');
@@ -63,7 +66,24 @@ export function Settings() {
     { label: 'अकाउंट', icon: 'users', onClick: () => navigate('/account') },
     { label: 'पसंदीदा श्रेणी', icon: 'heart', onClick: () => document.getElementById('prefs')?.scrollIntoView({ behavior: 'smooth' }) },
     { label: 'सूचनाएँ', icon: 'bell', onClick: () => setPrefs((p) => ({ ...p, notifications: !p.notifications })), hint: prefs.notifications ? 'चालू' : 'बंद' },
-    { label: 'नाइट मोड', icon: 'moon', onClick: () => setTheme(darkMode ? 'light' : 'dark'), hint: darkMode ? 'चालू' : 'बंद' },
+    {
+      label: 'थीम',
+      icon: 'palette',
+      onClick: () => document.getElementById('themes')?.scrollIntoView({ behavior: 'smooth' }),
+      hint: t(THEMES.find((option) => option.id === theme)?.label ?? 'dark'),
+    },
+    {
+      label: 'भाषा',
+      icon: 'globe',
+      onClick: () => document.getElementById('languages')?.scrollIntoView({ behavior: 'smooth' }),
+      hint: LANGUAGES.find((language) => language.code === locale)?.label ?? locale,
+    },
+    {
+      label: 'पढ़ने की थीम',
+      icon: 'moon',
+      onClick: () => setTheme(darkMode ? 'light' : 'dark'),
+      hint: darkMode ? 'चालू' : 'बंद',
+    },
     { label: 'दोस्तों को आमंत्रित करें', icon: 'share', onClick: () => void invite() },
     { label: 'अपडेट', icon: 'download', onClick: () => setNotice('कथा v0.1.0 · सब कुछ अप-टू-डेट है।') },
     {
@@ -120,6 +140,100 @@ export function Settings() {
             </span>
           </button>
         ))}
+      </section>
+
+      <section id="themes" className="card p-4">
+        <h2 className="text-sm font-semibold text-ink-900">{t('theme')}</h2>
+        <p className="text-[11px] text-ink-500">पूरे ऐप का रंग बदलें — पढ़ने की थीम अलग है।</p>
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {THEMES.map((option) => (
+            <button
+              key={option.id}
+              onClick={() => setAppTheme(option.id)}
+              className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition ${
+                theme === option.id
+                  ? 'border-saffron-500 bg-saffron-500/10'
+                  : 'border-ink-300 bg-ink-200/40 hover:border-saffron-400'
+              }`}
+              aria-pressed={theme === option.id}
+            >
+              <span className="flex shrink-0 overflow-hidden rounded-full border border-ink-300">
+                {option.swatch.map((color) => (
+                  <span key={color} style={{ background: color }} className="h-5 w-3" />
+                ))}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-sm text-ink-800">{t(option.label)}</span>
+              {theme === option.id && <Icon name="check" size={14} className="text-saffron-600" />}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section id="languages" className="card p-4">
+        <h2 className="text-sm font-semibold text-ink-900">{t('language')}</h2>
+        <p className="text-[11px] text-ink-500">
+          {LANGUAGES.length} भाषाएँ — मेन्यू, बटन और लेबल आपकी भाषा में दिखेंगे।
+        </p>
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {LANGUAGES.map((language) => {
+            const active = locale === language.code;
+            return (
+              <button
+                key={language.code}
+                onClick={() => {
+                  if (isLocale(language.code)) setLocale(language.code);
+                }}
+                className={`rounded-xl border px-3 py-2 text-left transition ${
+                  active
+                    ? 'border-saffron-500 bg-saffron-500/10'
+                    : 'border-ink-300 bg-ink-200/40 hover:border-saffron-400'
+                }`}
+                aria-pressed={active}
+              >
+                <span className="block truncate text-sm text-ink-800">{language.label}</span>
+                <span className="block text-[10px] text-ink-500">{language.english}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <section id="privacy" className="card p-4">
+        <h2 className="text-sm font-semibold text-ink-900">संदेश प्राइवेसी</h2>
+        <p className="text-[11px] text-ink-500">
+          तय करें कि आपको कौन सीधा संदेश भेज सकता है। बातचीत हमेशा सिर्फ़ आप दोनों को दिखती है।
+        </p>
+        <div className="mt-3 space-y-2">
+          {[
+            { id: 'EVERYONE', label: 'सभी', hint: 'कोई भी पाठक संदेश भेज सकता है' },
+            { id: 'FOLLOWERS', label: 'सिर्फ़ फ़ॉलोअर', hint: 'जो आपको फ़ॉलो करते हैं' },
+            { id: 'NOBODY', label: 'कोई नहीं', hint: 'सिर्फ़ आप संदेश शुरू कर सकते हैं' },
+          ].map((option) => {
+            const active = (user?.messagePrivacy ?? 'EVERYONE') === option.id;
+            return (
+              <button
+                key={option.id}
+                onClick={async () => {
+                  await api.setMessagePrivacy(option.id as 'EVERYONE' | 'FOLLOWERS' | 'NOBODY').catch(
+                    () => undefined,
+                  );
+                  await refresh();
+                }}
+                className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-sm transition ${
+                  active
+                    ? 'border-saffron-500 bg-saffron-500/10 text-ink-900'
+                    : 'border-ink-200 text-ink-600 hover:border-ink-300'
+                }`}
+              >
+                <span>
+                  {option.label}
+                  <span className="block text-[11px] text-ink-400">{option.hint}</span>
+                </span>
+                {active && <Icon name="check" size={15} className="text-saffron-600" />}
+              </button>
+            );
+          })}
+        </div>
       </section>
 
       <section id="prefs" className="card p-4">

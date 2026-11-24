@@ -5,6 +5,7 @@ import { AdSlot, InterstitialAd } from '../components/AdSlot';
 import { Cover } from '../components/Cover';
 import { Icon } from '../components/Icon';
 import { Alert, Avatar, Spinner } from '../components/UI';
+import { VerifiedBadge } from '../components/VerifiedBadge';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { compactNumber } from '../lib/format';
@@ -140,19 +141,27 @@ export function Reader() {
     if (!chapter) return;
     const url = `${window.location.origin}/story/${chapter.storySlug}`;
     const text = `${chapter.storyTitle} — कथा पर पढ़ें`;
+    let channel = 'copy';
     if (navigator.share) {
       try {
         await navigator.share({ title: chapter.storyTitle, text, url });
-        return;
+        channel = 'native';
       } catch {
         /* user dismissed the share sheet — fall through to copying the link */
       }
     }
+    if (channel === 'copy') {
+      try {
+        await navigator.clipboard.writeText(url);
+        setNotice('लिंक कॉपी हो गया।');
+      } catch {
+        setNotice(url);
+      }
+    }
     try {
-      await navigator.clipboard.writeText(url);
-      setNotice('लिंक कॉपी हो गया।');
+      await api.shareStory(storyId, channel);
     } catch {
-      setNotice(url);
+      /* the counter is best-effort; sharing already succeeded */
     }
   }
 
@@ -169,7 +178,7 @@ export function Reader() {
     : null;
 
   return (
-    <div className="reader-shell grain" data-theme={settings.theme}>
+    <div className="reader-shell grain" data-reader-theme={settings.theme}>
       <div className="mx-auto max-w-prose px-5 pb-28 pt-5">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <Link to={chapter ? `/story/${chapter.storySlug}` : '/'} className="text-sm opacity-80">
@@ -414,7 +423,10 @@ export function Reader() {
                 >
                   <Avatar name={chapter.author.displayName} size={44} />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold">{chapter.author.displayName}</p>
+                    <p className="flex items-center gap-1 truncate text-sm font-semibold">
+                      {chapter.author.displayName}
+                      {chapter.author.verified && <VerifiedBadge size={13} tier={(chapter.author as { verifiedTier?: 'SILVER' | 'GOLD' | 'DIAMOND' | null }).verifiedTier ?? 'SILVER'} />}
+                    </p>
                     <p className="text-[11px]" style={{ color: 'var(--reader-muted)' }}>
                       नई रचनाओं के अपडेट के लिए फॉलो करें
                     </p>
@@ -430,7 +442,7 @@ export function Reader() {
                 </div>
 
                 <div className="pt-2">
-                  <AdSlot placement="chapter-end" className="!border-current/20 !bg-transparent opacity-70" />
+                  <AdSlot placement="chapter-end" storyId={storyId} className="!bg-transparent" />
                 </div>
 
                 <nav

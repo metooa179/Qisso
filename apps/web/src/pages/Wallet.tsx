@@ -6,6 +6,7 @@ import { Alert, EmptyState, Spinner } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { rupees } from '../lib/format';
+import { CheckoutCancelled, openCheckout } from '../lib/razorpay';
 
 const TYPE_LABEL: Record<string, string> = {
   PURCHASE: 'कॉइन ख़रीदे',
@@ -59,20 +60,47 @@ export function Wallet() {
   }, [user, load]);
 
   async function buy(packId: string) {
+    if (!user) return;
     setBusyPack(packId);
     setNotice('');
     try {
       const order = await api.createOrder(packId);
+
+      // No live Razorpay key configured: credit locally so the flow stays testable.
       if (order.providerOrderId.startsWith('order_local_')) {
         await api.devCapture(order.orderId);
         setNotice(`${order.coins} कॉइन जुड़ गए · ${rupees(order.amountInPaise)} का भुगतान सफल।`);
-      } else {
-        setNotice(`Razorpay ऑर्डर ${order.providerOrderId} बन गया। यहाँ चेकआउट खुलेगा।`);
+        await load();
+        await refresh();
+        return;
       }
+
+      const payment = await openCheckout({
+        key: order.keyId,
+        amount: order.amountInPaise,
+        order_id: order.providerOrderId,
+        description: `${order.coins} कॉइन · ${rupees(order.amountInPaise)}`,
+        prefill: { name: user.displayName, email: user.email },
+        notes: { packId, userId: user.id },
+        theme: { color: '#ff5f63' },
+      });
+
+      const verified = await api.verifyPayment({
+        orderId: order.orderId,
+        paymentId: payment.razorpay_payment_id,
+        signature: payment.razorpay_signature,
+      });
+      setNotice(
+        `${verified.coins} कॉइन जुड़ गए · ${rupees(order.amountInPaise)} का भुगतान Razorpay से सत्यापित।`,
+      );
       await load();
       await refresh();
     } catch (err) {
-      setNotice(errorMessage(err));
+      setNotice(
+        err instanceof CheckoutCancelled
+          ? 'भुगतान रद्द किया गया। कॉइन नहीं जुड़े।'
+          : errorMessage(err),
+      );
     } finally {
       setBusyPack(null);
     }
@@ -138,15 +166,15 @@ export function Wallet() {
 
         <div className="mt-4 grid grid-cols-3 gap-2 border-t border-gold-500/20 pt-3 text-center">
           <div>
-            <p className="text-sm font-semibold text-ink-900">{wallet.lifetimePurchased}</p>
+            <p className="text-sm font-semibold text-white">{wallet.lifetimePurchased}</p>
             <p className="text-[10px] text-gold-400/70">कुल खरीदे</p>
           </div>
           <div>
-            <p className="text-sm font-semibold text-ink-900">{wallet.lifetimeSpent}</p>
+            <p className="text-sm font-semibold text-white">{wallet.lifetimeSpent}</p>
             <p className="text-[10px] text-gold-400/70">कुल खर्च</p>
           </div>
           <div>
-            <p className="text-sm font-semibold text-ink-900">{wallet.lifetimeEarned}</p>
+            <p className="text-sm font-semibold text-white">{wallet.lifetimeEarned}</p>
             <p className="text-[10px] text-gold-400/70">लेखक कमाई</p>
           </div>
         </div>
@@ -159,6 +187,10 @@ export function Wallet() {
           <h2 className="font-display text-base font-semibold text-ink-900">कॉइन पैक</h2>
           <span className="text-[11px] text-ink-500">UPI · कार्ड · नेट बैंकिंग</span>
         </div>
+        <p className="mt-1 flex items-center gap-1.5 text-[11px] text-ink-500">
+          <Icon name="shield" size={12} className="text-emerald-400" />
+          Razorpay से सुरक्षित भुगतान · PCI-DSS · तुरंत कॉइन
+        </p>
         <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           {packs.map((pack) => {
             const popular = pack.id === 'pack-120';

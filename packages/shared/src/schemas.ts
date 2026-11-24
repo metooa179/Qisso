@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import { CATEGORY_SLUGS, LANGUAGE_CODES, ROLES, ECONOMY, STORY_STATUS } from './constants.js';
+import {
+  CATEGORY_SLUGS,
+  LANGUAGE_CODES,
+  MESSAGE_PRIVACY,
+  ROLES,
+  ECONOMY,
+  STORY_STATUS,
+  TICK_TIERS,
+} from './constants.js';
 
 const language = z.enum(LANGUAGE_CODES as [string, ...string[]]);
 const category = z.enum(CATEGORY_SLUGS as [string, ...string[]]);
@@ -133,6 +141,64 @@ export const changePasswordSchema = z.object({
 export const adminUserPatchSchema = z.object({
   banned: z.boolean().optional(),
   role: z.enum(ROLES).optional(),
+  verified: z.boolean().optional(),
+  verifiedTier: z.enum(TICK_TIERS).nullable().optional(),
+});
+
+export const phoneRequestSchema = z.object({
+  phone: z.string().trim().regex(/^[0-9]{10}$/, 'phone must be 10 digits'),
+});
+
+export const phoneVerifySchema = z.object({
+  phone: z.string().trim().regex(/^[0-9]{10}$/, 'phone must be 10 digits'),
+  code: z.string().trim().length(6),
+  displayName: z.string().trim().min(2).max(60).optional(),
+});
+
+export const socialAuthSchema = z.object({
+  provider: z.enum(['google', 'facebook']),
+  email: z.string().email().max(254).optional(),
+  displayName: z.string().trim().min(2).max(60).optional(),
+});
+
+export const createPostSchema = z.object({
+  body: z.string().trim().min(1).max(2000),
+  imageUrl: z.string().max(2_000_000).optional(),
+});
+
+export const postCommentSchema = z.object({
+  body: z.string().trim().min(1).max(600),
+});
+
+export const sendMessageSchema = z.object({
+  body: z.string().trim().min(1).max(1000),
+});
+
+export const openDirectSchema = z.object({
+  userId: z.string().min(1).max(60),
+});
+
+export const membershipSchema = z.object({
+  tier: z.enum(TICK_TIERS),
+});
+
+export const privacySchema = z.object({
+  messagePrivacy: z.enum(MESSAGE_PRIVACY),
+});
+
+export const coverUploadSchema = z.object({
+  data: z
+    .string()
+    .min(64)
+    .max(1_600_000)
+    .regex(/^data:image\/(png|jpe?g|webp);base64,/, 'expected a png, jpeg or webp data URL'),
+});
+
+/** Razorpay Checkout hands these three values back to the browser after payment. */
+export const verifyPaymentSchema = z.object({
+  orderId: z.string().min(1).max(120),
+  paymentId: z.string().min(1).max(120),
+  signature: z.string().min(1).max(200),
 });
 
 export const adminStoryPatchSchema = z.object({

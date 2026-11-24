@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { COIN_PACKS, createOrderSchema } from '@katha/shared';
+import { COIN_PACKS, createOrderSchema, verifyPaymentSchema } from '@katha/shared';
 import { config } from '../config.js';
 import { hmacBase64, safeEqual } from '../lib/crypto.js';
 import { prisma } from '../lib/db.js';
@@ -161,6 +161,65 @@ export async function commerceRoutes(app: FastifyInstance): Promise<void> {
     }
 
     return { status: 'credited', coins: order.coins };
+  });
+
+  /**
+   * Called by Razorpay Checkout after a successful payment. Verifying the HMAC
+   * here (never trusting the browser) is what makes the credit safe.
+   */
+  app.post('/payments/verify', async (req) => {
+    const auth = await app.authenticate(req);
+    const input = parse(verifyPaymentSchema, req.body);
+
+    const order = await prisma.paymentOrder.findUnique({ where: { id: input.orderId } });
+    if (!order) throw notFound('Order not found');
+    if (order.userId !== auth.id) throw forbidden('This order belongs to another account');
+
+    const expected = hmacBase64(`${order.providerOrderId}|${input.paymentId}`, config.razorpay.keySecret);
+    if (!safeEqual(input.signature, expected)) {
+      throw badRequest('signature_mismatch', 'Payment signature did not match');
+    }
+    if (order.status === 'PAID') {
+      return { status: 'already_paid', coins: order.coins };
+    }
+
+    const wallet = await prisma.$transaction(async (tx) => {
+      await tx.paymentOrder.update({
+        where: { id: order.id },
+        data: { status: 'PAID', providerPaymentId: input.paymentId, paidAt: new Date() },
+      });
+      await creditCoins(tx, {
+        userId: order.userId,
+        amount: order.coins,
+        type: 'PURCHASE',
+        reference: order.id,
+        idempotencyKey: `razorpay:${input.paymentId}`,
+      });
+      return tx.wallet.findUniqueOrThrow({ where: { userId: order.userId } });
+    });
+
+    return {
+      status: 'credited',
+      coins: order.coins,
+      wallet: toWalletView(wallet, 0),
+    };
+  });
+
+  /** Order status polling for the checkout sheet. */
+  app.get('/payments/orders/:id', async (req) => {
+    const auth = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    const order = await prisma.paymentOrder.findUnique({ where: { id } });
+    if (!order) throw notFound('Order not found');
+    if (order.userId !== auth.id && auth.role !== 'ADMIN') throw forbidden();
+    return {
+      orderId: order.id,
+      status: order.status,
+      coins: order.coins,
+      amountInPaise: order.amountInPaise,
+      providerOrderId: order.providerOrderId,
+      paidAt: order.paidAt?.toISOString() ?? null,
+    };
   });
 
   /** Local-only shortcut so the coin flow can be exercised without a Razorpay account. */

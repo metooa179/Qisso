@@ -1,0 +1,263 @@
+import { useCallback, useEffect, useState } from 'react';
+import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Link, useRouter } from 'expo-router';
+import type { ChatRoomView, PostView } from '@katha/shared';
+import { api, errorMessage } from '../src/api';
+import { useAuth } from '../src/auth';
+import { Button, Empty, ErrorNote, Loading, Tick } from '../src/ui';
+import { colors, radius, space, type } from '../src/theme';
+
+type Tab = 'posts' | 'messages';
+
+const TABS: Array<{ id: Tab; label: string }> = [
+  { id: 'posts', label: 'पोस्ट' },
+  { id: 'messages', label: 'मैसेज' },
+];
+
+function relative(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const minutes = Math.floor(diff / 60000);
+  if (minutes < 1) return 'अभी';
+  if (minutes < 60) return `${minutes} मि`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} घं`;
+  return `${Math.floor(hours / 24)} दिन`;
+}
+
+export default function FeedScreen() {
+  const router = useRouter();
+  const { user } = useAuth();
+  const [tab, setTab] = useState<Tab>('posts');
+  const [posts, setPosts] = useState<PostView[]>([]);
+  const [rooms, setRooms] = useState<ChatRoomView[]>([]);
+  const [draft, setDraft] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      const [nextPosts, nextRooms] = await Promise.all([api.posts(20), api.chatRooms()]);
+      setPosts(nextPosts);
+      setRooms(nextRooms);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function publish() {
+    if (!draft.trim()) return;
+    setBusy(true);
+    try {
+      const post = await api.createPost({ body: draft.trim() });
+      setPosts((current) => [post, ...current]);
+      setDraft('');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleLike(postId: string) {
+    try {
+      const result = await api.likePost(postId);
+      setPosts((current) =>
+        current.map((post) =>
+          post.id === postId ? { ...post, likedByMe: result.liked, likeCount: result.likeCount } : post,
+        ),
+      );
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  if (loading) return <Loading />;
+
+  const unread = rooms.reduce((sum, room) => sum + room.unreadCount, 0);
+
+  return (
+    <View style={styles.screen}>
+      <View style={styles.tabs}>
+        {TABS.map((item) => (
+          <Pressable key={item.id} onPress={() => setTab(item.id)} style={styles.tab}>
+            <Text style={[styles.tabText, tab === item.id && styles.tabActive]}>
+              {item.label}
+              {item.id === 'messages' && unread > 0 ? ` (${unread})` : ''}
+            </Text>
+            {tab === item.id ? <View style={styles.tabLine} /> : null}
+          </Pressable>
+        ))}
+      </View>
+
+      {tab === 'posts' ? (
+        <FlatList
+          data={posts}
+          keyExtractor={(post) => post.id}
+          contentContainerStyle={styles.list}
+          refreshControl={<RefreshControl refreshing={false} onRefresh={load} tintColor={colors.saffron} />}
+          ListHeaderComponent={
+            <View style={{ gap: space(3) }}>
+              {error ? <ErrorNote message={error} /> : null}
+              <View style={styles.composer}>
+                <TextInput
+                  value={draft}
+                  onChangeText={setDraft}
+                  placeholder="अपनी कहानी, सवाल या अपडेट साझा करें…"
+                  placeholderTextColor={colors.inkMuted}
+                  multiline
+                  style={styles.input}
+                />
+                <Button
+                  label="पोस्ट करें"
+                  onPress={() => void publish()}
+                  busy={busy}
+                  disabled={!draft.trim()}
+                />
+              </View>
+            </View>
+          }
+          ListEmptyComponent={<Empty title="अभी कोई पोस्ट नहीं" hint="पहली पोस्ट आपकी हो सकती है।" />}
+          renderItem={({ item }) => (
+            <View style={styles.card}>
+              <View style={styles.row}>
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarLetter}>{item.author.displayName.slice(0, 1)}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <View style={styles.row}>
+                    <Text style={styles.name}>{item.author.displayName}</Text>
+                    {item.author.verified ? <Tick tier={item.author.verifiedTier} size={12} /> : null}
+                  </View>
+                  <Text style={type.caption}>{relative(item.createdAt)}</Text>
+                </View>
+              </View>
+              <Text style={styles.body}>{item.body}</Text>
+              <View style={styles.row}>
+                <Pressable onPress={() => void toggleLike(item.id)} style={styles.action}>
+                  <Text style={[styles.actionText, item.likedByMe && { color: colors.danger }]}>
+                    ♥ {item.likeCount}
+                  </Text>
+                </Pressable>
+                <Text style={styles.actionText}>💬 {item.commentCount}</Text>
+              </View>
+            </View>
+          )}
+        />
+      ) : (
+        <ScrollView contentContainerStyle={styles.list}>
+          {error ? <ErrorNote message={error} /> : null}
+          {rooms
+            .filter((room) => room.kind === 'SUPERFAN')
+            .map((room) => (
+              <Pressable
+                key={room.id}
+                onPress={() => router.push({ pathname: '/chat/[roomId]', params: { roomId: room.id } })}
+                style={styles.superfan}
+              >
+                <Text style={styles.superfanTitle}>👑 {room.name}</Text>
+                <Text style={styles.superfanHint}>आपके सब्सक्राइब्ड चैटरूम · खोलें →</Text>
+              </Pressable>
+            ))}
+          {rooms
+            .filter((room) => room.kind !== 'SUPERFAN')
+            .map((room) => (
+              <Pressable
+                key={room.id}
+                onPress={() => router.push({ pathname: '/chat/[roomId]', params: { roomId: room.id } })}
+                style={styles.card}
+              >
+                <View style={styles.row}>
+                  <View style={styles.avatar}>
+                    <Text style={styles.avatarLetter}>{room.name.slice(0, 1)}</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.name}>{room.name}</Text>
+                    <Text style={type.caption} numberOfLines={1}>
+                      {room.lastMessage?.body ?? room.description ?? 'नई बातचीत शुरू करें'}
+                    </Text>
+                  </View>
+                  {room.unreadCount > 0 ? (
+                    <View style={styles.badge}>
+                      <Text style={styles.badgeText}>{room.unreadCount}</Text>
+                    </View>
+                  ) : null}
+                </View>
+              </Pressable>
+            ))}
+          {rooms.length === 0 ? <Empty title="कोई बातचीत नहीं" /> : null}
+          <Link href="/membership" asChild>
+            <Pressable style={styles.superfan}>
+              <Text style={styles.superfanTitle}>💎 मेंबरशिप लें</Text>
+              <Text style={styles.superfanHint}>सिल्वर · गोल्ड · डायमंड टिक और सुपरफैन एक्सेस</Text>
+            </Pressable>
+          </Link>
+          <Text style={type.caption}>
+            संदेश निजी हैं — सिर्फ़ आप और सामने वाला पढ़ सकता है। प्राइवेसी सेटिंग से तय करें कि आपको कौन
+            संदेश भेज सकता है।
+          </Text>
+          {user ? null : null}
+        </ScrollView>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.paper },
+  tabs: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: colors.line },
+  tab: { flex: 1, alignItems: 'center', paddingVertical: space(3) },
+  tabText: { color: colors.inkMuted, fontSize: 14, fontWeight: '600' },
+  tabActive: { color: colors.saffron },
+  tabLine: { height: 2, backgroundColor: colors.saffron, alignSelf: 'stretch', marginTop: space(2) },
+  list: { padding: space(4), gap: space(3) },
+  composer: { backgroundColor: colors.card, borderRadius: radius.md, padding: space(3), gap: space(2) },
+  input: { color: colors.ink, fontSize: 14, minHeight: 64, textAlignVertical: 'top' },
+  card: {
+    backgroundColor: colors.card,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: space(3.5),
+    gap: space(2),
+  },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space(2) },
+  avatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.saffron,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarLetter: { color: '#04191d', fontWeight: '700', fontSize: 15 },
+  name: { color: colors.ink, fontWeight: '700', fontSize: 14 },
+  body: { color: colors.inkSoft, fontSize: 14, lineHeight: 21 },
+  action: { paddingVertical: space(1) },
+  actionText: { color: colors.inkMuted, fontSize: 12 },
+  superfan: {
+    backgroundColor: colors.saffron,
+    borderRadius: radius.md,
+    padding: space(4),
+    gap: space(1),
+  },
+  superfanTitle: { color: '#04191d', fontWeight: '700', fontSize: 15 },
+  superfanHint: { color: '#04191d', fontSize: 12, opacity: 0.8 },
+  badge: {
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: colors.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 5,
+  },
+  badgeText: { color: '#fff', fontSize: 10, fontWeight: '700' },
+});

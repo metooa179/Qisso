@@ -1,0 +1,315 @@
+import type { FastifyInstance } from 'fastify';
+import { openDirectSchema, sendMessageSchema } from '@katha/shared';
+import type { Prisma } from '@prisma/client';
+import { prisma } from '../lib/db.js';
+import { badRequest, forbidden, notFound } from '../lib/errors.js';
+import { parse } from '../lib/http.js';
+import { notify } from '../services/notify.js';
+
+const peerSelect = {
+  id: true,
+  displayName: true,
+  avatarUrl: true,
+  verified: true,
+  verifiedTier: true,
+} as const;
+
+type RoomRow = Prisma.ChatRoomGetPayload<{
+  include: {
+    members: { include: { user: { select: typeof peerSelect } } };
+    messages: {
+      orderBy: { createdAt: 'desc' };
+      take: 1;
+      include: { user: { select: { displayName: true } } };
+    };
+  };
+}>;
+
+function peerOf(room: RoomRow, viewerId: string) {
+  if (room.kind !== 'DIRECT') return null;
+  const other = room.members.find((member) => member.userId !== viewerId)?.user;
+  if (!other) return null;
+  return {
+    id: other.id,
+    displayName: other.displayName,
+    avatarUrl: other.avatarUrl,
+    verified: other.verified,
+    verifiedTier: (other.verifiedTier ?? null) as 'SILVER' | 'GOLD' | 'DIAMOND' | null,
+  };
+}
+
+async function roomView(room: RoomRow, viewerId: string) {
+  const membership = room.members.find((member) => member.userId === viewerId);
+  const unreadCount = membership
+    ? await prisma.chatMessage.count({
+        where: {
+          roomId: room.id,
+          userId: { not: viewerId },
+          deletedAt: null,
+          ...(membership.lastReadAt ? { createdAt: { gt: membership.lastReadAt } } : {}),
+        },
+      })
+    : 0;
+  const last = room.messages[0];
+  const peer = peerOf(room, viewerId);
+
+  return {
+    id: room.id,
+    name: peer?.displayName ?? room.name,
+    kind: room.kind as 'PUBLIC' | 'SUPERFAN' | 'DIRECT',
+    description: room.description,
+    memberCount: room.memberCount,
+    unreadCount,
+    lastMessage: last
+      ? {
+          body: last.deletedAt ? 'यह संदेश हटा दिया गया' : last.body,
+          createdAt: last.createdAt.toISOString(),
+          authorName: last.user.displayName,
+        }
+      : null,
+    peer,
+    isMember: Boolean(membership),
+  };
+}
+
+const roomInclude = {
+  members: { include: { user: { select: peerSelect } } },
+  messages: {
+    orderBy: { createdAt: 'desc' },
+    take: 1,
+    include: { user: { select: { displayName: true } } },
+  },
+} satisfies Prisma.ChatRoomInclude;
+
+/** SUPERFAN rooms are a membership perk; DIRECT rooms follow the privacy setting. */
+async function assertCanPost(roomId: string, viewerId: string): Promise<void> {
+  const room = await prisma.chatRoom.findUnique({ where: { id: roomId } });
+  if (!room) throw notFound('Room not found');
+
+  if (room.kind === 'SUPERFAN') {
+    const membership = await prisma.membership.findUnique({ where: { userId: viewerId } });
+    const active =
+      membership &&
+      membership.status === 'ACTIVE' &&
+      membership.expiresAt.getTime() > Date.now();
+    if (!active) throw forbidden('सुपरफैन चैटरूम में लिखने के लिए मेंबरशिप लें');
+  }
+
+  if (room.kind === 'PUBLIC' || room.kind === 'SUPERFAN') {
+    await prisma.chatMember.upsert({
+      where: { roomId_userId: { roomId, userId: viewerId } },
+      create: { roomId, userId: viewerId },
+      update: {},
+    });
+    const memberCount = await prisma.chatMember.count({ where: { roomId } });
+    await prisma.chatRoom.update({ where: { id: roomId }, data: { memberCount } });
+  }
+}
+
+export async function chatRoutes(app: FastifyInstance): Promise<void> {
+  app.get('/chat/rooms', async (req) => {
+    const viewer = await app.authenticate(req);
+
+    const rooms = await prisma.chatRoom.findMany({
+      where: {
+        OR: [{ kind: { in: ['PUBLIC', 'SUPERFAN'] } }, { members: { some: { userId: viewer.id } } }],
+      },
+      orderBy: [{ kind: 'asc' }, { createdAt: 'asc' }],
+      include: roomInclude,
+    });
+
+    return Promise.all(rooms.map((room) => roomView(room, viewer.id)));
+  });
+
+  app.get('/chat/rooms/:id', async (req) => {
+    const viewer = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    const room = await prisma.chatRoom.findUnique({ where: { id }, include: roomInclude });
+    if (!room) throw notFound('Room not found');
+    if (room.kind === 'DIRECT' && !room.members.some((member) => member.userId === viewer.id)) {
+      throw forbidden('This conversation is private');
+    }
+    return roomView(room, viewer.id);
+  });
+
+  app.post('/chat/rooms/:id/join', async (req) => {
+    const viewer = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    const room = await prisma.chatRoom.findUnique({ where: { id } });
+    if (!room) throw notFound('Room not found');
+    if (room.kind === 'DIRECT') throw forbidden('Direct conversations cannot be joined');
+
+    await assertCanPost(id, viewer.id);
+    const updated = await prisma.chatRoom.findUnique({ where: { id }, include: roomInclude });
+    return roomView(updated!, viewer.id);
+  });
+
+  app.post('/chat/rooms/:id/leave', async (req) => {
+    const viewer = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    await prisma.chatMember.deleteMany({ where: { roomId: id, userId: viewer.id } });
+    const memberCount = await prisma.chatMember.count({ where: { roomId: id } });
+    await prisma.chatRoom.update({ where: { id }, data: { memberCount } }).catch(() => undefined);
+    return { id, left: true };
+  });
+
+  app.get('/chat/rooms/:id/messages', async (req) => {
+    const viewer = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    const { after } = req.query as { after?: string };
+
+    const room = await prisma.chatRoom.findUnique({ where: { id }, include: { members: true } });
+    if (!room) throw notFound('Room not found');
+    if (room.kind === 'DIRECT' && !room.members.some((member) => member.userId === viewer.id)) {
+      throw forbidden('This conversation is private');
+    }
+
+    const messages = await prisma.chatMessage.findMany({
+      where: {
+        roomId: id,
+        ...(after ? { createdAt: { gt: new Date(after) } } : {}),
+      },
+      orderBy: { createdAt: 'asc' },
+      take: 200,
+      include: {
+        user: {
+          select: { id: true, displayName: true, avatarUrl: true, verifiedTier: true },
+        },
+      },
+    });
+
+    await prisma.chatMember.updateMany({
+      where: { roomId: id, userId: viewer.id },
+      data: { lastReadAt: new Date() },
+    });
+
+    return messages.map((message) => ({
+      id: message.id,
+      roomId: message.roomId,
+      body: message.deletedAt ? '' : message.body,
+      createdAt: message.createdAt.toISOString(),
+      deleted: Boolean(message.deletedAt),
+      mine: message.userId === viewer.id,
+      author: {
+        id: message.user.id,
+        displayName: message.user.displayName,
+        avatarUrl: message.user.avatarUrl,
+        verifiedTier: (message.user.verifiedTier ?? null) as 'SILVER' | 'GOLD' | 'DIAMOND' | null,
+      },
+    }));
+  });
+
+  app.post(
+    '/chat/rooms/:id/messages',
+    { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      const viewer = await app.authenticate(req);
+      const { id } = req.params as { id: string };
+      const input = parse(sendMessageSchema, req.body);
+      await assertCanPost(id, viewer.id);
+
+      const message = await prisma.chatMessage.create({
+        data: { roomId: id, userId: viewer.id, body: input.body },
+        include: {
+          user: { select: { id: true, displayName: true, avatarUrl: true, verifiedTier: true } },
+        },
+      });
+      await prisma.chatMember.updateMany({
+        where: { roomId: id, userId: viewer.id },
+        data: { lastReadAt: new Date() },
+      });
+
+      const room = await prisma.chatRoom.findUnique({
+        where: { id },
+        include: { members: true },
+      });
+      for (const member of room?.members ?? []) {
+        if (member.userId === viewer.id) continue;
+        void notify({
+          userId: member.userId,
+          type: 'MESSAGE',
+          title: `${viewer.displayName} का नया संदेश`,
+          body: input.body.slice(0, 80),
+          href: `/chat/${id}`,
+        });
+      }
+
+      reply.code(201);
+      return {
+        id: message.id,
+        roomId: id,
+        body: message.body,
+        createdAt: message.createdAt.toISOString(),
+        deleted: false,
+        mine: true,
+        author: {
+          id: message.user.id,
+          displayName: message.user.displayName,
+          avatarUrl: message.user.avatarUrl,
+          verifiedTier: (message.user.verifiedTier ?? null) as 'SILVER' | 'GOLD' | 'DIAMOND' | null,
+        },
+      };
+    },
+  );
+
+  /** Privacy: a sender can erase their own message; everyone else sees a tombstone. */
+  app.delete('/chat/messages/:messageId', async (req) => {
+    const viewer = await app.authenticate(req);
+    const { messageId } = req.params as { messageId: string };
+    const message = await prisma.chatMessage.findUnique({ where: { id: messageId } });
+    if (!message) throw notFound('Message not found');
+    if (message.userId !== viewer.id && viewer.role !== 'ADMIN') {
+      throw forbidden('You can only delete your own messages');
+    }
+    await prisma.chatMessage.update({
+      where: { id: messageId },
+      data: { deletedAt: new Date(), body: '' },
+    });
+    return { id: messageId, deleted: true };
+  });
+
+  app.post('/chat/direct', async (req, reply) => {
+    const viewer = await app.authenticate(req);
+    const input = parse(openDirectSchema, req.body);
+    if (input.userId === viewer.id) throw badRequest('self_thread', 'You cannot message yourself');
+
+    const target = await prisma.user.findUnique({ where: { id: input.userId } });
+    if (!target) throw notFound('User not found');
+
+    if (target.messagePrivacy === 'NOBODY') {
+      throw forbidden('इस उपयोगकर्ता ने संदेश बंद कर रखे हैं');
+    }
+    if (target.messagePrivacy === 'FOLLOWERS') {
+      const follows = await prisma.follow.findUnique({
+        where: { followerId_followingId: { followerId: target.id, followingId: viewer.id } },
+      });
+      if (!follows) throw forbidden('सिर्फ़ फ़ॉलोअर ही संदेश भेज सकते हैं');
+    }
+
+    const existing = await prisma.chatRoom.findFirst({
+      where: {
+        kind: 'DIRECT',
+        AND: [
+          { members: { some: { userId: viewer.id } } },
+          { members: { some: { userId: target.id } } },
+        ],
+      },
+      include: roomInclude,
+    });
+
+    if (existing) return roomView(existing, viewer.id);
+
+    const room = await prisma.chatRoom.create({
+      data: {
+        name: `${viewer.displayName} · ${target.displayName}`,
+        kind: 'DIRECT',
+        memberCount: 2,
+        members: { create: [{ userId: viewer.id }, { userId: target.id }] },
+      },
+      include: roomInclude,
+    });
+
+    reply.code(201);
+    return roomView(room, viewer.id);
+  });
+}

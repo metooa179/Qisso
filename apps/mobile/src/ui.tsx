@@ -1,5 +1,52 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import type { TickTier } from '@katha/shared';
 import { colors, radius, space, type } from './theme';
+
+const TICK_FILL: Record<TickTier, string> = {
+  SILVER: '#c9d4e0',
+  GOLD: '#e0ac1c',
+  DIAMOND: '#35b6e8',
+};
+
+/** Blue tick, three tiers: silver, gold, diamond. */
+export function Tick({ tier = 'SILVER', size = 13 }: { tier?: TickTier | null; size?: number }) {
+  return (
+    <View
+      accessibilityLabel="सत्यापित"
+      style={[
+        styles.tick,
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: TICK_FILL[tier ?? 'SILVER'],
+        },
+      ]}
+    >
+      <Text style={{ color: '#0a0b0d', fontSize: size * 0.62, fontWeight: '900', lineHeight: size }}>
+        ✓
+      </Text>
+    </View>
+  );
+}
+
+/** Meera, the support helper: a small drawn girl so the bot has a face. */
+export function MeeraFace({ size = 34 }: { size?: number }) {
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: colors.saffron,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Text style={{ fontSize: size * 0.52 }}>👧</Text>
+    </View>
+  );
+}
 
 export function Screen({ children }: { children: React.ReactNode }) {
   return <View style={styles.screen}>{children}</View>;
@@ -135,4 +182,5 @@ const styles = StyleSheet.create({
   errorText: { color: colors.danger, fontSize: 13 },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.paper },
   empty: { alignItems: 'center', paddingVertical: space(12), paddingHorizontal: space(6) },
+  tick: { alignItems: 'center', justifyContent: 'center' },
 });

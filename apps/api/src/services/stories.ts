@@ -3,7 +3,7 @@ import { prisma } from '../lib/db.js';
 import { notFound } from '../lib/errors.js';
 import { randomId } from '../lib/crypto.js';
 
-const authorSelect = { id: true, displayName: true, avatarUrl: true } as const;
+const authorSelect = { id: true, displayName: true, avatarUrl: true, verified: true, verifiedTier: true } as const;
 
 export const storyInclude = { author: { select: authorSelect } } as const;
 

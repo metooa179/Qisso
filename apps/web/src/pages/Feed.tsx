@@ -1,0 +1,445 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import type { ChatRoomView, PostView, StorySummary } from '@katha/shared';
+import { AdSlot } from '../components/AdSlot';
+import { Icon } from '../components/Icon';
+import { Avatar, EmptyState, Spinner, TextArea } from '../components/UI';
+import { VerifiedBadge } from '../components/VerifiedBadge';
+import { api, errorMessage } from '../lib/api';
+import { useAuth } from '../lib/auth';
+import { formatWhen } from '../lib/time';
+
+type Tab = 'posts' | 'works' | 'messages';
+
+const TABS: Array<{ id: Tab; label: string }> = [
+  { id: 'posts', label: 'पोस्ट' },
+  { id: 'works', label: 'रचनायें' },
+  { id: 'messages', label: 'मैसेज' },
+];
+
+function RingAvatar({
+  name,
+  verified,
+  tier,
+  label,
+  onAdd,
+}: {
+  name?: string;
+  verified?: boolean;
+  tier?: 'SILVER' | 'GOLD' | 'DIAMOND' | null;
+  label?: string;
+  onAdd?: boolean;
+}) {
+  return (
+    <div className="flex w-20 shrink-0 flex-col items-center gap-1.5">
+      <div className="relative">
+        <span
+          className={`grid h-16 w-16 place-items-center rounded-full p-[3px] ${
+            verified
+              ? tier === 'DIAMOND'
+                ? 'bg-gradient-to-br from-[#9ff2ff] to-[#2aa8e0]'
+                : tier === 'GOLD'
+                  ? 'bg-gradient-to-br from-[#ffe08a] to-[#d9a017]'
+                  : 'bg-gradient-to-br from-[#e8eef5] to-[#9fb0c4]'
+              : 'bg-gradient-to-br from-coral-500 to-saffron-500'
+          }`}
+        >
+          <span className="grid h-full w-full place-items-center rounded-full bg-ink-100">
+            {onAdd ? (
+              <Icon name="plus" size={22} className="text-saffron-600" />
+            ) : (
+              <Avatar name={name ?? '?'} size={52} />
+            )}
+          </span>
+        </span>
+        {onAdd && (
+          <span className="absolute -bottom-0.5 -right-0.5 grid h-5 w-5 place-items-center rounded-full bg-saffron-500 text-[11px] font-bold text-night-950">
+            +
+          </span>
+        )}
+        {verified && !onAdd && (
+          <span className="absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-ink-100">
+            <VerifiedBadge tier={tier ?? 'SILVER'} size={16} />
+          </span>
+        )}
+      </div>
+      <span className="w-full truncate text-center text-[11px] text-ink-600">{label}</span>
+    </div>
+  );
+}
+
+export function Feed() {
+  const { user } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const tab = (params.get('tab') as Tab | null) ?? 'posts';
+
+  const [posts, setPosts] = useState<PostView[]>([]);
+  const [rooms, setRooms] = useState<ChatRoomView[]>([]);
+  const [works, setWorks] = useState<StorySummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const [draft, setDraft] = useState('');
+  const [posting, setPosting] = useState(false);
+  const [commentDraft, setCommentDraft] = useState<Record<string, string>>({});
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [nextPosts, nextRooms, mine] = await Promise.all([
+        api.posts(20),
+        api.chatRooms(),
+        user ? api.myStories() : Promise.resolve([] as StorySummary[]),
+      ]);
+      setPosts(nextPosts);
+      setRooms(nextRooms);
+      setWorks(mine);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const circleAuthors = useMemo(() => {
+    const seen = new Set<string>();
+    return posts
+      .filter((post) => (seen.has(post.author.id) ? false : seen.add(post.author.id)))
+      .slice(0, 7);
+  }, [posts]);
+
+  const superfanRoom = rooms.find((room) => room.kind === 'SUPERFAN');
+  const directRooms = rooms.filter((room) => room.kind !== 'SUPERFAN');
+  const unreadTotal = rooms.reduce((sum, room) => sum + room.unreadCount, 0);
+
+  async function publishPost() {
+    if (!draft.trim()) return;
+    setPosting(true);
+    try {
+      const post = await api.createPost({ body: draft.trim() });
+      setPosts((current) => [post, ...current]);
+      setDraft('');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setPosting(false);
+    }
+  }
+
+  async function toggleLike(postId: string) {
+    try {
+      const result = await api.likePost(postId);
+      setPosts((current) =>
+        current.map((post) =>
+          post.id === postId
+            ? { ...post, likedByMe: result.liked, likeCount: result.likeCount }
+            : post,
+        ),
+      );
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  async function sendComment(postId: string) {
+    const body = commentDraft[postId]?.trim();
+    if (!body) return;
+    try {
+      const comment = await api.commentOnPost(postId, body);
+      setPosts((current) =>
+        current.map((post) =>
+          post.id === postId
+            ? { ...post, comments: [...post.comments, comment], commentCount: post.commentCount + 1 }
+            : post,
+        ),
+      );
+      setCommentDraft((current) => ({ ...current, [postId]: '' }));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="font-display text-2xl font-semibold text-ink-900">अपडेट</h1>
+        <div className="flex items-center gap-2">
+          <Link
+            to="/membership"
+            className="grid h-9 w-9 place-items-center rounded-full bg-gold-500/15 text-gold-400"
+            aria-label="मेंबरशिप"
+          >
+            <Icon name="diamond" size={17} />
+          </Link>
+          <Link
+            to="/settings"
+            className="grid h-9 w-9 place-items-center rounded-full bg-ink-200 text-ink-700"
+            aria-label="सेटिंग्स"
+          >
+            <Icon name="palette" size={16} />
+          </Link>
+          <Link to="/profile" aria-label="प्रोफ़ाइल">
+            <Avatar name={user?.displayName ?? 'क'} size={34} />
+          </Link>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-3 border-b border-ink-200">
+        {TABS.map((item) => (
+          <button
+            key={item.id}
+            onClick={() => setParams({ tab: item.id })}
+            className={`relative pb-2.5 pt-1 text-sm font-medium transition ${
+              tab === item.id ? 'text-saffron-600' : 'text-ink-500 hover:text-ink-800'
+            }`}
+          >
+            {item.label}
+            {item.id === 'messages' && unreadTotal > 0 && (
+              <span className="ml-1 rounded-full bg-coral-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                {unreadTotal}
+              </span>
+            )}
+            {tab === item.id && (
+              <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-saffron-500" />
+            )}
+          </button>
+        ))}
+      </div>
+
+      {error && <p className="text-sm text-coral-400">{error}</p>}
+      {loading ? (
+        <Spinner />
+      ) : tab === 'posts' ? (
+        <div className="space-y-4">
+          <div className="no-scrollbar -mx-1 flex gap-3 overflow-x-auto px-1 pb-1">
+            <button
+              onClick={() => document.getElementById('post-composer')?.focus()}
+              className="contents text-left"
+            >
+              <RingAvatar onAdd label="पोस्ट जोड़ें" />
+            </button>
+            {circleAuthors.map((post) => (
+              <RingAvatar
+                key={post.author.id}
+                name={post.author.displayName}
+                verified={post.author.verified}
+                tier={post.author.verifiedTier}
+                label={post.author.displayName.split(' ')[0]}
+              />
+            ))}
+          </div>
+
+          <div className="card p-4">
+            <div className="flex gap-3">
+              <Avatar name={user?.displayName ?? 'क'} size={38} />
+              <TextArea
+                label=""
+                id="post-composer"
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                placeholder="अपनी कहानी, सवाल या अपडेट साझा करें…"
+                className="field min-h-16 resize-y"
+                maxLength={2000}
+              />
+            </div>
+            <div className="mt-2 flex items-center justify-between">
+              <span className="text-[11px] text-ink-400">{draft.length}/2000</span>
+              <button
+                className="btn-primary px-4 py-1.5 text-xs"
+                onClick={() => void publishPost()}
+                disabled={posting || !draft.trim()}
+              >
+                {posting ? 'भेज रहे हैं…' : 'पोस्ट करें'}
+              </button>
+            </div>
+          </div>
+
+          {posts.length === 0 ? (
+            <EmptyState title="अभी कोई पोस्ट नहीं" hint="पहली पोस्ट आपकी हो सकती है।" />
+          ) : (
+            posts.map((post, index) => (
+              <div key={post.id} className="space-y-4">
+                <article className="card p-4">
+                  <header className="flex items-center gap-2.5">
+                    <Avatar name={post.author.displayName} size={38} />
+                    <div className="min-w-0 flex-1">
+                      <p className="flex items-center gap-1 truncate text-sm font-semibold text-ink-900">
+                        {post.author.displayName}
+                        {post.author.verified && (
+                          <VerifiedBadge tier={post.author.verifiedTier ?? 'SILVER'} size={13} />
+                        )}
+                      </p>
+                      <p className="text-[11px] text-ink-400">{formatWhen(post.createdAt)}</p>
+                    </div>
+                    {post.author.id === user?.id && (
+                      <button
+                        className="text-xs text-ink-400 hover:text-coral-400"
+                        onClick={async () => {
+                          await api.deletePost(post.id).catch(() => undefined);
+                          setPosts((current) => current.filter((row) => row.id !== post.id));
+                        }}
+                        aria-label="पोस्ट हटाएँ"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </header>
+
+                  <p className="mt-3 whitespace-pre-line text-[14px] leading-relaxed text-ink-800">
+                    {post.body}
+                  </p>
+                  {post.imageUrl && (
+                    <img
+                      src={post.imageUrl}
+                      alt=""
+                      className="mt-3 max-h-80 w-full rounded-xl object-cover"
+                    />
+                  )}
+
+                  <div className="mt-3 flex items-center gap-4 border-t border-ink-200 pt-2.5 text-xs text-ink-500">
+                    <button
+                      onClick={() => void toggleLike(post.id)}
+                      className={`flex items-center gap-1.5 ${post.likedByMe ? 'text-coral-400' : ''}`}
+                    >
+                      <Icon name="heart" size={15} filled={post.likedByMe} />
+                      {post.likeCount}
+                    </button>
+                    <span className="flex items-center gap-1.5">
+                      <Icon name="comments" size={15} />
+                      {post.commentCount}
+                    </span>
+                  </div>
+
+                  {post.comments.length > 0 && (
+                    <ul className="mt-2 space-y-1.5">
+                      {post.comments.map((comment) => (
+                        <li key={comment.id} className="flex items-start gap-2 text-[12px] text-ink-600">
+                          <Avatar name={comment.author.displayName} size={22} />
+                          <p className="min-w-0 flex-1">
+                            <span className="mr-1 font-semibold text-ink-800">
+                              {comment.author.displayName}
+                            </span>
+                            {comment.body}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <div className="mt-2 flex items-center gap-2">
+                    <input
+                      value={commentDraft[post.id] ?? ''}
+                      onChange={(event) =>
+                        setCommentDraft((current) => ({ ...current, [post.id]: event.target.value }))
+                      }
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') void sendComment(post.id);
+                      }}
+                      placeholder="टिप्पणी लिखें…"
+                      className="field !rounded-full !py-1.5 text-xs"
+                      maxLength={600}
+                    />
+                    <button
+                      className="btn-quiet px-2 py-1 text-xs"
+                      onClick={() => void sendComment(post.id)}
+                      disabled={!commentDraft[post.id]?.trim()}
+                    >
+                      भेजें
+                    </button>
+                  </div>
+                </article>
+                {index > 0 && (index + 1) % 4 === 0 && <AdSlot placement="feed-inline" />}
+              </div>
+            ))
+          )}
+        </div>
+      ) : tab === 'works' ? (
+        <div className="space-y-3">
+          <Link to="/write" className="btn-primary w-full py-2.5 text-sm">
+            नई रचना लिखें
+          </Link>
+          {works.length === 0 ? (
+            <EmptyState title="अभी कोई रचना नहीं" hint="अपनी पहली कहानी लिखकर शुरू करें।" />
+          ) : (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {works.map((story) => (
+                <Link key={story.id} to={`/write/${story.id}`} className="card overflow-hidden">
+                  <div className="h-28 bg-gradient-to-br from-saffron-500/25 to-coral-500/20" />
+                  <div className="p-3">
+                    <p className="truncate text-sm font-semibold text-ink-900">{story.title}</p>
+                    <p className="mt-0.5 text-[11px] text-ink-500">
+                      {story.chapterCount} भाग · {story.readCount} व्यूज
+                    </p>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {superfanRoom && (
+            <Link
+              to={`/chat/${superfanRoom.id}`}
+              className="flex items-center gap-3 rounded-2xl bg-gradient-to-r from-[#0f8ea3] to-[#14b8d0] px-4 py-3.5 text-white shadow-lift"
+            >
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/20">
+                <Icon name="crown" size={20} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold">सुपरफैन चैटरूम</span>
+                <span className="block text-[11px] text-white/80">आपके सब्सक्राइब्ड चैटरूम</span>
+              </span>
+              <Icon name="chevronRight" size={18} />
+            </Link>
+          )}
+
+          <div className="card divide-y divide-ink-200">
+            {directRooms.map((room) => (
+              <Link
+                key={room.id}
+                to={`/chat/${room.id}`}
+                className="flex items-center gap-3 px-4 py-3 transition hover:bg-ink-200/50"
+              >
+                <Avatar name={room.name} size={44} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <p className="truncate text-sm font-semibold text-ink-900">{room.name}</p>
+                    {room.peer?.verified && (
+                      <VerifiedBadge tier={room.peer.verifiedTier ?? 'SILVER'} size={12} />
+                    )}
+                    <span className="ml-auto shrink-0 text-[11px] text-ink-400">
+                      {room.lastMessage ? formatWhen(room.lastMessage.createdAt) : ''}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 truncate text-[12px] text-ink-500">
+                    {room.lastMessage
+                      ? `${room.kind === 'PUBLIC' ? `${room.lastMessage.authorName}: ` : ''}${room.lastMessage.body}`
+                      : room.description ?? 'नई बातचीत शुरू करें'}
+                  </p>
+                </div>
+                {room.unreadCount > 0 && (
+                  <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-coral-500 px-1.5 text-[10px] font-bold text-white">
+                    {room.unreadCount}
+                  </span>
+                )}
+              </Link>
+            ))}
+            {directRooms.length === 0 && (
+              <EmptyState title="कोई बातचीत नहीं" hint="किसी लेखक की प्रोफ़ाइल से संदेश शुरू करें।" />
+            )}
+          </div>
+          <p className="px-1 text-[11px] text-ink-400">
+            संदेश निजी हैं — सिर्फ़ आप और सामने वाला पढ़ सकता है। प्राइवेसी सेटिंग से तय करें कि आपको कौन
+            संदेश भेज सकता है।
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}

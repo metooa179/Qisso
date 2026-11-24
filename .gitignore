@@ -23,3 +23,6 @@ prisma/dev.db*
 release/
 *.tsbuildinfo
 web-build/
+
+# Runtime uploads (created by the API on demand)
+apps/api/uploads/

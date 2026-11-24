@@ -86,7 +86,7 @@ export function Library() {
                 </div>
                 <span className="btn-ghost shrink-0 text-xs">पढ़ना जारी रखें</span>
               </Link>
-              {(index + 1) % 6 === 0 && <AdSlot placement="list" className="mt-3" />}
+              {(index + 1) % 6 === 0 && <AdSlot placement="list-banner" className="mt-3" />}
             </li>
           ))}
         </ul>

@@ -6,6 +6,8 @@ export default defineConfig({
   server: {
     port: 5173,
     host: true,
+    // Preview hosts in this environment are proxied through a shared domain.
+    allowedHosts: ['.prod-runtime.all-hands.dev'],
     proxy: {
       '/api': {
         target: process.env.VITE_API_PROXY ?? 'http://localhost:4000',

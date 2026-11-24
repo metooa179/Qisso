@@ -10,6 +10,9 @@ export interface PublicUserView {
   phone: string | null;
   birthDate: string | null;
   gender: string | null;
+  verified: boolean;
+  verifiedTier: string | null;
+  messagePrivacy: string;
   createdAt: string;
 }
 
@@ -24,6 +27,9 @@ export function toPublicUser(user: User): PublicUserView {
     phone: user.phone,
     birthDate: user.birthDate,
     gender: user.gender,
+    verified: user.verified,
+    verifiedTier: user.verifiedTier ?? null,
+    messagePrivacy: user.messagePrivacy ?? 'EVERYONE',
     createdAt: user.createdAt.toISOString(),
   };
 }
@@ -34,7 +40,7 @@ export function ratingAverage(story: Pick<Story, 'ratingSum' | 'ratingCount'>): 
 }
 
 export function toStorySummary(
-  story: Story & { author: Pick<User, 'id' | 'displayName' | 'avatarUrl'> },
+  story: Story & { author: Pick<User, 'id' | 'displayName' | 'avatarUrl' | 'verified'> },
 ) {
   return {
     id: story.id,
@@ -51,10 +57,13 @@ export function toStorySummary(
     ratingAverage: ratingAverage(story),
     ratingCount: story.ratingCount,
     readCount: story.readCount,
+    shareCount: story.shareCount,
+    commentCount: story.commentCount,
     author: {
       id: story.author.id,
       displayName: story.author.displayName,
       avatarUrl: story.author.avatarUrl,
+      verified: story.author.verified,
     },
     publishedAt: story.publishedAt?.toISOString() ?? null,
     updatedAt: story.updatedAt.toISOString(),

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { CATEGORIES, ECONOMY, LANGUAGES, type StoryDetail } from '@katha/shared';
+import { Icon } from '../components/Icon';
 import { Alert, Button, Field, Spinner, TextArea } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -32,6 +33,37 @@ export function StoryEditor() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [coverSheet, setCoverSheet] = useState(false);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  /**
+   * Downscale before upload: phone cameras hand us 4–8 MB files, and the API
+   * only accepts 1.2 MB of image per cover.
+   */
+  const pickCover = async (file: File) => {
+    setUploading(true);
+    setError('');
+    try {
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 1200 / bitmap.width);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('इस ब्राउज़र में इमेज नहीं बन सकती');
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+      const uploaded = await api.uploadCover(dataUrl);
+      setMeta((current) => ({ ...current, coverUrl: uploaded.url }));
+      setNotice('कवर फोटो अपलोड हो गई — नीचे “सहेजें” दबाएँ।');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setUploading(false);
+      setCoverSheet(false);
+    }
+  };
 
   const load = useCallback(async () => {
     if (isNew) return;
@@ -282,12 +314,81 @@ export function StoryEditor() {
               </select>
             </label>
           </div>
-          <Field
-            label="कवर इमेज URL (वैकल्पिक)"
-            value={meta.coverUrl}
-            onChange={(event) => setMeta({ ...meta, coverUrl: event.target.value })}
-            placeholder="https://…"
-          />
+          <div>
+            <span className="label">कवर फोटो</span>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setCoverSheet(true)}
+                className="relative grid h-20 w-16 shrink-0 place-items-center overflow-hidden rounded-lg border border-dashed border-ink-300 bg-ink-200/60"
+                aria-label="कवर फोटो चुनें"
+              >
+                {meta.coverUrl ? (
+                  <img src={meta.coverUrl} alt="कवर" className="h-full w-full object-cover" />
+                ) : (
+                  <Icon name="camera" size={20} className="text-ink-400" />
+                )}
+              </button>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => setCoverSheet(true)}
+                  disabled={uploading}
+                  className="btn-quiet w-full justify-start px-3 py-1.5 text-xs"
+                >
+                  {uploading ? 'अपलोड हो रही है…' : meta.coverUrl ? 'कवर बदलें' : 'गैलरी से चुनें'}
+                </button>
+                <input
+                  className="field !py-1.5 text-[11px]"
+                  value={meta.coverUrl}
+                  onChange={(event) => setMeta({ ...meta, coverUrl: event.target.value })}
+                  placeholder="या इमेज URL चिपकाएँ"
+                />
+              </div>
+            </div>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void pickCover(file);
+                event.target.value = '';
+              }}
+            />
+            {coverSheet && (
+              <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center">
+                <div className="w-full max-w-sm animate-fade-up overflow-hidden rounded-2xl bg-ink-100 shadow-lift">
+                  <p className="border-b border-ink-200 px-4 py-3 text-sm font-semibold text-ink-900">
+                    कवर फोटो
+                  </p>
+                  <button
+                    className="flex w-full items-center gap-3 px-4 py-3.5 text-left text-sm text-ink-800 hover:bg-ink-200"
+                    onClick={() => fileRef.current?.click()}
+                  >
+                    <Icon name="camera" size={17} /> गैलरी
+                  </button>
+                  <button
+                    className="flex w-full items-center gap-3 px-4 py-3.5 text-left text-sm text-ink-800 hover:bg-ink-200"
+                    onClick={() => {
+                      setMeta((current) => ({ ...current, coverUrl: '' }));
+                      setNotice('कवर हटा दिया — ऐप अपनी डिफ़ॉल्ट कवर आर्ट लगाएगा।');
+                      setCoverSheet(false);
+                    }}
+                  >
+                    <Icon name="edit" size={17} /> कवर फोटो बनाएँ (डिफ़ॉल्ट आर्ट)
+                  </button>
+                  <button
+                    className="w-full border-t border-ink-200 px-4 py-3 text-sm text-ink-500"
+                    onClick={() => setCoverSheet(false)}
+                  >
+                    रद्द करें
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
           <Button type="submit" className="w-full" disabled={busy}>
             सहेजें
           </Button>

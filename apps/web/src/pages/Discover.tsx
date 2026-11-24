@@ -8,6 +8,7 @@ import { StoryCard, StoryRow } from '../components/StoryCard';
 import { EmptyState, Spinner } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { usePrefs } from '../lib/prefs';
 import { compactNumber } from '../lib/format';
 
 type Tab = 'for-you' | 'categories';
@@ -15,6 +16,7 @@ type Tab = 'for-you' | 'categories';
 export function Discover() {
   const location = useLocation();
   const { user } = useAuth();
+  const { t } = usePrefs();
   const searchRef = useRef<HTMLInputElement | null>(null);
 
   const [tab, setTab] = useState<Tab>('for-you');
@@ -88,8 +90,8 @@ export function Discover() {
       <div className="flex items-center gap-6 border-b border-ink-200 text-sm font-semibold">
         {(
           [
-            { id: 'for-you', label: 'आपके लिए' },
-            { id: 'categories', label: 'श्रेणी' },
+            { id: 'for-you', label: t('forYou') },
+            { id: 'categories', label: t('categories') },
           ] as const
         ).map((item) => (
           <button
@@ -116,10 +118,10 @@ export function Discover() {
           >
             <div className="relative z-10 max-w-[70%]">
               <p className="text-[10px] uppercase tracking-[0.2em] text-gold-400">
-                एक्सक्लूसिव प्रतिलिपि ट्रॉफ़ी
+                एक्सक्लूसिव कथा ट्रॉफ़ी
               </p>
               <h2 className="mt-2 font-display text-2xl font-semibold text-gold-400">
-                प्रतिलिपि लेखन अवॉर्ड
+                कथा लेखन अवॉर्ड
               </h2>
               <p className="mt-1 text-xs text-gold-400/80">सीज़न 3 · आज ही भाग लें</p>
               <span className="mt-3 inline-flex rounded-full border border-gold-500/50 px-3 py-1 text-[11px] font-semibold text-gold-400">
@@ -138,7 +140,7 @@ export function Discover() {
             <section className="space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-gold-400">
-                  <Icon name="diamond" size={16} /> प्रतिलिपि प्रीमियम
+                  <Icon name="diamond" size={16} /> {t('premiumShelf')}
                 </h2>
                 <Link to="/library" className="flex items-center gap-1 text-xs text-ink-500">
                   और <Icon name="chevronRight" size={12} />
@@ -156,12 +158,12 @@ export function Discover() {
 
           <section className="space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="font-display text-lg font-semibold text-ink-900">आपके लिए कहानियाँ</h2>
+              <h2 className="font-display text-lg font-semibold text-ink-900">{t('forYou')}</h2>
               <button
                 onClick={() => setTab('categories')}
                 className="text-xs font-semibold text-saffron-600"
               >
-                सभी देखें
+                {t('seeAll')}
               </button>
             </div>
 
@@ -175,7 +177,7 @@ export function Discover() {
                 <Fragment key={story.id}>
                   <StoryRow story={story} />
                   {ADS.bannerAtChapterEnd && (index + 1) % ADS.bannerEveryNStoriesInList === 0 && (
-                    <AdSlot placement="list" />
+                    <AdSlot placement="list-banner" />
                   )}
                 </Fragment>
               ))}

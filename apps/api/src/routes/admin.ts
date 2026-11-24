@@ -129,6 +129,8 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       role: user.role,
       locale: user.locale,
       banned: user.banned,
+      verified: user.verified,
+      verifiedTier: user.verifiedTier ?? null,
       coins: user.wallet?.coinBalance ?? 0,
       createdAt: user.createdAt.toISOString(),
     }));
@@ -146,9 +148,90 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       data: {
         ...(input.banned === undefined ? {} : { banned: input.banned }),
         ...(input.role ? { role: input.role } : {}),
+        ...(input.verified === undefined
+          ? {}
+          : { verified: input.verified, verifiedAt: input.verified ? new Date() : null }),
+        ...(input.verifiedTier === undefined
+          ? {}
+          : {
+              verifiedTier: input.verifiedTier,
+              verified: input.verifiedTier !== null,
+              verifiedAt: input.verifiedTier ? new Date() : null,
+            }),
       },
     });
-    return { id: updated.id, banned: updated.banned, role: updated.role };
+    return {
+      id: updated.id,
+      banned: updated.banned,
+      role: updated.role,
+      verified: updated.verified,
+      verifiedTier: updated.verifiedTier ?? null,
+    };
+  });
+
+  /** Blue tick queue: authors whose identity is checked get a verified badge. */
+  app.post('/admin/users/:id/verify', async (req) => {
+    const auth = await app.requireRole(req, ['ADMIN']);
+    const { id } = req.params as { id: string };
+    const body = req.body as { verified?: boolean; tier?: 'SILVER' | 'GOLD' | 'DIAMOND' };
+    const verified = body.verified ?? true;
+    const target = await prisma.user.findUnique({ where: { id } });
+    if (!target) throw notFound('User not found');
+
+    const updated = await prisma.user.update({
+      where: { id },
+      data: {
+        verified,
+        verifiedAt: verified ? new Date() : null,
+        verifiedTier: verified ? (body.tier ?? 'SILVER') : null,
+      },
+    });
+    await prisma.auditLog.create({
+      data: {
+        actorId: auth.id,
+        action: verified ? 'USER_VERIFIED' : 'USER_UNVERIFIED',
+        targetType: 'USER',
+        targetId: id,
+        metadata: JSON.stringify({ displayName: updated.displayName }),
+      },
+    });
+    return { id: updated.id, verified: updated.verified, verifiedTier: updated.verifiedTier };
+  });
+
+  app.get('/admin/ads', async (req) => {
+    await app.requireRole(req, ['ADMIN']);
+    const since = new Date(Date.now() - 14 * DAY);
+    const [total, grouped, recent] = await Promise.all([
+      prisma.adImpression.count(),
+      prisma.adImpression.groupBy({
+        by: ['placement'],
+        _count: { _all: true },
+        orderBy: { _count: { placement: 'desc' } },
+      }),
+      prisma.adImpression.findMany({
+        where: { createdAt: { gte: since } },
+        select: { createdAt: true, placement: true },
+      }),
+    ]);
+
+    const daily: Array<{ day: string; impressions: number }> = [];
+    for (let offset = 13; offset >= 0; offset -= 1) {
+      const key = new Date(Date.now() - offset * DAY).toISOString().slice(0, 10);
+      daily.push({
+        day: key,
+        impressions: recent.filter((row) => row.createdAt.toISOString().slice(0, 10) === key)
+          .length,
+      });
+    }
+
+    return {
+      total,
+      byPlacement: grouped.map((row) => ({
+        placement: row.placement,
+        impressions: row._count._all,
+      })),
+      daily,
+    };
   });
 
   app.get('/admin/stories', async (req) => {

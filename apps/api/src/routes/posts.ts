@@ -1,0 +1,185 @@
+import type { FastifyInstance } from 'fastify';
+import { createPostSchema, postCommentSchema } from '@katha/shared';
+import type { Prisma } from '@prisma/client';
+import { prisma } from '../lib/db.js';
+import { forbidden, notFound } from '../lib/errors.js';
+import { parse } from '../lib/http.js';
+import { notify } from '../services/notify.js';
+
+const postInclude = {
+  author: {
+    select: { id: true, displayName: true, avatarUrl: true, verified: true, verifiedTier: true },
+  },
+  comments: {
+    where: { deletedAt: null },
+    orderBy: { createdAt: 'asc' },
+    take: 20,
+    include: {
+      user: {
+        select: { id: true, displayName: true, avatarUrl: true, verifiedTier: true },
+      },
+    },
+  },
+} satisfies Prisma.PostInclude;
+
+type PostWithRelations = Prisma.PostGetPayload<{ include: typeof postInclude }>;
+
+function toPostView(post: PostWithRelations, viewerId: string | null, likedIds: Set<string>) {
+  return {
+    id: post.id,
+    body: post.body,
+    imageUrl: post.imageUrl,
+    likeCount: post.likeCount,
+    commentCount: post.commentCount,
+    likedByMe: likedIds.has(post.id),
+    createdAt: post.createdAt.toISOString(),
+    author: {
+      id: post.author.id,
+      displayName: post.author.displayName,
+      avatarUrl: post.author.avatarUrl,
+      verified: post.author.verified,
+      verifiedTier: (post.author.verifiedTier ?? null) as 'SILVER' | 'GOLD' | 'DIAMOND' | null,
+    },
+    comments: post.comments.map((comment) => ({
+      id: comment.id,
+      body: comment.body,
+      createdAt: comment.createdAt.toISOString(),
+      author: {
+        id: comment.user.id,
+        displayName: comment.user.displayName,
+        avatarUrl: comment.user.avatarUrl,
+        verifiedTier: (comment.user.verifiedTier ?? null) as
+          | 'SILVER'
+          | 'GOLD'
+          | 'DIAMOND'
+          | null,
+      },
+    })),
+  };
+}
+
+export async function postRoutes(app: FastifyInstance): Promise<void> {
+  /** The feed is the one social surface a signed-out visitor may still read. */
+  app.get('/posts', async (req) => {
+    const viewer = await app.authenticate(req);
+    const limit = Math.min(Number((req.query as { limit?: string }).limit ?? 20) || 20, 50);
+
+    const posts = await prisma.post.findMany({
+      where: { deletedAt: null },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+      include: postInclude,
+    });
+
+    const liked = await prisma.postLike.findMany({
+      where: { userId: viewer.id, postId: { in: posts.map((post) => post.id) } },
+      select: { postId: true },
+    });
+
+    return posts.map((post) =>
+      toPostView(post, viewer.id, new Set(liked.map((row) => row.postId))),
+    );
+  });
+
+  app.post(
+    '/posts',
+    { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      const viewer = await app.authenticate(req);
+      const input = parse(createPostSchema, req.body);
+
+      const post = await prisma.post.create({
+        data: { authorId: viewer.id, body: input.body, imageUrl: input.imageUrl ?? null },
+        include: postInclude,
+      });
+
+      reply.code(201);
+      return toPostView(post, viewer.id, new Set());
+    },
+  );
+
+  app.delete('/posts/:id', async (req) => {
+    const viewer = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    const post = await prisma.post.findUnique({ where: { id } });
+    if (!post || post.deletedAt) throw notFound('Post not found');
+    if (post.authorId !== viewer.id && viewer.role !== 'ADMIN') {
+      throw forbidden('You can only delete your own posts');
+    }
+    await prisma.post.update({ where: { id }, data: { deletedAt: new Date() } });
+    return { id, deleted: true };
+  });
+
+  app.post('/posts/:id/like', async (req) => {
+    const viewer = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    const post = await prisma.post.findUnique({ where: { id } });
+    if (!post || post.deletedAt) throw notFound('Post not found');
+
+    const existing = await prisma.postLike.findUnique({
+      where: { postId_userId: { postId: id, userId: viewer.id } },
+    });
+
+    if (existing) {
+      await prisma.$transaction([
+        prisma.postLike.delete({ where: { id: existing.id } }),
+        prisma.post.update({ where: { id }, data: { likeCount: { decrement: 1 } } }),
+      ]);
+      return { liked: false, likeCount: Math.max(0, post.likeCount - 1) };
+    }
+
+    await prisma.$transaction([
+      prisma.postLike.create({ data: { postId: id, userId: viewer.id } }),
+      prisma.post.update({ where: { id }, data: { likeCount: { increment: 1 } } }),
+    ]);
+    if (post.authorId !== viewer.id) {
+      void notify({
+        userId: post.authorId,
+        type: 'POST_LIKE',
+        title: `${viewer.displayName} ने आपकी पोस्ट पसंद की`,
+        body: post.body.slice(0, 80),
+        href: '/feed',
+      });
+    }
+    return { liked: true, likeCount: post.likeCount + 1 };
+  });
+
+  app.post('/posts/:id/comments', async (req, reply) => {
+    const viewer = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    const input = parse(postCommentSchema, req.body);
+    const post = await prisma.post.findUnique({ where: { id } });
+    if (!post || post.deletedAt) throw notFound('Post not found');
+
+    const comment = await prisma.postComment.create({
+      data: { postId: id, userId: viewer.id, body: input.body },
+      include: {
+        user: { select: { id: true, displayName: true, avatarUrl: true, verifiedTier: true } },
+      },
+    });
+    await prisma.post.update({ where: { id }, data: { commentCount: { increment: 1 } } });
+
+    if (post.authorId !== viewer.id) {
+      void notify({
+        userId: post.authorId,
+        type: 'POST_COMMENT',
+        title: `${viewer.displayName} ने आपकी पोस्ट पर टिप्पणी की`,
+        body: input.body.slice(0, 80),
+        href: '/feed',
+      });
+    }
+
+    reply.code(201);
+    return {
+      id: comment.id,
+      body: comment.body,
+      createdAt: comment.createdAt.toISOString(),
+      author: {
+        id: comment.user.id,
+        displayName: comment.user.displayName,
+        avatarUrl: comment.user.avatarUrl,
+        verifiedTier: (comment.user.verifiedTier ?? null) as 'SILVER' | 'GOLD' | 'DIAMOND' | null,
+      },
+    };
+  });
+}

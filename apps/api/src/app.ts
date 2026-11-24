@@ -13,6 +13,12 @@ import { authorRoutes } from './routes/authors.js';
 import { moderationRoutes } from './routes/moderation.js';
 import { supportRoutes } from './routes/support.js';
 import { adminRoutes } from './routes/admin.js';
+import { analyticsRoutes } from './routes/analytics.js';
+import { postRoutes } from './routes/posts.js';
+import { chatRoutes } from './routes/chat.js';
+import { notificationRoutes } from './routes/notifications.js';
+import { membershipRoutes } from './routes/membership.js';
+import { uploadRoutes } from './routes/uploads.js';
 
 export interface BuildOptions {
   logger?: boolean;
@@ -91,6 +97,12 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
   await app.register(authorRoutes);
   await app.register(moderationRoutes);
   await app.register(supportRoutes);
+  await app.register(postRoutes);
+  await app.register(chatRoutes);
+  await app.register(notificationRoutes);
+  await app.register(membershipRoutes);
+  await app.register(uploadRoutes);
+  await app.register(analyticsRoutes);
   await app.register(adminRoutes);
 
   return app;

@@ -17,7 +17,7 @@ function createWindow() {
     height: 820,
     minWidth: 420,
     minHeight: 620,
-    backgroundColor: '#faf7f2',
+    backgroundColor: '#0a0b0d',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -42,6 +42,12 @@ function createWindow() {
   void window.loadFile(path.join(root, 'index.html'));
 }
 
+/** Meera lives in the renderer; the menu just asks the page to open her sheet. */
+function openMeera() {
+  const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+  window?.webContents.executeJavaScript("window.dispatchEvent(new Event('katha:support-open'))");
+}
+
 function buildMenu() {
   const template = [
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
@@ -51,12 +57,32 @@ function buildMenu() {
     },
     { role: 'editMenu', label: 'संपादन' },
     { role: 'viewMenu', label: 'दृश्य' },
+    {
+      label: 'सहायता',
+      submenu: [
+        {
+          label: 'मीरा से पूछें',
+          accelerator: 'CmdOrCtrl+/',
+          click: openMeera,
+        },
+        {
+          label: 'सूचनाएँ दिखाएँ',
+          click: () => {
+            const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+            window?.webContents.executeJavaScript(
+              "window.dispatchEvent(new CustomEvent('katha:open-notifications'))",
+            );
+          },
+        },
+      ],
+    },
     { role: 'windowMenu', label: 'विंडो' },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
 app.whenReady().then(() => {
+  if (process.platform === 'win32') app.setAppUserModelId('app.katha.desktop');
   buildMenu();
   createWindow();
   app.on('activate', () => {
