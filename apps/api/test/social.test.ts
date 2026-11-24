@@ -358,6 +358,75 @@ describe('cover uploads', () => {
   });
 });
 
+describe('post media', () => {
+  const PNG =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==';
+
+  it('uploads a photo and keeps it on the post', async () => {
+    const user = await registerUser(app);
+    const upload = await app.inject({
+      method: 'POST',
+      url: '/uploads/media',
+      headers: user.auth,
+      payload: { data: PNG },
+    });
+    expect(upload.statusCode).toBe(201);
+    const media = upload.json() as { url: string; kind: string };
+    expect(media.kind).toBe('image');
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/posts',
+      headers: user.auth,
+      payload: { body: 'तस्वीर के साथ', imageUrl: media.url },
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json().imageUrl).toBe(media.url);
+  });
+
+  it('detects a video by its signature and serves it with the right type', async () => {
+    const user = await registerUser(app);
+    const video = Buffer.concat([
+      Buffer.from([0x00, 0x00, 0x00, 0x18]),
+      Buffer.from('ftypmp42', 'ascii'),
+      Buffer.alloc(2048),
+    ]);
+    const upload = await app.inject({
+      method: 'POST',
+      url: '/uploads/media',
+      headers: user.auth,
+      payload: { data: `data:video/mp4;base64,${video.toString('base64')}` },
+    });
+    expect(upload.statusCode).toBe(201);
+    const media = upload.json() as { url: string; kind: string };
+    expect(media.kind).toBe('video');
+    expect(media.url).toMatch(/\.mp4$/);
+
+    const file = await app.inject({ method: 'GET', url: media.url.replace('/api', '') });
+    expect(file.headers['content-type']).toBe('video/mp4');
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/posts',
+      headers: user.auth,
+      payload: { body: 'वीडियो के साथ', videoUrl: media.url },
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.body).toContain(media.url);
+  });
+
+  it('rejects a text file dressed up as media', async () => {
+    const user = await registerUser(app);
+    const upload = await app.inject({
+      method: 'POST',
+      url: '/uploads/media',
+      headers: user.auth,
+      payload: { data: 'data:image/png;base64,aGVsbG8gd29ybGQ=' },
+    });
+    expect(upload.statusCode).toBe(400);
+  });
+});
+
 describe('notifications', () => {
   it('marks one and then all notifications as read', async () => {
     const reader = await registerUser(app);

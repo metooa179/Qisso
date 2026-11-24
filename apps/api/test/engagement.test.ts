@@ -142,6 +142,55 @@ describe('reactions', () => {
     expect(earning?.platformCoins).toBe(3);
   });
 
+  it('prices a sticker on the server and records it for the supporters wall', async () => {
+    const { story } = await seedStoryWithPremiumChapter(app);
+    const reader = await registerUser(app);
+    await topUp(app, reader, 'pack-120');
+
+    const gift = await app.inject({
+      method: 'POST',
+      url: `/stories/${story.id}/gift`,
+      headers: reader.auth,
+      payload: { giftId: 'best-seller', coins: 1 },
+    });
+    expect(gift.statusCode).toBe(200);
+    expect(gift.json().wallet.coinBalance).toBe(100);
+
+    const stickers = await app.inject({
+      method: 'GET',
+      url: `/stories/${story.id}/gifters`,
+      headers: reader.auth,
+    });
+    expect(stickers.statusCode).toBe(200);
+    const [entry] = stickers.json() as Array<{ coins: number; giftId: string; art: string; supporter: { displayName: string } }>;
+    expect(entry?.coins).toBe(20);
+    expect(entry?.giftId).toBe('best-seller');
+    expect(entry?.art).toBe('crown');
+    expect(entry?.supporter.displayName).toBeTruthy();
+  });
+
+  it('rejects an unknown sticker and any single gift above the Rs 1000 ceiling', async () => {
+    const { story } = await seedStoryWithPremiumChapter(app);
+    const reader = await registerUser(app);
+    await topUp(app, reader, 'pack-700');
+
+    const unknown = await app.inject({
+      method: 'POST',
+      url: `/stories/${story.id}/gift`,
+      headers: reader.auth,
+      payload: { giftId: 'does-not-exist' },
+    });
+    expect(unknown.statusCode).toBe(400);
+
+    const tooBig = await app.inject({
+      method: 'POST',
+      url: `/stories/${story.id}/gift`,
+      headers: reader.auth,
+      payload: { coins: 1001 },
+    });
+    expect(tooBig.statusCode).toBe(400);
+  });
+
   it('will not gift more coins than the reader owns', async () => {
     const { story } = await seedStoryWithPremiumChapter(app);
     const reader = await registerUser(app);

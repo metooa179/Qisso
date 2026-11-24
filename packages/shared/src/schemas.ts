@@ -80,10 +80,16 @@ export const ratingSchema = z.object({ stars: z.number().int().min(1).max(5) });
 
 export const commentSchema = z.object({ body: z.string().trim().min(1).max(1000) });
 
-export const giftSchema = z.object({
-  coins: z.number().int().min(1).max(ECONOMY.maxGiftCoins),
-  message: z.string().trim().max(200).optional(),
-});
+export const giftSchema = z
+  .object({
+    /** Sticker picked from `GIFT_STICKERS`; its price is authoritative. */
+    giftId: z.string().trim().min(1).max(60).optional(),
+    coins: z.number().int().min(1).max(ECONOMY.maxGiftCoins).optional(),
+    message: z.string().trim().max(200).optional(),
+  })
+  .refine((value) => Boolean(value.giftId || value.coins), {
+    message: 'giftId or coins is required',
+  });
 
 export const createOrderSchema = z.object({ packId: z.string().min(1).max(60) });
 
@@ -164,6 +170,7 @@ export const socialAuthSchema = z.object({
 export const createPostSchema = z.object({
   body: z.string().trim().min(1).max(2000),
   imageUrl: z.string().max(2_000_000).optional(),
+  videoUrl: z.string().max(2_000_000).optional(),
 });
 
 export const postCommentSchema = z.object({
@@ -192,6 +199,18 @@ export const coverUploadSchema = z.object({
     .min(64)
     .max(1_600_000)
     .regex(/^data:image\/(png|jpe?g|webp);base64,/, 'expected a png, jpeg or webp data URL'),
+});
+
+/** Post media arrives as a data URL, same as covers, so every client uploads alike. */
+export const mediaUploadSchema = z.object({
+  data: z
+    .string()
+    .min(64)
+    .max(11_500_000)
+    .regex(
+      /^data:(image\/(png|jpe?g|webp|gif)|video\/(mp4|webm|quicktime));base64,/,
+      'expected an image or video data URL',
+    ),
 });
 
 /** Razorpay Checkout hands these three values back to the browser after payment. */

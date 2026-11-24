@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { commentSchema, giftSchema, ratingSchema } from '@katha/shared';
+import { ECONOMY, commentSchema, findGiftSticker, giftSchema, ratingSchema } from '@katha/shared';
 import { prisma } from '../lib/db.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { encodeCursor, parse } from '../lib/http.js';
@@ -135,6 +135,14 @@ export async function engagementRoutes(app: FastifyInstance): Promise<void> {
     const { id } = req.params as { id: string };
     const input = parse(giftSchema, req.body);
 
+    const sticker = input.giftId ? findGiftSticker(input.giftId) : undefined;
+    if (input.giftId && !sticker) throw badRequest('unknown_gift', 'यह स्टिकर उपलब्ध नहीं है');
+    const coins = sticker?.coins ?? input.coins;
+    if (!coins) throw badRequest('gift_required', 'giftId या coins ज़रूरी है');
+    if (coins > ECONOMY.maxGiftCoins) {
+      throw badRequest('gift_too_large', 'एक बार में ₹' + ECONOMY.maxGiftCoins + ' तक का प्रोत्साहन भेजा जा सकता है');
+    }
+
     const story = await prisma.story.findUnique({ where: { id }, include: storyInclude });
     if (!story) throw notFound('Story not found');
     if (story.authorId === auth.id) throw conflict('self_gift', 'You cannot gift your own story');
@@ -142,7 +150,7 @@ export async function engagementRoutes(app: FastifyInstance): Promise<void> {
     const wallet = await prisma.$transaction(async (tx) => {
       await debitCoins(tx, {
         userId: auth.id,
-        amount: input.coins,
+        amount: coins,
         type: 'GIFT',
         reference: id,
         idempotencyKey: `gift:${auth.id}:${id}:${Date.now()}`,
@@ -152,14 +160,17 @@ export async function engagementRoutes(app: FastifyInstance): Promise<void> {
           fromUserId: auth.id,
           storyId: id,
           authorId: story.authorId,
-          coins: input.coins,
+          coins,
+          giftId: sticker?.id ?? null,
+          label: sticker?.label ?? null,
+          art: sticker?.art ?? null,
           message: input.message ?? null,
         },
       });
       await recordAuthorEarning(tx, {
         authorId: story.authorId,
         source: 'GIFT',
-        grossCoins: input.coins,
+        grossCoins: coins,
         referenceId: id,
       });
       return tx.wallet.findUniqueOrThrow({ where: { userId: auth.id } });
@@ -174,6 +185,35 @@ export async function engagementRoutes(app: FastifyInstance): Promise<void> {
         pendingPayoutCoins: 0,
       },
     };
+  });
+
+  /** Supporters wall: who sent which sticker, newest first. */
+  app.get('/stories/:id/gifters', async (req) => {
+    await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    const gifts = await prisma.gift.findMany({
+      where: { storyId: id },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+      include: {
+        fromUser: { select: { id: true, displayName: true, avatarUrl: true } },
+      },
+    });
+
+    return gifts.map((gift) => ({
+      id: gift.id,
+      coins: gift.coins,
+      giftId: gift.giftId,
+      label: gift.label,
+      art: gift.art,
+      message: gift.message,
+      createdAt: gift.createdAt.toISOString(),
+      supporter: {
+        id: gift.fromUser.id,
+        displayName: gift.fromUser.displayName,
+        avatarUrl: gift.fromUser.avatarUrl,
+      },
+    }));
   });
 
   app.post('/stories/:id/progress', async (req) => {

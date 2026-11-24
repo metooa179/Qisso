@@ -329,6 +329,7 @@ export interface PostView {
   id: string;
   body: string;
   imageUrl: string | null;
+  videoUrl: string | null;
   likeCount: number;
   commentCount: number;
   likedByMe: boolean;
@@ -342,6 +343,17 @@ export interface PostCommentView {
   body: string;
   createdAt: string;
   author: Pick<PostAuthor, 'id' | 'displayName' | 'avatarUrl' | 'verifiedTier'>;
+}
+
+export interface StoryGifterView {
+  id: string;
+  coins: number;
+  giftId: string | null;
+  label: string | null;
+  art: string | null;
+  message: string | null;
+  createdAt: string;
+  supporter: { id: string; displayName: string; avatarUrl: string | null };
 }
 
 export interface ChatRoomView {

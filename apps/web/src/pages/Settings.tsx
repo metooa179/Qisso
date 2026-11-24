@@ -63,37 +63,37 @@ export function Settings() {
   }
 
   const rows: Array<{ label: string; icon: IconName; onClick: () => void; hint?: string }> = [
-    { label: 'अकाउंट', icon: 'users', onClick: () => navigate('/account') },
-    { label: 'पसंदीदा श्रेणी', icon: 'heart', onClick: () => document.getElementById('prefs')?.scrollIntoView({ behavior: 'smooth' }) },
-    { label: 'सूचनाएँ', icon: 'bell', onClick: () => setPrefs((p) => ({ ...p, notifications: !p.notifications })), hint: prefs.notifications ? 'चालू' : 'बंद' },
+    { label: t('accountRow'), icon: 'users', onClick: () => navigate('/account') },
+    { label: t('favouriteCategories'), icon: 'heart', onClick: () => document.getElementById('prefs')?.scrollIntoView({ behavior: 'smooth' }) },
+    { label: t('notifications'), icon: 'bell', onClick: () => setPrefs((p) => ({ ...p, notifications: !p.notifications })), hint: prefs.notifications ? t('on') : t('off') },
     {
-      label: 'थीम',
+      label: t('theme'),
       icon: 'palette',
       onClick: () => document.getElementById('themes')?.scrollIntoView({ behavior: 'smooth' }),
       hint: t(THEMES.find((option) => option.id === theme)?.label ?? 'dark'),
     },
     {
-      label: 'भाषा',
+      label: t('language'),
       icon: 'globe',
       onClick: () => document.getElementById('languages')?.scrollIntoView({ behavior: 'smooth' }),
       hint: LANGUAGES.find((language) => language.code === locale)?.label ?? locale,
     },
     {
-      label: 'पढ़ने की थीम',
+      label: t('readingTheme'),
       icon: 'moon',
       onClick: () => setTheme(darkMode ? 'light' : 'dark'),
-      hint: darkMode ? 'चालू' : 'बंद',
+      hint: darkMode ? t('on') : t('off'),
     },
-    { label: 'दोस्तों को आमंत्रित करें', icon: 'share', onClick: () => void invite() },
-    { label: 'अपडेट', icon: 'download', onClick: () => setNotice('कथा v0.1.0 · सब कुछ अप-टू-डेट है।') },
+    { label: t('inviteFriends'), icon: 'share', onClick: () => void invite() },
+    { label: t('checkUpdates'), icon: 'download', onClick: () => setNotice(t('allUpToDate')) },
     {
-      label: 'हेल्प सेंटर',
+      label: t('helpCentre'),
       icon: 'help',
       onClick: () => window.dispatchEvent(new Event('katha:support-open')),
     },
-    { label: 'हमें संपर्क करें', icon: 'mail', onClick: () => { window.location.href = 'mailto:support@katha.app'; } },
+    { label: t('contactUs'), icon: 'mail', onClick: () => { window.location.href = 'mailto:support@katha.app'; } },
     ...(user.role === 'ADMIN'
-      ? [{ label: 'एडमिन पैनल', icon: 'shield' as IconName, onClick: () => navigate('/admin') }]
+      ? [{ label: t('adminPanel'), icon: 'shield' as IconName, onClick: () => navigate('/admin') }]
       : []),
   ];
 
@@ -103,7 +103,7 @@ export function Settings() {
         <button onClick={() => navigate(-1)} className="btn-quiet -ml-2 px-2" aria-label="वापस">
           <Icon name="arrowLeft" size={18} />
         </button>
-        <h1 className="font-display text-lg font-semibold text-ink-900">सेटिंग्स</h1>
+        <h1 className="font-display text-lg font-semibold text-ink-900">{t('settings')}</h1>
       </div>
 
       <section className="flex flex-col items-center gap-2 py-4">
@@ -115,7 +115,7 @@ export function Settings() {
         </Link>
         <p className="text-base font-semibold text-ink-900">{user.displayName}</p>
         <p className="text-xs text-ink-500">
-          {user.role === 'ADMIN' ? 'प्रशासक' : user.role === 'WRITER' ? 'लेखक' : 'पाठक'} · {user.email}
+          {user.role === 'ADMIN' ? t('admin') : user.role === 'WRITER' ? t('writer') : t('reader')} · {user.email}
         </p>
       </section>
 
@@ -144,7 +144,7 @@ export function Settings() {
 
       <section id="themes" className="card p-4">
         <h2 className="text-sm font-semibold text-ink-900">{t('theme')}</h2>
-        <p className="text-[11px] text-ink-500">पूरे ऐप का रंग बदलें — पढ़ने की थीम अलग है।</p>
+        <p className="text-[11px] text-ink-500">{t('themeHint')}</p>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
           {THEMES.map((option) => (
             <button
@@ -172,7 +172,7 @@ export function Settings() {
       <section id="languages" className="card p-4">
         <h2 className="text-sm font-semibold text-ink-900">{t('language')}</h2>
         <p className="text-[11px] text-ink-500">
-          {LANGUAGES.length} भाषाएँ — मेन्यू, बटन और लेबल आपकी भाषा में दिखेंगे।
+          {LANGUAGES.length} · {t('languageHint')}
         </p>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
           {LANGUAGES.map((language) => {
@@ -199,15 +199,13 @@ export function Settings() {
       </section>
 
       <section id="privacy" className="card p-4">
-        <h2 className="text-sm font-semibold text-ink-900">संदेश प्राइवेसी</h2>
-        <p className="text-[11px] text-ink-500">
-          तय करें कि आपको कौन सीधा संदेश भेज सकता है। बातचीत हमेशा सिर्फ़ आप दोनों को दिखती है।
-        </p>
+        <h2 className="text-sm font-semibold text-ink-900">{t('messagePrivacy')}</h2>
+        <p className="text-[11px] text-ink-500">{t('messagePrivacyHint')}</p>
         <div className="mt-3 space-y-2">
           {[
-            { id: 'EVERYONE', label: 'सभी', hint: 'कोई भी पाठक संदेश भेज सकता है' },
-            { id: 'FOLLOWERS', label: 'सिर्फ़ फ़ॉलोअर', hint: 'जो आपको फ़ॉलो करते हैं' },
-            { id: 'NOBODY', label: 'कोई नहीं', hint: 'सिर्फ़ आप संदेश शुरू कर सकते हैं' },
+            { id: 'EVERYONE', label: t('everyone'), hint: '' },
+            { id: 'FOLLOWERS', label: t('followersOnly'), hint: '' },
+            { id: 'NOBODY', label: t('nobody'), hint: '' },
           ].map((option) => {
             const active = (user?.messagePrivacy ?? 'EVERYONE') === option.id;
             return (

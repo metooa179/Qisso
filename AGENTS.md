@@ -58,6 +58,26 @@ Demo logins: `lekhak@katha.app` (writer), `pathak@katha.app` (reader, 120 coins)
   `actions` (deep links) and `suggestions` (next questions). The UI renders the sponsored card after
   two answers — keep the API contract stable when adding topics.
 
+## Support gifts (प्रोत्साहन) and media posts
+
+- Stickers live in `packages/shared/src/constants.ts` as `GIFT_STICKERS`; `art` is an **icon name**
+  (`spark`, `check`, `heart`, `crown`, ...) because emoji render as tofu on Linux desktops. Web maps
+  the name through `components/Icon.tsx`, mobile through `src/GiftSheet.tsx` (`STICKER_EMOJI`).
+  `ECONOMY.maxGiftCoins` (₹1000) is the per-gift ceiling and is enforced server-side.
+- `POST /stories/:id/gift` accepts either `giftId` (price comes from the catalogue, never the client)
+  or a raw `coins` amount, and stores `giftId`, `label` and `art` on the `Gift` row. Readers get the
+  supporters wall from `GET /stories/:id/gifters`.
+- Post media: `POST /uploads/media` sniffs the file signature (png/jpeg/webp/gif/mp4/webm), caps
+  images at 5 MB and videos at 8 MB, and returns `{ url, kind }`. `POST /posts` then takes
+  `imageUrl` or `videoUrl`. Web and mobile composers both upload first, then attach the URL.
+
+## Language preference
+
+- `apps/web/src/lib/prefs.tsx` owns both the theme and the locale. A language picked by hand sets
+  `katha.localeChosen` in localStorage, which stops the account's `user.locale` from overwriting it on
+  the next sign-in. `PrefsProvider` must stay **above** `RouterProvider` so route components can read
+  the locale during their first render.
+
 ## Pitfalls
 
 - `app.setErrorHandler` must be registered at the top of `buildApp`, before route plugins. Inside a

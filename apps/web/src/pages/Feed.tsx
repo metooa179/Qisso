@@ -1,20 +1,21 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import type { ChatRoomView, PostView, StorySummary } from '@katha/shared';
+import type { ChatRoomView, PostView, StorySummary, StringKey } from '@katha/shared';
 import { AdSlot } from '../components/AdSlot';
 import { Icon } from '../components/Icon';
 import { Avatar, EmptyState, Spinner, TextArea } from '../components/UI';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { usePrefs } from '../lib/prefs';
 import { formatWhen } from '../lib/time';
 
 type Tab = 'posts' | 'works' | 'messages';
 
-const TABS: Array<{ id: Tab; label: string }> = [
-  { id: 'posts', label: 'पोस्ट' },
-  { id: 'works', label: 'रचनायें' },
-  { id: 'messages', label: 'मैसेज' },
+const TABS: Array<{ id: Tab; label: StringKey }> = [
+  { id: 'posts', label: 'feed' },
+  { id: 'works', label: 'myWorks' },
+  { id: 'messages', label: 'messages' },
 ];
 
 function RingAvatar({
@@ -68,8 +69,12 @@ function RingAvatar({
   );
 }
 
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 8 * 1024 * 1024;
+
 export function Feed() {
   const { user } = useAuth();
+  const { t } = usePrefs();
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') as Tab | null) ?? 'posts';
 
@@ -82,6 +87,12 @@ export function Feed() {
   const [draft, setDraft] = useState('');
   const [posting, setPosting] = useState(false);
   const [commentDraft, setCommentDraft] = useState<Record<string, string>>({});
+  const [media, setMedia] = useState<{ url: string; kind: 'image' | 'video'; local: string } | null>(
+    null,
+  );
+  const [uploading, setUploading] = useState(false);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const videoInput = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -117,13 +128,47 @@ export function Feed() {
   const directRooms = rooms.filter((room) => room.kind !== 'SUPERFAN');
   const unreadTotal = rooms.reduce((sum, room) => sum + room.unreadCount, 0);
 
+  async function attachFile(file: File) {
+    const isVideo = file.type.startsWith('video/');
+    if (!isVideo && !file.type.startsWith('image/')) {
+      setError('सिर्फ़ फ़ोटो या वीडियो चुनें');
+      return;
+    }
+    if (file.size > (isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES)) {
+      setError(isVideo ? 'वीडियो 8 MB तक ही चलेगा' : 'फ़ोटो 5 MB तक ही चलेगी');
+      return;
+    }
+
+    setUploading(true);
+    setError('');
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error ?? new Error('file_read_failed'));
+        reader.readAsDataURL(file);
+      });
+      const uploaded = await api.uploadMedia(dataUrl);
+      setMedia({ url: uploaded.url, kind: uploaded.kind, local: dataUrl });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setUploading(false);
+    }
+  }
+
   async function publishPost() {
-    if (!draft.trim()) return;
+    if (!draft.trim() || posting) return;
     setPosting(true);
     try {
-      const post = await api.createPost({ body: draft.trim() });
+      const post = await api.createPost({
+        body: draft.trim(),
+        ...(media?.kind === 'image' ? { imageUrl: media.url } : {}),
+        ...(media?.kind === 'video' ? { videoUrl: media.url } : {}),
+      });
       setPosts((current) => [post, ...current]);
       setDraft('');
+      setMedia(null);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -198,7 +243,7 @@ export function Feed() {
               tab === item.id ? 'text-saffron-600' : 'text-ink-500 hover:text-ink-800'
             }`}
           >
-            {item.label}
+            {t(item.label)}
             {item.id === 'messages' && unreadTotal > 0 && (
               <span className="ml-1 rounded-full bg-coral-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
                 {unreadTotal}
@@ -242,19 +287,73 @@ export function Feed() {
                 id="post-composer"
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
-                placeholder="अपनी कहानी, सवाल या अपडेट साझा करें…"
+                placeholder={t('postHint')}
                 className="field min-h-16 resize-y"
                 maxLength={2000}
               />
             </div>
-            <div className="mt-2 flex items-center justify-between">
-              <span className="text-[11px] text-ink-400">{draft.length}/2000</span>
+            {media && (
+              <div className="relative mt-2 overflow-hidden rounded-xl border border-ink-300">
+                {media.kind === 'image' ? (
+                  <img src={media.local} alt="" className="max-h-64 w-full object-contain" />
+                ) : (
+                  <video src={media.local} controls playsInline className="max-h-64 w-full bg-black" />
+                )}
+                <button
+                  onClick={() => setMedia(null)}
+                  className="absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full bg-black/70 text-xs text-white"
+                  aria-label={t('remove')}
+                >
+                  ✕
+                </button>
+              </div>
+            )}
+
+            <div className="mt-2 flex items-center gap-1">
+              <input
+                ref={imageInput}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) void attachFile(file);
+                }}
+              />
+              <input
+                ref={videoInput}
+                type="file"
+                accept="video/mp4,video/webm,video/quicktime"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) void attachFile(file);
+                }}
+              />
+              <button
+                onClick={() => imageInput.current?.click()}
+                disabled={uploading || posting}
+                className="flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] font-medium text-ink-500 hover:bg-ink-200 disabled:opacity-50"
+              >
+                <Icon name="image" size={15} /> {t('photo')}
+              </button>
+              <button
+                onClick={() => videoInput.current?.click()}
+                disabled={uploading || posting}
+                className="flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] font-medium text-ink-500 hover:bg-ink-200 disabled:opacity-50"
+              >
+                <Icon name="video" size={15} /> {t('video')}
+              </button>
+              {uploading && <span className="text-[11px] text-saffron-600">{t('loading')}</span>}
+              <span className="ml-auto text-[11px] text-ink-400">{draft.length}/2000</span>
               <button
                 className="btn-primary px-4 py-1.5 text-xs"
                 onClick={() => void publishPost()}
-                disabled={posting || !draft.trim()}
+                disabled={posting || uploading || !draft.trim()}
               >
-                {posting ? 'भेज रहे हैं…' : 'पोस्ट करें'}
+                {posting ? t('publishing') : t('publish')}
               </button>
             </div>
           </div>
@@ -293,6 +392,15 @@ export function Feed() {
                   <p className="mt-3 whitespace-pre-line text-[14px] leading-relaxed text-ink-800">
                     {post.body}
                   </p>
+                  {post.videoUrl && (
+                    <video
+                      src={post.videoUrl}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="mt-3 max-h-80 w-full rounded-xl bg-black"
+                    />
+                  )}
                   {post.imageUrl && (
                     <img
                       src={post.imageUrl}

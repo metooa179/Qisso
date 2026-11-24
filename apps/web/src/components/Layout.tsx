@@ -53,6 +53,16 @@ export function Layout() {
       .catch(() => setUnread(0));
   }, [user, location.pathname]);
 
+  // Spending screens (unlock, gift, membership) announce the new balance.
+  useEffect(() => {
+    function onWallet(event: Event) {
+      const detail = (event as CustomEvent<{ coinBalance?: number }>).detail;
+      if (typeof detail?.coinBalance === 'number') setCoins(detail.coinBalance);
+    }
+    window.addEventListener('katha:wallet-changed', onWallet);
+    return () => window.removeEventListener('katha:wallet-changed', onWallet);
+  }, []);
+
   useEffect(() => {
     setMenu(false);
     setThemeMenu(false);
@@ -89,7 +99,7 @@ export function Layout() {
             className="mx-auto flex min-w-0 items-center gap-2 rounded-full border border-gold-500/40 bg-gold-500/10 px-3 py-1.5 text-xs font-medium text-gold-400 sm:text-sm"
           >
             <Icon name="diamond" size={14} className="shrink-0 text-gold-400" />
-            <span className="truncate">ऐड-फ्री पढ़ने का आनंद लें</span>
+            <span className="truncate">{t('adFree')}</span>
           </Link>
 
           <Link

@@ -43,6 +43,9 @@ const PATHS = {
   phone: 'M6.5 3.5h3l1.5 4-2 1.5a12 12 0 0 0 6 6l1.5-2 4 1.5v3a2 2 0 0 1-2.2 2A17 17 0 0 1 4.5 5.7 2 2 0 0 1 6.5 3.5Z',
   crown: 'M4 18h16l1-9-5 3-4-6-4 6-5-3 1 9Z',
   globe: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm-9-9h18M12 3c2.5 2.4 4 5.6 4 9s-1.5 6.6-4 9c-2.5-2.4-4-5.6-4-9s1.5-6.6 4-9Z',
+  image: 'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm2.5 11 3.2-3.6L14 17m2.5-3.2L19 16M8.5 8.6h.01',
+  video: 'M4 6h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm12 4.5 5-3v9l-5-3v-3Z',
+  play: 'M8 5.5 19 12 8 18.5v-13Z',
 } as const;
 
 export type IconName = keyof typeof PATHS;
@@ -52,11 +55,13 @@ export function Icon({
   size = 16,
   className = '',
   filled = false,
+  style,
 }: {
   name: IconName;
   size?: number;
   className?: string;
   filled?: boolean;
+  style?: React.CSSProperties;
 }) {
   return (
     <svg
@@ -69,6 +74,7 @@ export function Icon({
       strokeLinecap="round"
       strokeLinejoin="round"
       className={className}
+      style={style}
       aria-hidden="true"
     >
       <path d={PATHS[name]} />

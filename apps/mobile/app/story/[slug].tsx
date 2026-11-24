@@ -5,6 +5,7 @@ import type { StoryDetail } from '@katha/shared';
 import { api, errorMessage } from '../../src/api';
 import { useAuth } from '../../src/auth';
 import { categoryLabel, compactNumber, languageLabel } from '../../src/format';
+import { GiftSheet } from '../../src/GiftSheet';
 import { Button, Card, ErrorNote, Loading } from '../../src/ui';
 import { colors, radius, space, type } from '../../src/theme';
 
@@ -14,6 +15,7 @@ export default function StoryScreen() {
   const [story, setStory] = useState<StoryDetail | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [giftOpen, setGiftOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -77,6 +79,22 @@ export default function StoryScreen() {
             busy={busy}
           />
         </View>
+        {user && story.author.id !== user.id ? (
+          <Button
+            label="🎁 इस रचना को प्रोत्साहन दें"
+            variant="ghost"
+            onPress={() => setGiftOpen(true)}
+          />
+        ) : null}
+        <GiftSheet
+          storyId={story.id}
+          visible={giftOpen}
+          onClose={() => setGiftOpen(false)}
+          onSent={() => {
+            void load();
+            Alert.alert('धन्यवाद!', 'आपका प्रोत्साहन लेखक तक पहुँच गया।');
+          }}
+        />
       </View>
 
       <Card style={{ gap: space(1) }}>

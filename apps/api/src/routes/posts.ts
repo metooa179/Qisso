@@ -29,6 +29,7 @@ function toPostView(post: PostWithRelations, viewerId: string | null, likedIds: 
     id: post.id,
     body: post.body,
     imageUrl: post.imageUrl,
+    videoUrl: post.videoUrl,
     likeCount: post.likeCount,
     commentCount: post.commentCount,
     likedByMe: likedIds.has(post.id),
@@ -89,7 +90,12 @@ export async function postRoutes(app: FastifyInstance): Promise<void> {
       const input = parse(createPostSchema, req.body);
 
       const post = await prisma.post.create({
-        data: { authorId: viewer.id, body: input.body, imageUrl: input.imageUrl ?? null },
+        data: {
+          authorId: viewer.id,
+          body: input.body,
+          imageUrl: input.imageUrl ?? null,
+          videoUrl: input.videoUrl ?? null,
+        },
         include: postInclude,
       });
 

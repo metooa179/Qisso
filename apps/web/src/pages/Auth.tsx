@@ -17,7 +17,7 @@ type Step = 'welcome' | 'phone' | 'otp' | 'email';
  */
 export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup' }) {
   const { signIn, signUp, adoptSession, user } = useAuth();
-  const { locale, setLocale } = usePrefs();
+  const { locale, setLocale, t } = usePrefs();
   const navigate = useNavigate();
   const location = useLocation();
   const next = (location.state as { next?: string } | null)?.next ?? '/';
@@ -85,27 +85,27 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
   };
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-[#0b0b0d] text-white">
-      {/* Soft story collage behind the logo, matching the reference art direction. */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-64 overflow-hidden" aria-hidden="true">
-        <div className="mx-auto flex h-full max-w-md items-start justify-center gap-2 px-6 pt-6 opacity-55 blur-[3px]">
-          {[
-            'from-[#2a1b3d] to-[#120b18]',
-            'from-[#5a1d22] to-[#1a0a0c]',
-            'from-[#1d3a4a] to-[#0a1418]',
-            'from-[#4a3a12] to-[#140f06]',
-          ].map((tone, index) => (
-            <div
-              key={tone}
-              className={`flex-1 rounded-xl bg-gradient-to-b ${tone}`}
-              style={{ height: index % 2 === 0 ? '62%' : '80%' }}
-            />
-          ))}
+    <div className="min-h-screen bg-[#0b0b0d] text-white lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,470px)]">
+      {/* Cover art: a banner on phones, a full-height panel from lg up. */}
+      <div className="relative h-48 w-full overflow-hidden sm:h-64 lg:h-screen">
+        <img
+          src="/katha-cover.svg"
+          alt=""
+          className="h-full w-full object-cover object-center"
+          fetchPriority="high"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0b0b0d] via-[#0b0b0d]/25 to-transparent lg:bg-gradient-to-r lg:from-transparent lg:via-[#0b0b0d]/10 lg:to-[#0b0b0d]" />
+        <div className="absolute inset-x-4 bottom-3 sm:inset-x-6 lg:inset-x-10 lg:bottom-10">
+          <p className="font-display text-lg font-semibold sm:text-xl lg:text-3xl">{t('appName')}</p>
+          <p className="mt-1 text-[11px] text-white/80 sm:text-xs lg:text-sm">{t('tagline')}</p>
+          <p className="mt-1 hidden text-[11px] text-white/55 sm:block">
+            14 भाषाएँ · हज़ारों कहानियाँ · मुफ़्त पढ़ें
+          </p>
         </div>
-        <div className="absolute inset-0 bg-gradient-to-b from-[#0b0b0d]/30 via-[#0b0b0d]/80 to-[#0b0b0d]" />
       </div>
 
-      <div className="relative mx-auto flex min-h-screen w-full max-w-md flex-col px-5 pb-8 pt-5">
+      <div className="relative flex min-h-[calc(100vh-12rem)] w-full flex-col px-5 pb-8 pt-5 sm:min-h-0 lg:h-screen lg:min-h-0 lg:overflow-y-auto lg:justify-center lg:px-10">
+        <div className="mx-auto flex w-full max-w-md flex-1 flex-col">
         <div className="flex justify-end">
           <label className="flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1.5 text-xs text-white/90 backdrop-blur">
             <Icon name="globe" size={13} />
@@ -129,10 +129,10 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
             क
           </span>
           <h1 className="mt-6 font-display text-[26px] font-semibold leading-tight">
-            कथा में आपका स्वागत है
+            {t('welcome')}
           </h1>
           <p className="mt-2 text-sm text-white/70">
-            पढ़ें हज़ारों कहानियाँ बिल्कुल मुफ़्त अपनी मातृभाषा में!
+            {t('welcomeSub')}
           </p>
         </div>
 
@@ -152,7 +152,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
                 <span className="grid h-6 w-6 place-items-center rounded-full bg-[#3ddc4a] text-[#0b0b0d]">
                   <Icon name="phone" size={13} />
                 </span>
-                फ़ोन नंबर के साथ आगे बढ़ें
+                {t('continuePhone')}
               </button>
 
               <div className="grid grid-cols-2 gap-3">
@@ -183,7 +183,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
                 className="flex w-full items-center justify-center gap-2 py-3 text-sm font-semibold text-[#14b8d0]"
               >
                 <Icon name="mail" size={15} />
-                ईमेल से साइन इन करें
+                {t('emailSignIn')}
               </button>
             </div>
           )}
@@ -197,7 +197,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
               }}
             >
               <label className="block text-left">
-                <span className="text-xs text-white/60">मोबाइल नंबर</span>
+                <span className="text-xs text-white/60">{t('mobileNumber')}</span>
                 <div className="mt-1 flex items-center gap-2 rounded-xl border border-white/20 bg-black/30 px-3">
                   <span className="text-sm text-white/60">+91</span>
                   <input
@@ -215,10 +215,10 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
                 disabled={busy}
                 className="w-full rounded-xl bg-[#14b8d0] py-3 text-sm font-semibold text-[#04191d] disabled:opacity-50"
               >
-                {busy ? 'भेज रहे हैं…' : 'OTP भेजें'}
+                {busy ? t('publishing') : t('sendCode')}
               </button>
               <button type="button" onClick={() => setStep('welcome')} className="w-full py-1 text-xs text-white/60">
-                वापस
+                {t('back')}
               </button>
             </form>
           )}
@@ -253,10 +253,10 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
                 disabled={busy}
                 className="w-full rounded-xl bg-[#14b8d0] py-3 text-sm font-semibold text-[#04191d] disabled:opacity-50"
               >
-                {busy ? 'जाँच रहे हैं…' : 'आगे बढ़ें'}
+                {busy ? t('publishing') : t('verifyCode')}
               </button>
               <button type="button" onClick={() => setStep('phone')} className="w-full py-1 text-xs text-white/60">
-                नंबर बदलें
+                {t('changeNumber')}
               </button>
             </form>
           )}
@@ -268,7 +268,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
                   <input
                     value={displayName}
                     onChange={(event) => setDisplayName(event.target.value)}
-                    placeholder="आपका नाम"
+                    placeholder={t('displayName')}
                     className="w-full rounded-xl border border-white/20 bg-black/30 px-3 py-3 text-sm text-white outline-none placeholder:text-white/30"
                     required
                     minLength={2}
@@ -285,7 +285,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
                             : 'border-white/20 text-white/70'
                         }`}
                       >
-                        {option === 'READER' ? 'पढ़ना है' : 'लिखना है'}
+                        {option === 'READER' ? t('reader') : t('writer')}
                       </button>
                     ))}
                   </div>
@@ -303,7 +303,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
                 type="password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                placeholder="पासवर्ड (कम से कम 8 अक्षर)"
+                placeholder={`${t('password')} (8+)`}
                 className="w-full rounded-xl border border-white/20 bg-black/30 px-3 py-3 text-sm text-white outline-none placeholder:text-white/30"
                 required
                 minLength={mode === 'signup' ? 8 : 1}
@@ -313,7 +313,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
                 disabled={busy}
                 className="w-full rounded-xl bg-[#14b8d0] py-3 text-sm font-semibold text-[#04191d] disabled:opacity-50"
               >
-                {busy ? 'रुकिए…' : mode === 'login' ? 'साइन इन' : 'खाता बनाएँ'}
+                {busy ? t('loading') : mode === 'login' ? t('signIn') : t('createAccount')}
               </button>
               <div className="flex items-center justify-between text-xs text-white/60">
                 <button
@@ -321,10 +321,10 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
                   onClick={() => setMode(mode === 'login' ? 'signup' : 'login')}
                   className="font-medium text-[#14b8d0]"
                 >
-                  {mode === 'login' ? 'नया खाता बनाएँ' : 'पहले से खाता है? साइन इन'}
+                  {mode === 'login' ? t('newAccount') : t('existingAccount')}
                 </button>
                 <button type="button" onClick={() => setStep('welcome')}>
-                  वापस
+                  {t('back')}
                 </button>
               </div>
             </form>
@@ -352,6 +352,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
           <p className="mt-2 text-white/35">
             डेमो: pathak@katha.app · lekhak@katha.app · admin@katha.app — पासवर्ड katha12345
           </p>
+        </div>
         </div>
       </div>
     </div>

@@ -4,11 +4,13 @@ import type { StoryDetail } from '@katha/shared';
 import { Alert, Avatar, Spinner } from '../components/UI';
 import { AdSlot } from '../components/AdSlot';
 import { Cover } from '../components/Cover';
+import { GiftSheet } from '../components/GiftSheet';
 import { Icon } from '../components/Icon';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { categoryLabel, compactNumber, languageLabel, relativeDate } from '../lib/format';
+import { usePrefs } from '../lib/prefs';
 
 const SEASON_SIZE = 100;
 
@@ -22,6 +24,7 @@ export function StoryPage() {
   const { slug = '' } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { t } = usePrefs();
 
   const [story, setStory] = useState<StoryDetail | null>(null);
   const [error, setError] = useState('');
@@ -29,6 +32,7 @@ export function StoryPage() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [expanded, setExpanded] = useState(false);
+  const [giftOpen, setGiftOpen] = useState(false);
 
   const load = useCallback(async () => {
     setError('');
@@ -130,6 +134,8 @@ export function StoryPage() {
 
   const totalWords = story.chapters.reduce((sum, chapter) => sum + chapter.wordCount, 0);
 
+  const canGift = Boolean(user && story.author.id !== user.id);
+
   return (
     <div className="mx-auto max-w-3xl space-y-4 pb-24">
       <button onClick={() => navigate(-1)} className="btn-quiet -ml-2 px-2 text-sm">
@@ -195,9 +201,22 @@ export function StoryPage() {
           </button>
         </div>
 
-        <button onClick={toggleLibrary} className="mt-3 flex w-full items-center justify-center gap-2 py-2 text-sm font-semibold text-ink-800">
-          <Icon name="plus" size={16} /> लाइब्रेरी
-        </button>
+        <div className={`mt-3 grid gap-2 ${canGift ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          <button
+            onClick={toggleLibrary}
+            className="flex items-center justify-center gap-2 rounded-xl border border-ink-300 py-2 text-sm font-semibold text-ink-800"
+          >
+            <Icon name="plus" size={16} /> लाइब्रेरी
+          </button>
+          {canGift && (
+            <button
+              onClick={() => setGiftOpen(true)}
+              className="flex items-center justify-center gap-2 rounded-xl bg-gold-500/15 py-2 text-sm font-semibold text-gold-400"
+            >
+              <Icon name="gift" size={16} /> {t('supportAuthor')}
+            </button>
+          )}
+        </div>
       </section>
 
       <section className="card p-4 sm:p-5">
@@ -348,6 +367,15 @@ export function StoryPage() {
           )}
         </div>
       </div>
+      {canGift && (
+        <GiftSheet
+          storyId={story.id}
+          storyTitle={story.title}
+          open={giftOpen}
+          onClose={() => setGiftOpen(false)}
+          onSent={() => setNotice(t('gifted'))}
+        />
+      )}
     </div>
   );
 }

@@ -29,6 +29,7 @@ import type {
   PayoutView,
   PublicUser,
   StoryDetail,
+  StoryGifterView,
   StorySummary,
   SupportReply,
   WalletSnapshot,
@@ -313,10 +314,17 @@ export class KathaClient {
     );
   }
 
-  gift(storyId: string, coins: number, message?: string) {
-    return this.request<{ wallet: WalletSnapshot }>('POST', `/stories/${storyId}/gift`, {
-      coins,
-      message,
+  gift(storyId: string, input: { giftId?: string; coins?: number; message?: string }) {
+    return this.request<{ wallet: WalletSnapshot }>('POST', `/stories/${storyId}/gift`, input);
+  }
+
+  storyGifters(storyId: string) {
+    return this.request<StoryGifterView[]>('GET', `/stories/${storyId}/gifters`);
+  }
+
+  uploadMedia(data: string) {
+    return this.request<{ url: string; kind: 'image' | 'video' }>('POST', '/uploads/media', {
+      data,
     });
   }
 
@@ -352,7 +360,7 @@ export class KathaClient {
     return this.request<PostView[]>('GET', '/posts', undefined, { limit });
   }
 
-  createPost(input: { body: string; imageUrl?: string }) {
+  createPost(input: { body: string; imageUrl?: string; videoUrl?: string }) {
     return this.request<PostView>('POST', '/posts', input);
   }
 

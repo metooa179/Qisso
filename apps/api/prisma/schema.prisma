@@ -254,6 +254,10 @@ model Gift {
   storyId    String
   authorId   String
   coins      Int
+  // Sticker picked from GIFT_STICKERS; older rows only carry coins.
+  giftId     String?
+  label      String?
+  art        String?
   message    String?
   createdAt  DateTime @default(now())
 
@@ -378,6 +382,7 @@ model Post {
   authorId     String
   body         String
   imageUrl     String?
+  videoUrl     String?
   likeCount    Int       @default(0)
   commentCount Int       @default(0)
   createdAt    DateTime  @default(now())

@@ -16,12 +16,15 @@ import { conflict, forbidden, notFound, unauthorized } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
 import { toPublicUser } from '../lib/serialize.js';
 
+/** Brute-force guard for the auth endpoints; tests lift it so a suite can register freely. */
+const authLimit = (max: number) => ({ max: config.isTest ? 10_000 : max, timeWindow: '1 minute' });
+
 const DEMO_OTP = '123456';
 
 export async function authRoutes(app: FastifyInstance): Promise<void> {
   app.post(
     '/auth/register',
-    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    { config: { rateLimit: authLimit(20) } },
     async (req, reply) => {
       const input = parse(registerSchema, req.body);
       const email = input.email.toLowerCase();
@@ -48,7 +51,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
   app.post(
     '/auth/login',
-    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    { config: { rateLimit: authLimit(10) } },
     async (req) => {
       const input = parse(loginSchema, req.body);
       const user = await prisma.user.findUnique({ where: { email: input.email.toLowerCase() } });
@@ -66,7 +69,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
    */
   app.post(
     '/auth/phone/request',
-    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    { config: { rateLimit: authLimit(10) } },
     async (req) => {
       const input = parse(phoneRequestSchema, req.body);
       return {
@@ -79,7 +82,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
   app.post(
     '/auth/phone/verify',
-    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    { config: { rateLimit: authLimit(20) } },
     async (req) => {
       const input = parse(phoneVerifySchema, req.body);
       if (!config.isProduction && input.code !== DEMO_OTP) {
@@ -110,7 +113,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   /** Google / Facebook demo hand-off: the real build exchanges an OAuth code. */
   app.post(
     '/auth/social',
-    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    { config: { rateLimit: authLimit(20) } },
     async (req) => {
       const input = parse(socialAuthSchema, req.body);
       const email =

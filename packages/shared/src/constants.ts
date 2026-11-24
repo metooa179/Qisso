@@ -63,10 +63,42 @@ export const ECONOMY = {
   minChapterPrice: 0,
   maxChapterPrice: 500,
   giftOptions: [5, 10, 50] as const,
-  maxGiftCoins: 500,
+  /** Paise per coin, used to show ₹ next to sticker prices. */
+  coinValueInPaise: 100,
+  /** ₹1000 is the most a reader can put behind a single support sticker. */
+  maxGiftCoins: 1000,
   /** Below this balance we show a top-up prompt instead of a hard error. */
   lowBalanceThreshold: 10,
 } as const;
+
+/**
+ * Support stickers a reader can send an author. `coins` is the price the reader
+ * pays; the author keeps `ECONOMY.authorShareBps` of it. `art` names an app icon
+ * so every surface draws the same vector sticker instead of a font-dependent emoji.
+ */
+export const GIFT_STICKERS = [
+  { id: 'anniversary', label: 'वर्षगाँठ विशेष', english: 'Anniversary', art: 'spark', tone: '#e0457b', coins: 5 },
+  { id: 'shabash', label: 'बहुत अच्छा!', english: 'Well done', art: 'check', tone: '#f0a02a', coins: 2 },
+  { id: 'prem-katha', label: 'प्रेम कथा', english: 'Love story', art: 'heart', tone: '#b06ad6', coins: 2 },
+  { id: 'shaandaar', label: 'शानदार कहानी', english: 'Brilliant story', art: 'star', tone: '#e8563f', coins: 5 },
+  { id: 'voter', label: 'मेरा वोट', english: 'My vote', art: 'users', tone: '#6a4bd6', coins: 10 },
+  { id: 'best-seller', label: 'बेस्ट सेलर', english: 'Best seller', art: 'crown', tone: '#2a8fd0', coins: 20 },
+  { id: 'swagat', label: 'स्वागत है', english: 'Welcome back', art: 'spark', tone: '#8b5cf6', coins: 5 },
+  { id: 'jalwa', label: 'जलवा किरदार', english: 'What a character', art: 'fire', tone: '#d6408f', coins: 10 },
+  { id: 'chocolate', label: 'मीठा इनाम', english: 'Sweet treat', art: 'gift', tone: '#a1622a', coins: 1 },
+  { id: 'sitara', label: 'सितारा', english: 'Star', art: 'star', tone: '#e0a92b', coins: 25 },
+  { id: 'mukut', label: 'कहानी का मुकुट', english: 'Crown of stories', art: 'crown', tone: '#d4a017', coins: 50 },
+  { id: 'rocket', label: 'आसमान छू लो', english: 'To the sky', art: 'send', tone: '#3b82f6', coins: 100 },
+  { id: 'himalaya', label: 'हिमालय जैसा साहस', english: 'Himalayan courage', art: 'shield', tone: '#5b8dd6', coins: 250 },
+  { id: 'maharatna', label: 'महारत्न', english: 'Maharatna', art: 'diamond', tone: '#22b8cf', coins: 1000 },
+] as const;
+
+export type GiftSticker = (typeof GIFT_STICKERS)[number];
+export type GiftStickerId = GiftSticker['id'];
+
+export function findGiftSticker(id: string): GiftSticker | undefined {
+  return GIFT_STICKERS.find((sticker) => sticker.id === id);
+}
 
 /** Ad frequency rules from the PRD, applied identically on every platform. */
 export const ADS = {

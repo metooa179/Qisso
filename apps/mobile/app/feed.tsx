@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  FlatList,
+  Image,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { ResizeMode, Video } from 'expo-av';
+import * as ImagePicker from 'expo-image-picker';
 import { Link, useRouter } from 'expo-router';
 import type { ChatRoomView, PostView } from '@katha/shared';
 import { api, errorMessage } from '../src/api';
@@ -34,6 +46,8 @@ export default function FeedScreen() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [media, setMedia] = useState<{ url: string; kind: 'image' | 'video' } | null>(null);
+  const [uploading, setUploading] = useState(false);
 
   const load = useCallback(async () => {
     setError('');
@@ -52,13 +66,42 @@ export default function FeedScreen() {
     void load();
   }, [load]);
 
+  async function attach(kind: 'image' | 'video') {
+    const picked = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes:
+        kind === 'image' ? ImagePicker.MediaTypeOptions.Images : ImagePicker.MediaTypeOptions.Videos,
+      quality: 0.7,
+      base64: true,
+    });
+    const asset = picked.canceled ? null : picked.assets[0];
+    if (!asset?.base64) return;
+
+    setUploading(true);
+    setError('');
+    try {
+      const uploaded = await api.uploadMedia(
+        `data:${asset.mimeType ?? (kind === 'image' ? 'image/jpeg' : 'video/mp4')};base64,${asset.base64}`,
+      );
+      setMedia({ url: uploaded.url, kind: uploaded.kind });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setUploading(false);
+    }
+  }
+
   async function publish() {
-    if (!draft.trim()) return;
+    if (!draft.trim() || busy) return;
     setBusy(true);
     try {
-      const post = await api.createPost({ body: draft.trim() });
+      const post = await api.createPost({
+        body: draft.trim(),
+        ...(media?.kind === 'image' ? { imageUrl: media.url } : {}),
+        ...(media?.kind === 'video' ? { videoUrl: media.url } : {}),
+      });
       setPosts((current) => [post, ...current]);
       setDraft('');
+      setMedia(null);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -115,12 +158,47 @@ export default function FeedScreen() {
                   multiline
                   style={styles.input}
                 />
-                <Button
-                  label="पोस्ट करें"
-                  onPress={() => void publish()}
-                  busy={busy}
-                  disabled={!draft.trim()}
-                />
+                {media ? (
+                  <View style={styles.mediaPreview}>
+                    {media.kind === 'image' ? (
+                      <Image source={{ uri: media.url }} style={styles.mediaImage} resizeMode="cover" />
+                    ) : (
+                      <Video
+                        source={{ uri: media.url }}
+                        style={styles.mediaImage}
+                        useNativeControls
+                        resizeMode={ResizeMode.CONTAIN}
+                      />
+                    )}
+                    <Pressable onPress={() => setMedia(null)} style={styles.mediaRemove}>
+                      <Text style={styles.mediaRemoveText}>✕</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+                <View style={styles.composerActions}>
+                  <Pressable
+                    onPress={() => void attach('image')}
+                    disabled={uploading || busy}
+                    style={styles.attach}
+                  >
+                    <Text style={styles.attachText}>🖼 फ़ोटो</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => void attach('video')}
+                    disabled={uploading || busy}
+                    style={styles.attach}
+                  >
+                    <Text style={styles.attachText}>🎬 वीडियो</Text>
+                  </Pressable>
+                  {uploading ? <Text style={type.caption}>अपलोड हो रहा है…</Text> : null}
+                  <View style={{ flex: 1 }} />
+                  <Button
+                    label="पोस्ट करें"
+                    onPress={() => void publish()}
+                    busy={busy}
+                    disabled={!draft.trim() || uploading}
+                  />
+                </View>
               </View>
             </View>
           }
@@ -140,6 +218,16 @@ export default function FeedScreen() {
                 </View>
               </View>
               <Text style={styles.body}>{item.body}</Text>
+              {item.videoUrl ? (
+                <Video
+                  source={{ uri: item.videoUrl }}
+                  style={styles.postMedia}
+                  useNativeControls
+                  resizeMode={ResizeMode.CONTAIN}
+                />
+              ) : item.imageUrl ? (
+                <Image source={{ uri: item.imageUrl }} style={styles.postMedia} resizeMode="cover" />
+              ) : null}
               <View style={styles.row}>
                 <Pressable onPress={() => void toggleLike(item.id)} style={styles.action}>
                   <Text style={[styles.actionText, item.likedByMe && { color: colors.danger }]}>
@@ -211,6 +299,24 @@ export default function FeedScreen() {
 }
 
 const styles = StyleSheet.create({
+  mediaPreview: { marginTop: space(2), borderRadius: radius.md, overflow: 'hidden' },
+  mediaImage: { width: '100%', height: 180, backgroundColor: '#000' },
+  mediaRemove: {
+    position: 'absolute',
+    top: space(1),
+    right: space(1),
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    borderRadius: 999,
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mediaRemoveText: { color: '#fff', fontSize: 12 },
+  composerActions: { flexDirection: 'row', alignItems: 'center', gap: space(2), marginTop: space(2) },
+  attach: { paddingVertical: space(1), paddingHorizontal: space(2), borderRadius: radius.sm },
+  attachText: { color: colors.inkMuted, fontSize: 12 },
+  postMedia: { width: '100%', height: 200, borderRadius: radius.md, marginTop: space(2) },
   screen: { flex: 1, backgroundColor: colors.paper },
   tabs: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: colors.line },
   tab: { flex: 1, alignItems: 'center', paddingVertical: space(3) },

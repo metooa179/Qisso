@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { isLocale, t as translate, type Locale, type StringKey } from '@katha/shared';
+import { api } from './api';
 import { useAuth } from './auth';
 
 export type AppTheme = 'dark' | 'light' | 'sepia' | 'ocean' | 'forest' | 'rose';
@@ -20,6 +21,7 @@ export const THEMES: Array<{
 
 const THEME_KEY = 'katha.theme';
 const LOCALE_KEY = 'katha.locale';
+const LOCALE_CHOSEN_KEY = 'katha.localeChosen';
 const RTL_LOCALES: Locale[] = ['ur'];
 
 interface PrefsValue {
@@ -38,25 +40,26 @@ function readTheme(): AppTheme {
   return THEMES.some((theme) => theme.id === stored) ? (stored as AppTheme) : 'dark';
 }
 
-function readLocale(fallback: string | null | undefined): Locale {
+function readLocale(): Locale {
   const stored = localStorage.getItem(LOCALE_KEY);
-  if (isLocale(stored)) return stored;
-  if (isLocale(fallback)) return fallback;
-  return 'hi';
+  return isLocale(stored) ? stored : 'hi';
 }
 
 export function PrefsProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const [theme, setThemeState] = useState<AppTheme>(readTheme);
-  const [locale, setLocaleState] = useState<Locale>(() => readLocale(user?.locale));
+  const [locale, setLocaleState] = useState<Locale>(readLocale);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem(THEME_KEY, theme);
   }, [theme]);
 
+  // The account locale is only a default; a language the person picked by hand
+  // must survive sign-in, so it is never overwritten once `localeChosen` is set.
   useEffect(() => {
-    if (user?.locale && isLocale(user.locale)) setLocaleState(user.locale);
+    if (localStorage.getItem(LOCALE_CHOSEN_KEY)) return;
+    if (isLocale(user?.locale)) setLocaleState(user.locale);
   }, [user?.locale]);
 
   useEffect(() => {
@@ -66,7 +69,16 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
   }, [locale]);
 
   const setTheme = useCallback((next: AppTheme) => setThemeState(next), []);
-  const setLocale = useCallback((next: Locale) => setLocaleState(next), []);
+
+  const setLocale = useCallback(
+    (next: Locale) => {
+      localStorage.setItem(LOCALE_CHOSEN_KEY, '1');
+      setLocaleState(next);
+      if (user) void api.updateProfile({ locale: next }).catch(() => undefined);
+    },
+    [user],
+  );
+
   const t = useCallback((key: StringKey) => translate(locale, key), [locale]);
 
   const value = useMemo<PrefsValue>(
