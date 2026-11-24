@@ -1,21 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { ADS, type AdPlacement } from '@katha/shared';
+import type { AdPlacement } from '@katha/shared';
 import { api } from '../lib/api';
 import { usePrefs } from '../lib/prefs';
 
 const ADSENSE_CLIENT = import.meta.env.VITE_ADSENSE_CLIENT as string | undefined;
 
-const PLACEMENT_COPY: Record<AdPlacement, { slot: string; note: string; height: string }> = {
-  'list-banner': {
-    slot: 'katha-list',
-    note: `हर ${ADS.bannerEveryNStoriesInList} कहानियों के बाद`,
-    height: 'h-20',
-  },
-  'story-sidebar': { slot: 'katha-sidebar', note: 'कहानी पेज के किनारे', height: 'h-40' },
-  'chapter-end': { slot: 'katha-chapter-end', note: 'अध्याय के अंत में बैनर', height: 'h-24' },
-  interstitial: { slot: 'katha-interstitial', note: 'फ़ुल-स्क्रीन', height: 'h-40' },
-  'feed-inline': { slot: 'katha-feed', note: 'फ़ीड में हर कुछ पोस्ट के बाद', height: 'h-24' },
-  'bot-inline': { slot: 'katha-bot', note: 'मीरा की चैट में', height: 'h-20' },
+const PLACEMENT_COPY: Record<AdPlacement, { slot: string; height: string }> = {
+  'list-banner': { slot: 'katha-list', height: 'h-20' },
+  'story-sidebar': { slot: 'katha-sidebar', height: 'h-40' },
+  'chapter-end': { slot: 'katha-chapter-end', height: 'h-24' },
+  interstitial: { slot: 'katha-interstitial', height: 'h-40' },
+  'feed-inline': { slot: 'katha-feed', height: 'h-24' },
+  'bot-inline': { slot: 'katha-bot', height: 'h-20' },
 };
 
 declare global {
@@ -77,7 +73,7 @@ export function AdSlot({
         <button
           onClick={() => setDismissed(true)}
           className="text-[10px] text-ink-400 hover:text-ink-600"
-          aria-label="विज्ञापन हटाएँ"
+          aria-label={t('removeAds')}
         >
           ✕
         </button>
@@ -97,8 +93,8 @@ export function AdSlot({
           className={`grid ${copy.height} place-items-center rounded-lg bg-gradient-to-br from-saffron-500/15 via-ink-200 to-coral-500/10 text-center text-xs text-ink-500`}
         >
           <div>
-            <p className="font-semibold text-ink-600">कथा प्रीमियम</p>
-            <p className="mt-0.5 text-[11px]">{copy.note}</p>
+            <p className="font-semibold text-ink-600">{t('premiumShelf')}</p>
+            <p className="mt-0.5 text-[11px]">{t('adSlotHint')}</p>
           </div>
         </div>
       )}
@@ -120,7 +116,7 @@ export function InterstitialAd({ onClose }: { onClose: () => void }) {
           <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-ink-400">
             {t('ad')}
           </span>
-          <button onClick={onClose} className="text-xs text-ink-400" aria-label="बंद करें">
+          <button onClick={onClose} className="text-xs text-ink-400" aria-label={t('close')}>
             ✕
           </button>
         </div>
@@ -134,14 +130,14 @@ export function InterstitialAd({ onClose }: { onClose: () => void }) {
           />
         ) : (
           <div className="grid h-44 place-items-center rounded-xl bg-gradient-to-br from-saffron-500/20 to-ink-200 text-sm text-ink-500">
-            फ़ुल-स्क्रीन विज्ञापन यहाँ दिखेगा
+            {t('adPlaceholder')}
           </div>
         )}
         <p className="mt-3 text-[11px] text-ink-400">
-          हर {ADS.interstitialEveryNChapters} अध्याय पर · दो विज्ञापनों के बीच कम से कम 3 मिनट
+          {t('chapters')} · {t('adFrequencyNote')}
         </p>
         <button className="btn-primary mt-4 w-full" onClick={onClose}>
-          कहानी पर लौटें
+          {t('backToStory')}
         </button>
       </div>
     </div>

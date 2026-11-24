@@ -171,6 +171,10 @@ export class KathaClient {
     return this.request<StoryDetail>('GET', `/stories/${encodeURIComponent(slug)}`);
   }
 
+  similarStories(slug: string) {
+    return this.request<StorySummary[]>('GET', `/stories/${encodeURIComponent(slug)}/similar`);
+  }
+
   createStory(input: Record<string, unknown>) {
     return this.request<StorySummary>('POST', '/stories', input);
   }

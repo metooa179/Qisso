@@ -1,26 +1,53 @@
-import { CATEGORIES, LANGUAGES } from '@katha/shared';
+import { CATEGORIES, LANGUAGES, type Locale } from '@katha/shared';
+
+let labelLocale: Locale = 'hi';
+
+/** Category names are the one label set that does not go through `t()`. */
+export function setLabelLocale(locale: Locale) {
+  labelLocale = locale;
+}
 
 export function languageLabel(code: string): string {
   return LANGUAGES.find((l) => l.code === code)?.label ?? code;
 }
 
 export function categoryLabel(slug: string): string {
-  return CATEGORIES.find((c) => c.slug === slug)?.label ?? slug;
+  const category = CATEGORIES.find((c) => c.slug === slug);
+  if (!category) return slug;
+  return labelLocale === 'hi' ? category.label : category.english;
 }
 
 export function rupees(paise: number): string {
   return `₹${(paise / 100).toFixed(0)}`;
 }
 
+const RELATIVE_DATE = {
+  hi: {
+    today: 'आज',
+    yesterday: 'कल',
+    days: (n: number) => `${n} दिन पहले`,
+    months: (n: number) => `${n} महीने पहले`,
+    years: (n: number) => `${n} साल पहले`,
+  },
+  en: {
+    today: 'Today',
+    yesterday: 'Yesterday',
+    days: (n: number) => `${n} days ago`,
+    months: (n: number) => `${n} months ago`,
+    years: (n: number) => `${n} years ago`,
+  },
+};
+
 export function relativeDate(iso: string | null): string {
   if (!iso) return '';
+  const words = labelLocale === 'hi' ? RELATIVE_DATE.hi : RELATIVE_DATE.en;
   const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
-  if (days <= 0) return 'आज';
-  if (days === 1) return 'कल';
-  if (days < 30) return `${days} दिन पहले`;
+  if (days <= 0) return words.today;
+  if (days === 1) return words.yesterday;
+  if (days < 30) return words.days(days);
   const months = Math.floor(days / 30);
-  if (months < 12) return `${months} महीने पहले`;
-  return `${Math.floor(months / 12)} साल पहले`;
+  if (months < 12) return words.months(months);
+  return words.years(Math.floor(months / 12));
 }
 
 export function compactNumber(value: number): string {

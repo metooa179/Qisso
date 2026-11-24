@@ -1,10 +1,12 @@
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react';
+import { usePrefs } from '../lib/prefs';
 
-export function Spinner({ label = 'लोड हो रहा है…' }: { label?: string }) {
+export function Spinner({ label }: { label?: string }) {
+  const { t } = usePrefs();
   return (
     <div className="flex items-center justify-center gap-3 py-16 text-sm text-ink-400">
       <span className="h-4 w-4 animate-spin rounded-full border-2 border-ink-300 border-t-saffron-500" />
-      {label}
+      {label ?? t('loading')}
     </div>
   );
 }
@@ -101,13 +103,14 @@ export function Modal({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const { t } = usePrefs();
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-ink-950/50 p-4 backdrop-blur-sm">
       <div className="w-full max-w-md animate-fade-up rounded-2xl border border-ink-300 bg-ink-100 p-6 shadow-lift">
         <div className="mb-4 flex items-start justify-between gap-4">
           <h3 className="text-lg font-semibold text-ink-900">{title}</h3>
-          <button className="btn-quiet -mr-2 -mt-1 px-2" onClick={onClose} aria-label="बंद करें">
+          <button className="btn-quiet -mr-2 -mt-1 px-2" onClick={onClose} aria-label={t('close')}>
             ✕
           </button>
         </div>

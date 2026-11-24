@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import type { StoryDetail } from '@katha/shared';
+import type { StoryDetail, StorySummary, StringKey } from '@katha/shared';
 import { Alert, Avatar, Spinner } from '../components/UI';
 import { AdSlot } from '../components/AdSlot';
 import { Cover } from '../components/Cover';
@@ -15,9 +15,9 @@ import { usePrefs } from '../lib/prefs';
 const SEASON_SIZE = 100;
 
 /** Reading time estimate: ~220 Devanagari words a minute. */
-function readingTime(wordCount: number): string {
+function readingTime(wordCount: number, t: (key: StringKey) => string): string {
   const minutes = Math.max(1, Math.round(wordCount / 220));
-  return minutes >= 60 ? `${Math.round(minutes / 60)} घंटे` : `${minutes} मिनट`;
+  return minutes >= 60 ? `${Math.round(minutes / 60)} ${t('hours')}` : `${minutes} ${t('minutes')}`;
 }
 
 export function StoryPage() {
@@ -33,6 +33,7 @@ export function StoryPage() {
   const [notice, setNotice] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [giftOpen, setGiftOpen] = useState(false);
+  const [suggestions, setSuggestions] = useState<StorySummary[]>([]);
 
   const load = useCallback(async () => {
     setError('');
@@ -52,6 +53,21 @@ export function StoryPage() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    let alive = true;
+    void api
+      .similarStories(slug)
+      .then((items) => {
+        if (alive) setSuggestions(items);
+      })
+      .catch(() => {
+        if (alive) setSuggestions([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [slug]);
+
   const seasons = useMemo(() => {
     if (!story) return [] as StoryDetail['chapters'][];
     const groups: StoryDetail['chapters'][] = [];
@@ -59,7 +75,7 @@ export function StoryPage() {
       groups.push(story.chapters.slice(start, start + SEASON_SIZE));
     }
     return groups;
-  }, [story]);
+  }, [story, t]);
 
   const activeChapters = seasons[season] ?? [];
   const firstChapter = activeChapters[0];
@@ -69,8 +85,8 @@ export function StoryPage() {
     return [
       `#${categoryLabel(story.category)}`,
       `#${languageLabel(story.language)}`,
-      story.chapterCount > story.freeChapterCount ? '#प्रीमियम' : '#मुफ़्त',
-      '#कथा_ओरिजिनल',
+      story.chapterCount > story.freeChapterCount ? t('tagPremium') : t('tagFree'),
+      t('tagOriginal'),
     ];
   }, [story]);
 
@@ -90,7 +106,7 @@ export function StoryPage() {
     try {
       let channel = 'copy';
       if (navigator.share) {
-        await navigator.share({ title: story.title, text: `${story.title} — कथा पर पढ़ें`, url });
+        await navigator.share({ title: story.title, text: `${story.title} — ${t('readOnKatha')}`, url });
         channel = 'native';
       } else {
         await navigator.clipboard.writeText(url);
@@ -125,7 +141,7 @@ export function StoryPage() {
       <div className="space-y-4">
         <Alert>{error}</Alert>
         <Link to="/" className="btn-ghost">
-          होम पर लौटें
+          {t('homeOn')}
         </Link>
       </div>
     );
@@ -134,12 +150,15 @@ export function StoryPage() {
 
   const totalWords = story.chapters.reduce((sum, chapter) => sum + chapter.wordCount, 0);
 
-  const canGift = Boolean(user && story.author.id !== user.id);
+  const isAuthor = Boolean(user && story.author.id === user.id);
+  const hasReviewed = story.myRating !== null || story.myReviewed;
+  const canGift = Boolean(user && !isAuthor && hasReviewed);
+  const needsReview = Boolean(user && !isAuthor && !hasReviewed);
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 pb-24">
       <button onClick={() => navigate(-1)} className="btn-quiet -ml-2 px-2 text-sm">
-        <Icon name="arrowLeft" size={16} /> वापस
+        <Icon name="arrowLeft" size={16} /> {t('back')}
       </button>
 
       <section className="card p-4 sm:p-5">
@@ -167,7 +186,7 @@ export function StoryPage() {
               </span>
               {story.status === 'PUBLISHED' && (
                 <span className="rounded-full border border-emerald-500/40 px-3 py-1 text-[11px] text-emerald-400">
-                  प्रकाशित
+                  {t('published')}
                 </span>
               )}
             </div>
@@ -183,30 +202,30 @@ export function StoryPage() {
             <p className="mt-0.5 text-[11px] text-ink-500">({compactNumber(story.ratingCount)})</p>
           </div>
           <div>
-            <p className="font-display text-lg font-semibold text-ink-900">{readingTime(totalWords)}</p>
-            <p className="mt-0.5 text-[11px] text-ink-500">पढ़ने का समय</p>
+            <p className="font-display text-lg font-semibold text-ink-900">{readingTime(totalWords, t)}</p>
+            <p className="mt-0.5 text-[11px] text-ink-500">{t('readingTime')}</p>
           </div>
           <div>
             <p className="font-display text-lg font-semibold text-ink-900">
               {compactNumber(story.readCount)}
             </p>
-            <p className="mt-0.5 text-[11px] text-ink-500">बार पढ़ा गया</p>
+            <p className="mt-0.5 text-[11px] text-ink-500">{t('readCountLabel')}</p>
           </div>
           <button onClick={() => void share()} className="group">
             <p className="flex items-center justify-center gap-1 font-display text-lg font-semibold text-ink-900 group-hover:text-saffron-600">
               <Icon name="share" size={13} />
               {compactNumber(story.shareCount)}
             </p>
-            <p className="mt-0.5 text-[11px] text-ink-500">शेयर</p>
+            <p className="mt-0.5 text-[11px] text-ink-500">{t('share')}</p>
           </button>
         </div>
 
-        <div className={`mt-3 grid gap-2 ${canGift ? 'grid-cols-2' : 'grid-cols-1'}`}>
+        <div className={`mt-3 grid gap-2 ${canGift || needsReview ? 'grid-cols-2' : 'grid-cols-1'}`}>
           <button
             onClick={toggleLibrary}
             className="flex items-center justify-center gap-2 rounded-xl border border-ink-300 py-2 text-sm font-semibold text-ink-800"
           >
-            <Icon name="plus" size={16} /> लाइब्रेरी
+            <Icon name="plus" size={16} /> {t('library')}
           </button>
           {canGift && (
             <button
@@ -216,11 +235,22 @@ export function StoryPage() {
               <Icon name="gift" size={16} /> {t('supportAuthor')}
             </button>
           )}
+          {needsReview && (
+            <button
+              onClick={() => navigate(`/read/${story.id}/${firstChapter?.index ?? 1}?review=1`)}
+              className="flex items-center justify-center gap-2 rounded-xl border border-saffron-500/50 py-2 text-sm font-semibold text-saffron-600"
+            >
+              <Icon name="star" size={16} /> {t('writeReview')}
+            </button>
+          )}
         </div>
+        {needsReview && (
+          <p className="mt-2 text-[11px] text-ink-500">{t('reviewFirst')}</p>
+        )}
       </section>
 
       <section className="card p-4 sm:p-5">
-        <h2 className="font-display text-base font-semibold text-ink-900">सारांश</h2>
+        <h2 className="font-display text-base font-semibold text-ink-900">{t('summary')}</h2>
         <p className={`mt-2 text-sm leading-relaxed text-ink-700 ${expanded ? '' : 'line-clamp-3'}`}>
           {story.description}
         </p>
@@ -228,7 +258,7 @@ export function StoryPage() {
           onClick={() => setExpanded((open) => !open)}
           className="mt-1 text-xs font-semibold text-saffron-600"
         >
-          {expanded ? 'कम दिखाएँ' : 'और पढ़ें'}
+          {expanded ? t('showLess') : t('showMore')}
         </button>
 
         <div className="mt-3 flex flex-wrap gap-2">
@@ -247,10 +277,16 @@ export function StoryPage() {
         <div className="flex items-center gap-2 px-4 pt-4">
           <Icon name="book" size={16} className="text-ink-500" />
           <div>
-            <p className="text-sm font-semibold text-ink-900">सीजन - {season + 1}</p>
-            <p className="text-[11px] text-ink-500">{seasons.length} सीजन उपलब्ध</p>
+            <p className="text-sm font-semibold text-ink-900">
+              {t('season')} - {season + 1}
+            </p>
+            <p className="text-[11px] text-ink-500">
+              {seasons.length} {t('seasonsAvailable')}
+            </p>
           </div>
-          <span className="ml-auto text-xs text-ink-500">भाग ({story.chapters.length})</span>
+          <span className="ml-auto text-xs text-ink-500">
+              {t('chapters')} ({story.chapters.length})
+            </span>
         </div>
 
         <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto px-4 pb-3">
@@ -264,7 +300,7 @@ export function StoryPage() {
                   : 'border border-ink-300 text-ink-600'
               }`}
             >
-              सीजन {index + 1}
+              {t('season')} {index + 1}
             </button>
           ))}
         </div>
@@ -301,7 +337,7 @@ export function StoryPage() {
                   </span>
                   <span className="inline-flex items-center gap-1">
                     <Icon name="clock" size={11} />
-                    {readingTime(chapter.wordCount)}
+                    {readingTime(chapter.wordCount, t)}
                   </span>
                   <span className="inline-flex items-center gap-1">
                     <Icon name="calendar" size={11} />
@@ -309,7 +345,7 @@ export function StoryPage() {
                   </span>
                 </div>
                 <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-saffron-500/40 px-2.5 py-1 text-[10px] text-saffron-600">
-                  {compactNumber(story.ratingCount)} समीक्षाएँ ›
+                  {compactNumber(story.ratingCount)} {t('reviews')} ›
                 </span>
               </Link>
             </li>
@@ -325,7 +361,8 @@ export function StoryPage() {
             {story.author.verified && <VerifiedBadge size={13} tier={(story.author as { verifiedTier?: 'SILVER' | 'GOLD' | 'DIAMOND' | null }).verifiedTier ?? 'SILVER'} />}
           </p>
           <p className="text-[11px] text-ink-500">
-            {story.author.verified ? 'सत्यापित लेखक · ' : ''}नई रचनाओं के अपडेट पाने के लिए फॉलो करें
+            {story.author.verified ? `${t('verified')} · ` : ''}
+            {t('followForUpdates')}
           </p>
         </div>
         <button
@@ -337,9 +374,38 @@ export function StoryPage() {
               : 'bg-saffron-500 text-night-950'
           }`}
         >
-          {story.isFollowingAuthor ? 'फॉलो कर रहे हैं' : '+ फॉलो करें'}
+          {story.isFollowingAuthor ? t('following') : `+ ${t('follow')}`}
         </button>
       </section>
+
+      {suggestions.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="px-1 font-display text-base font-semibold text-ink-900">
+            {t('suggestions')}
+          </h2>
+          <div className="no-scrollbar -mx-1 flex gap-3 overflow-x-auto px-1 pb-1">
+            {suggestions.map((item) => (
+              <Link
+                key={item.id}
+                to={`/story/${item.slug}`}
+                className="card w-[142px] shrink-0 overflow-hidden p-2 transition hover:border-saffron-500/40"
+              >
+                <Cover story={item} size="sm" />
+                <p className="mt-2 line-clamp-2 text-xs font-semibold leading-snug text-ink-900">
+                  {item.title}
+                </p>
+                <p className="mt-1 truncate text-[11px] text-ink-500">{item.author.displayName}</p>
+                <p className="mt-1 flex items-center gap-1 text-[11px] text-ink-500">
+                  <Icon name="star" size={10} filled className="text-gold-400" />
+                  {item.ratingAverage !== null ? item.ratingAverage.toFixed(1) : '—'}
+                  <span className="text-ink-400">·</span>
+                  {languageLabel(item.language)}
+                </p>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       <AdSlot placement="story-sidebar" storyId={story.id} />
 
@@ -350,7 +416,9 @@ export function StoryPage() {
           <div className="min-w-0 flex-1 px-2">
             <p className="truncate text-sm font-semibold text-ink-900">{story.title}</p>
             <p className="truncate text-[11px] text-ink-500">
-              {firstChapter ? `${firstChapter.index}. ${firstChapter.title}` : 'अध्याय जल्द आ रहे हैं'}
+              {firstChapter
+                ? `${firstChapter.index}. ${firstChapter.title}`
+                : t('chaptersComingSoon')}
             </p>
           </div>
           {firstChapter ? (
@@ -358,11 +426,11 @@ export function StoryPage() {
               to={`/read/${story.id}/${firstChapter.index}`}
               className="shrink-0 rounded-xl bg-coral-500 px-8 py-2.5 text-sm font-semibold text-white"
             >
-              पढ़िए
+              {t('readNow')}
             </Link>
           ) : (
             <span className="shrink-0 rounded-xl bg-ink-300 px-8 py-2.5 text-sm font-semibold text-ink-500">
-              जल्द
+              {t('soon')}
             </span>
           )}
         </div>

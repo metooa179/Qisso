@@ -6,7 +6,7 @@ import { useAuth } from '../lib/auth';
 import { THEMES, usePrefs } from '../lib/prefs';
 import { Icon, type IconName } from './Icon';
 import { SupportBot } from './SupportBot';
-import { Avatar, CoinPill } from './UI';
+import { Avatar } from './UI';
 import { VerifiedBadge } from './VerifiedBadge';
 
 interface NavItem {
@@ -21,7 +21,7 @@ const NAV: NavItem[] = [
   { to: '/library', label: 'library', icon: 'book' },
   { to: '/write', label: 'write', icon: 'pen' },
   { to: '/feed', label: 'updates', icon: 'bell' },
-  { to: '/wallet', label: 'wallet', icon: 'coin' },
+  { to: '/profile', label: 'profile', icon: 'user' },
 ];
 
 export function Layout() {
@@ -96,7 +96,7 @@ export function Layout() {
 
           <Link
             to="/wallet"
-            className="mx-auto flex min-w-0 items-center gap-2 rounded-full border border-gold-500/40 bg-gold-500/10 px-3 py-1.5 text-xs font-medium text-gold-400 sm:text-sm"
+            className="mx-auto hidden min-w-0 items-center gap-2 rounded-full border border-gold-500/40 bg-gold-500/10 px-3 py-1.5 text-xs font-medium text-gold-400 sm:text-sm md:flex"
           >
             <Icon name="diamond" size={14} className="shrink-0 text-gold-400" />
             <span className="truncate">{t('adFree')}</span>
@@ -122,6 +122,16 @@ export function Layout() {
             aria-label={t('searchPlaceholder')}
           >
             <Icon name="search" size={16} />
+          </Link>
+
+          <Link
+            to="/wallet"
+            className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-gold-500/40 bg-gold-500/10 px-2.5 text-xs font-semibold text-gold-400"
+            aria-label={t('wallet')}
+          >
+            <Icon name="coin" size={14} className="shrink-0 text-gold-400" />
+            <span className="hidden sm:inline">{t('wallet')}</span>
+            {coins !== null && <span className="tabular-nums">{coins}</span>}
           </Link>
 
           <div className="relative shrink-0">
@@ -219,7 +229,7 @@ export function Layout() {
                   setLangMenu(false);
                 }}
                 className="grid h-9 w-9 place-items-center"
-                aria-label="प्रोफ़ाइल मेन्यू"
+                aria-label={t('profileMenu')}
               >
                 <Avatar name={user.displayName} size={34} />
               </button>
@@ -231,7 +241,11 @@ export function Layout() {
                       {user.verified && <VerifiedBadge size={13} tier={user.verifiedTier ?? 'SILVER'} />}
                     </p>
                     <p className="truncate text-[11px] text-ink-500">
-                      {user.role === 'ADMIN' ? 'प्रशासक' : user.role === 'WRITER' ? 'लेखक' : 'पाठक'}
+                      {user.role === 'ADMIN'
+                        ? t('roleAdmin')
+                        : user.role === 'WRITER'
+                          ? t('roleWriter')
+                          : t('roleReader')}
                     </p>
                   </div>
                   {[
@@ -240,7 +254,7 @@ export function Layout() {
                     { to: '/membership', label: t('membership') },
                     { to: '/dashboard', label: t('dashboard') },
                     { to: '/settings', label: t('settings') },
-                    ...(user.role === 'ADMIN' ? [{ to: '/admin', label: 'एडमिन पैनल' }] : []),
+                    ...(user.role === 'ADMIN' ? [{ to: '/admin', label: t('adminPanel') }] : []),
                     { to: '/wallet', label: t('payment') },
                   ].map((item) => (
                     <Link
@@ -289,11 +303,7 @@ export function Layout() {
               </NavLink>
             ))}
           </nav>
-          {coins !== null && (
-            <Link to="/wallet" title="कॉइन बटुआ">
-              <CoinPill coins={coins} />
-            </Link>
-          )}
+
         </div>
       </header>
 

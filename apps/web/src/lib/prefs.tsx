@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { isLocale, t as translate, type Locale, type StringKey } from '@katha/shared';
 import { api } from './api';
 import { useAuth } from './auth';
+import { setLabelLocale } from './format';
 
 export type AppTheme = 'dark' | 'light' | 'sepia' | 'ocean' | 'forest' | 'rose';
 
@@ -63,6 +64,7 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
   }, [user?.locale]);
 
   useEffect(() => {
+    setLabelLocale(locale);
     document.documentElement.lang = locale;
     document.documentElement.dir = RTL_LOCALES.includes(locale) ? 'rtl' : 'ltr';
     localStorage.setItem(LOCALE_KEY, locale);

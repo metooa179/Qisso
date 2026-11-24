@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { ChapterContent, CommentView } from '@katha/shared';
 import { AdSlot, InterstitialAd } from '../components/AdSlot';
 import { Cover } from '../components/Cover';
+import { GiftSheet } from '../components/GiftSheet';
 import { Icon } from '../components/Icon';
 import { Alert, Avatar, Spinner } from '../components/UI';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { compactNumber } from '../lib/format';
+import { usePrefs } from '../lib/prefs';
 import {
   markInterstitialShown,
   shouldShowInterstitial,
@@ -16,19 +18,17 @@ import {
   type ReaderTheme,
 } from '../lib/reader-settings';
 
-const THEMES: Array<{ value: ReaderTheme; label: string }> = [
-  { value: 'light', label: 'उजला' },
-  { value: 'sepia', label: 'सेपिया' },
-  { value: 'dark', label: 'डार्क' },
-];
-
-const RATING_LABELS = ['बहुत बुरा', 'संतोषजनक', 'औसत', 'अच्छा', 'बेहतरीन'];
+const THEME_VALUES: ReaderTheme[] = ['light', 'sepia', 'dark'];
+const RATING_KEYS = ['ratingWorst', 'ratingOkay', 'ratingFine', 'ratingGood', 'ratingBest'] as const;
 
 export function Reader() {
   const { storyId = '', index = '1' } = useParams();
   const chapterIndex = Number.parseInt(index, 10);
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { user } = useAuth();
+  const { t } = usePrefs();
+  const ratingLabels = RATING_KEYS.map((key) => t(key));
   const { settings, setTheme, setFontSize } = useReaderSettings();
 
   const [chapter, setChapter] = useState<ChapterContent | null>(null);
@@ -43,6 +43,9 @@ export function Reader() {
   const [showReviews, setShowReviews] = useState(false);
   const [comment, setComment] = useState('');
   const [following, setFollowing] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(searchParams.has('review'));
+  const [reviewed, setReviewed] = useState(false);
+  const [giftOpen, setGiftOpen] = useState(false);
 
   const load = useCallback(async () => {
     setError('');
@@ -64,6 +67,13 @@ export function Reader() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (searchParams.has('review')) {
+      setReviewOpen(true);
+      setShowReviews(true);
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -131,7 +141,8 @@ export function Reader() {
       const created = await api.addComment(storyId, comment.trim());
       setReviews((rows) => [created, ...rows]);
       setComment('');
-      setNotice('समीक्षा जुड़ गई।');
+      setReviewed(true);
+      setNotice(t('reviewThanks'));
     } catch (err) {
       setNotice(errorMessage(err));
     }
@@ -140,7 +151,7 @@ export function Reader() {
   async function share() {
     if (!chapter) return;
     const url = `${window.location.origin}/story/${chapter.storySlug}`;
-    const text = `${chapter.storyTitle} — कथा पर पढ़ें`;
+    const text = `${chapter.storyTitle} — ${t('readOnKatha')}`;
     let channel = 'copy';
     if (navigator.share) {
       try {
@@ -153,7 +164,7 @@ export function Reader() {
     if (channel === 'copy') {
       try {
         await navigator.clipboard.writeText(url);
-        setNotice('लिंक कॉपी हो गया।');
+        setNotice(t('linkCopied'));
       } catch {
         setNotice(url);
       }
@@ -182,7 +193,7 @@ export function Reader() {
       <div className="mx-auto max-w-prose px-5 pb-28 pt-5">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <Link to={chapter ? `/story/${chapter.storySlug}` : '/'} className="text-sm opacity-80">
-            ← {chapter ? chapter.storyTitle : 'कहानी पर लौटें'}
+            ← {chapter ? chapter.storyTitle : t('backToStory')}
           </Link>
 
           <div className="flex items-center gap-2 text-xs">
@@ -193,7 +204,7 @@ export function Reader() {
               <button
                 className="px-1.5 text-base leading-none"
                 onClick={() => setFontSize(settings.fontSize - 1)}
-                aria-label="अक्षर छोटा"
+                aria-label={t('fontSmaller')}
               >
                 A−
               </button>
@@ -201,7 +212,7 @@ export function Reader() {
               <button
                 className="px-1.5 text-base leading-none"
                 onClick={() => setFontSize(settings.fontSize + 1)}
-                aria-label="अक्षर बड़ा"
+                aria-label={t('fontBigger')}
               >
                 A+
               </button>
@@ -210,15 +221,15 @@ export function Reader() {
               className="flex items-center gap-1 rounded-full border p-0.5"
               style={{ borderColor: 'var(--reader-rule)' }}
             >
-              {THEMES.map((theme) => (
+              {THEME_VALUES.map((theme) => (
                 <button
-                  key={theme.value}
-                  onClick={() => setTheme(theme.value)}
+                  key={theme}
+                  onClick={() => setTheme(theme)}
                   className={`rounded-full px-2.5 py-1 transition ${
-                    settings.theme === theme.value ? 'bg-saffron-500 text-night-950' : 'opacity-70'
+                    settings.theme === theme ? 'bg-saffron-500 text-night-950' : 'opacity-70'
                   }`}
                 >
-                  {theme.label}
+                  {t(theme)}
                 </button>
               ))}
             </div>
@@ -232,7 +243,7 @@ export function Reader() {
           <article>
             <header className="mb-8 text-center">
               <p className="text-xs uppercase tracking-[0.22em]" style={{ color: 'var(--reader-muted)' }}>
-                भाग {chapter.index}
+                {t('chapter')} {chapter.index}
               </p>
               <h1 className="mt-2 font-display text-3xl">{chapter.title}</h1>
               <div className="mx-auto mt-5 h-px w-16" style={{ background: 'var(--reader-rule)' }} />
@@ -240,7 +251,7 @@ export function Reader() {
 
             {chapter.locked ? (
               <div className="rounded-2xl border p-8 text-center" style={{ borderColor: 'var(--reader-rule)' }}>
-                <p className="font-display text-xl">यह भाग लॉक है</p>
+                <p className="font-display text-xl">{t('chapterLocked')}</p>
                 <p className="mt-2 text-sm" style={{ color: 'var(--reader-muted)' }}>
                   अनलॉक करने पर {chapter.coinPrice} कॉइन खर्च होंगे। एक बार खुलने पर यह हमेशा आपका रहेगा।
                 </p>
@@ -271,7 +282,7 @@ export function Reader() {
                 {chapter.nextChapterIndex !== null ? (
                   <div className="rounded-2xl border p-4" style={{ borderColor: 'var(--reader-rule)' }}>
                     <p className="text-xs" style={{ color: 'var(--reader-muted)' }}>
-                      इस कहानी का अगला भाग यहाँ पढ़ें
+                      {t('nextChapterHere')}
                     </p>
                     <div className="mt-3 flex gap-3">
                       {coverStory && (
@@ -287,7 +298,7 @@ export function Reader() {
                           {chapter.author.displayName}
                         </p>
                         <p className="mt-1 text-xs" style={{ color: 'var(--reader-muted)' }}>
-                          भाग {chapter.nextChapterIndex} · अगला हिस्सा तैयार है
+                          {t('chapter')} {chapter.nextChapterIndex} · {t('nextChapterReady')}
                         </p>
                       </div>
                     </div>
@@ -295,25 +306,25 @@ export function Reader() {
                       to={`/read/${storyId}/${chapter.nextChapterIndex}`}
                       className="mt-4 block rounded-xl bg-coral-500 py-3 text-center text-sm font-semibold text-white"
                     >
-                      अगला भाग पढ़ें
+                      {t('readNextChapter')}
                     </Link>
                   </div>
                 ) : (
                   <div className="rounded-2xl border p-4 text-center" style={{ borderColor: 'var(--reader-rule)' }}>
-                    <p className="font-display text-lg">कहानी पूरी हुई</p>
+                    <p className="font-display text-lg">{t('storyComplete')}</p>
                     <Link
                       to={`/story/${chapter.storySlug}`}
                       className="mt-3 inline-block rounded-xl bg-coral-500 px-5 py-2.5 text-sm font-semibold text-white"
                     >
-                      और कहानियाँ पढ़ें
+                      {t('readMoreStories')}
                     </Link>
                   </div>
                 )}
 
-                <div className="rounded-2xl border p-4" style={{ borderColor: 'var(--reader-rule)' }}>
-                  <p className="text-sm font-semibold">क्या आपको यह रचना पसंद आई? अभी रेटिंग दें!</p>
+                <div id="review" className="rounded-2xl border p-4" style={{ borderColor: 'var(--reader-rule)' }}>
+                  <p className="text-sm font-semibold">{t('rateQuestion')}</p>
                   <div className="mt-4 grid grid-cols-5 gap-2">
-                    {RATING_LABELS.map((label, position) => {
+                    {ratingLabels.map((label, position) => {
                       const stars = position + 1;
                       const active = stars <= rating;
                       return (
@@ -322,7 +333,7 @@ export function Reader() {
                           onClick={() => void rate(stars)}
                           className="flex flex-col items-center gap-1 text-[10px]"
                           style={{ color: 'var(--reader-muted)' }}
-                          aria-label={`${stars} सितारे`}
+                          aria-label={`${stars} ${t('starsLabel')}`}
                         >
                           <Icon
                             name="star"
@@ -335,21 +346,29 @@ export function Reader() {
                       );
                     })}
                   </div>
-                  {ratingSaved && <p className="mt-2 text-xs text-emerald-400">रेटिंग सहेजी गई ✓</p>}
+                  {ratingSaved && (
+                    <p className="mt-2 text-xs text-emerald-400">{t('ratingSaved')}</p>
+                  )}
                   <div className="mt-4 flex items-center justify-between text-xs font-semibold">
                     <button onClick={() => setShowReviews((open) => !open)} className="text-saffron-500">
-                      सब समीक्षाएँ देखें
+                      {t('seeAllReviews')}
                     </button>
-                    <button onClick={() => setShowReviews(true)} className="text-coral-400">
-                      समीक्षा लिखें
+                    <button
+                      onClick={() => {
+                        setReviewOpen(true);
+                        setShowReviews(true);
+                      }}
+                      className="text-coral-400"
+                    >
+                      {t('writeReview')}
                     </button>
                   </div>
 
-                  {showReviews && (
+                  {(showReviews || reviewOpen) && (
                     <div className="mt-3 space-y-3">
                       {reviews.length === 0 && (
                         <p className="text-xs" style={{ color: 'var(--reader-muted)' }}>
-                          अभी कोई समीक्षा नहीं है — पहली समीक्षा आपकी हो सकती है।
+                          {t('noReviewsYet')}
                         </p>
                       )}
                       {reviews.map((review) => (
@@ -367,13 +386,28 @@ export function Reader() {
                         <input
                           value={comment}
                           onChange={(event) => setComment(event.target.value)}
-                          placeholder="अपनी समीक्षा लिखें…"
+                          placeholder={t('reviewPlaceholder')}
                           className="field !bg-black/20"
                         />
                         <button type="submit" className="btn-primary shrink-0">
-                          भेजें
+                          {t('post')}
                         </button>
                       </form>
+                    </div>
+                  )}
+
+                  {reviewed && (
+                    <div className="mt-3 rounded-2xl border border-gold-500/40 bg-gold-500/10 p-3">
+                      <p className="text-sm font-semibold">{t('reviewGiftTitle')}</p>
+                      <p className="mt-1 text-xs" style={{ color: 'var(--reader-muted)' }}>
+                        {t('reviewGiftHint')}
+                      </p>
+                      <button
+                        onClick={() => setGiftOpen(true)}
+                        className="mt-2 inline-flex items-center gap-2 rounded-xl bg-gold-500/20 px-4 py-2 text-xs font-semibold text-gold-400"
+                      >
+                        <Icon name="gift" size={14} /> {t('supportAuthor')}
+                      </button>
                     </div>
                   )}
                 </div>
@@ -386,7 +420,7 @@ export function Reader() {
                       </div>
                     )}
                     <p className="text-sm font-semibold leading-snug">
-                      अपनी इस पसंदीदा कहानी को अपने परिवार और मित्रों के साथ शेयर करें!
+                      {t('shareStoryHint')}
                     </p>
                   </div>
                   <div className="mt-3 flex items-center gap-2">
@@ -395,7 +429,7 @@ export function Reader() {
                       target="_blank"
                       rel="noreferrer"
                       className="grid h-10 w-10 place-items-center rounded-full bg-[#25D366] text-white"
-                      aria-label="WhatsApp पर साझा करें"
+                      aria-label={t('shareOnWhatsapp')}
                     >
                       <Icon name="share" size={16} />
                     </a>
@@ -404,7 +438,7 @@ export function Reader() {
                       target="_blank"
                       rel="noreferrer"
                       className="grid h-10 w-10 place-items-center rounded-full bg-[#1877F2] text-white"
-                      aria-label="Facebook पर साझा करें"
+                      aria-label={t('shareOnFacebook')}
                     >
                       <Icon name="share" size={16} />
                     </a>
@@ -412,7 +446,7 @@ export function Reader() {
                       onClick={() => void share()}
                       className="ml-auto flex items-center gap-2 rounded-full bg-saffron-500 px-4 py-2 text-xs font-semibold text-night-950"
                     >
-                      <Icon name="share" size={14} /> साझा करें
+                      <Icon name="share" size={14} /> {t('share')}
                     </button>
                   </div>
                 </div>
@@ -428,7 +462,7 @@ export function Reader() {
                       {chapter.author.verified && <VerifiedBadge size={13} tier={(chapter.author as { verifiedTier?: 'SILVER' | 'GOLD' | 'DIAMOND' | null }).verifiedTier ?? 'SILVER'} />}
                     </p>
                     <p className="text-[11px]" style={{ color: 'var(--reader-muted)' }}>
-                      नई रचनाओं के अपडेट के लिए फॉलो करें
+                      {t('followForUpdates')}
                     </p>
                   </div>
                   <button
@@ -437,7 +471,7 @@ export function Reader() {
                       following ? 'border border-current opacity-70' : 'bg-saffron-500 text-night-950'
                     }`}
                   >
-                    {following ? 'फॉलो कर रहे हैं' : '+ फॉलो करें'}
+                    {following ? t('following') : `+ ${t('follow')}`}
                   </button>
                 </div>
 
@@ -454,7 +488,7 @@ export function Reader() {
                       to={`/read/${storyId}/${chapter.previousChapterIndex}`}
                       className="text-sm opacity-80 hover:opacity-100"
                     >
-                      ← पिछला भाग
+                      ← {t('previousChapter')}
                     </Link>
                   ) : (
                     <span />
@@ -464,17 +498,17 @@ export function Reader() {
                       to={`/read/${storyId}/${chapter.nextChapterIndex}`}
                       className="rounded-xl bg-coral-500 px-5 py-2.5 text-sm font-semibold text-white"
                     >
-                      अगला भाग →
+                      {t('nextChapter')} →
                     </Link>
                   ) : (
                     <Link to={`/story/${chapter.storySlug}`} className="btn-ghost">
-                      कहानी पूरी हुई
+                      {t('storyComplete')}
                     </Link>
                   )}
                 </nav>
 
                 <p className="text-center text-[11px]" style={{ color: 'var(--reader-muted)' }}>
-                  इस सत्र में {compactNumber(chaptersRead)} भाग पढ़े
+                  {t('chaptersReadSession')} · {compactNumber(chaptersRead)}
                 </p>
               </div>
             )}
@@ -483,6 +517,16 @@ export function Reader() {
       </div>
 
       {interstitial && <InterstitialAd onClose={() => setInterstitial(false)} />}
+
+      {chapter && user && chapter.author.id !== user.id && (
+        <GiftSheet
+          storyId={chapter.storyId}
+          storyTitle={chapter.storyTitle}
+          open={giftOpen}
+          onClose={() => setGiftOpen(false)}
+          onSent={() => setNotice(t('gifted'))}
+        />
+      )}
     </div>
   );
 }

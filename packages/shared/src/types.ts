@@ -71,6 +71,8 @@ export interface StoryDetail extends StorySummary {
   chapters: ChapterSummary[];
   isFollowingAuthor: boolean;
   myRating: number | null;
+  /** True once the viewer has rated or reviewed this story. */
+  myReviewed: boolean;
   myReaction: 'LIKE' | null;
 }
 

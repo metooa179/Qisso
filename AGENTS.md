@@ -97,3 +97,17 @@ Demo logins: `lekhak@katha.app` (writer), `pathak@katha.app` (reader, 120 coins)
   `src/styles.css`. Tailwind inlines custom properties it sees while compiling a stylesheet, which
   freezes every `rgb(var(--ink-*))` utility to whichever palette was in scope at build time — theme
   switching then does nothing. `public/theme.css` is linked from `index.html` before the app CSS.
+
+## Product rules worth remembering
+
+- Gifting (`POST /stories/:id/gift`) is unlocked only for a reader who has already reviewed the
+  story. `StoryDetail.myReviewed` is the single source of truth: it is true when the viewer has
+  rated the story or left a comment on it. Story pages show a review CTA until then.
+- Reader review form opens from `?review=1` (`/read/:storyId/:index?review=1`), which the story page
+  CTA links to. After a successful post the reader sees the gift card in place of the CTA.
+- `GET /stories/:slug/similar` powers the "you may also like" shelf (same category, then same
+  language, then popularity), excluding the current story and the viewer's own drafts.
+- UI language lives in `PrefsProvider`; `t()` comes from `@katha/shared/i18n` (hi + en complete,
+  other languages fall back to English). Category names and relative dates do not go through `t()`
+  — they read `setLabelLocale()` from `apps/web/src/lib/format.ts`, so keep it in sync in `prefs.tsx`.
+- Header carries the wallet chip (`बटुआ` + balance, top row); the bottom nav ends with Profile.

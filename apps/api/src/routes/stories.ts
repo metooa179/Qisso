@@ -40,7 +40,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     const story = await findStoryBySlugForViewer(slug, viewer?.id ?? null, viewer?.role);
     const isOwnerView = Boolean(viewer && (viewer.id === story.authorId || viewer.role === 'ADMIN'));
 
-    const [chapters, unlocks, follow, rating, like] = await Promise.all([
+    const [chapters, unlocks, follow, rating, like, review] = await Promise.all([
       prisma.chapter.findMany({
         where: { storyId: story.id, ...(isOwnerView ? {} : { status: 'PUBLISHED' }) },
         orderBy: { index: 'asc' },
@@ -63,6 +63,11 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
             where: { userId_storyId: { userId: viewer.id, storyId: story.id } },
           })
         : Promise.resolve(null),
+      viewer
+        ? prisma.comment.count({
+            where: { userId: viewer.id, storyId: story.id, deletedAt: null },
+          })
+        : Promise.resolve(0),
     ]);
 
     const unlockedIds = new Set(unlocks.map((u) => u.chapterId));
@@ -71,8 +76,34 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
       chapters: chapters.map((c) => toChapterSummary(c, unlockedIds.has(c.id))),
       isFollowingAuthor: Boolean(follow),
       myRating: rating?.stars ?? null,
+      myReviewed: Boolean(rating) || review > 0,
       myReaction: like ? ('LIKE' as const) : null,
     };
+  });
+
+  /**
+   * "Read next" shelf: same category outranks same language, which outranks plain
+   * popularity. The story being viewed is always excluded.
+   */
+  app.get('/stories/:slug/similar', async (req) => {
+    const { slug } = req.params as { slug: string };
+    const story = await prisma.story.findFirst({ where: { slug } });
+    if (!story) throw notFound('यह कहानी नहीं मिली');
+
+    const candidates = await prisma.story.findMany({
+      where: { status: 'PUBLISHED', id: { not: story.id } },
+      include: storyInclude,
+      orderBy: [{ readCount: 'desc' }, { likeCount: 'desc' }],
+      take: 60,
+    });
+
+    const score = (row: (typeof candidates)[number]) =>
+      (row.category === story.category ? 2 : 0) + (row.language === story.language ? 1 : 0);
+
+    return candidates
+      .sort((a, b) => score(b) - score(a))
+      .slice(0, 6)
+      .map((row) => toStorySummary(row));
   });
 
   app.post('/stories', async (req, reply) => {

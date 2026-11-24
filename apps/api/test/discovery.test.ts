@@ -111,6 +111,28 @@ describe('discovery', () => {
     expect((after.json().items as Array<{ id: string }>)[0]?.id).toBe(target.id);
   });
 
+  it('suggests other stories and never the story itself', async () => {
+    const list = await app.inject({ method: 'GET', url: '/stories' });
+    const target = (list.json().items as Array<{ slug: string; title: string }>).find(
+      (item) => item.title === 'चाँद की गली',
+    );
+    expect(target).toBeTruthy();
+
+    const response = await app.inject({
+      method: 'GET',
+      url: `/stories/${encodeURIComponent(target!.slug)}/similar`,
+    });
+    expect(response.statusCode).toBe(200);
+    const items = response.json() as Array<{ slug: string }>;
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.map((item) => item.slug)).not.toContain(target!.slug);
+  });
+
+  it('404s suggestions for an unknown slug', async () => {
+    const response = await app.inject({ method: 'GET', url: '/stories/na-hai/similar' });
+    expect(response.statusCode).toBe(404);
+  });
+
   it('rejects an invalid cursor', async () => {
     const response = await app.inject({ method: 'GET', url: '/stories?cursor=!!!' });
     expect(response.statusCode).toBe(400);

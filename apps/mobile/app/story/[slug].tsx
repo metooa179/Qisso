@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Link, useLocalSearchParams } from 'expo-router';
-import type { StoryDetail } from '@katha/shared';
+import type { StoryDetail, StorySummary } from '@katha/shared';
 import { api, errorMessage } from '../../src/api';
 import { useAuth } from '../../src/auth';
 import { categoryLabel, compactNumber, languageLabel } from '../../src/format';
@@ -16,6 +16,10 @@ export default function StoryScreen() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [giftOpen, setGiftOpen] = useState(false);
+  const [suggestions, setSuggestions] = useState<StorySummary[]>([]);
+  const [review, setReview] = useState('');
+  const [starred, setStarred] = useState(0);
+  const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -26,6 +30,13 @@ export default function StoryScreen() {
   }, [slug]);
 
   useEffect(() => {
+    void api
+      .similarStories(String(slug))
+      .then(setSuggestions)
+      .catch(() => setSuggestions([]));
+  }, [slug]);
+
+  useEffect(() => {
     void load();
   }, [load]);
 
@@ -33,6 +44,35 @@ export default function StoryScreen() {
   if (!story) return <Loading />;
 
   const startIndex = story.chapters.find((chapter) => chapter.isUnlocked)?.index ?? 1;
+  const isOtherUser = Boolean(user && story.author.id !== user.id);
+
+  async function rate(stars: number) {
+    setStarred(stars);
+    try {
+      await api.rateStory(story!.id, stars);
+      await load();
+    } catch (err) {
+      Alert.alert('त्रुटि', errorMessage(err));
+    }
+  }
+
+  async function submitReview() {
+    if (review.trim().length === 0) {
+      Alert.alert('समीक्षा खाली है', 'कुछ लिखें या सिर्फ़ रेटिंग दें।');
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.addComment(story!.id, review.trim());
+      setReview('');
+      await load();
+      Alert.alert('धन्यवाद!', 'आपकी समीक्षा जुड़ गई। अब लेखक को प्रोत्साहन भेज सकते हैं।');
+    } catch (err) {
+      Alert.alert('त्रुटि', errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function toggleLike() {
     if (!user) {
@@ -79,7 +119,31 @@ export default function StoryScreen() {
             busy={busy}
           />
         </View>
-        {user && story.author.id !== user.id ? (
+        {isOtherUser && !story.myReviewed ? (
+          <Card style={{ gap: space(2) }}>
+            <Text style={type.title}>समीक्षा लिखें</Text>
+            <Text style={type.caption}>रेटिंग देने के बाद लेखक को प्रोत्साहन भेज सकते हैं।</Text>
+            <View style={styles.stars}>
+              {[1, 2, 3, 4, 5].map((star) => (
+                <Pressable key={star} onPress={() => void rate(star)} hitSlop={6}>
+                  <Text style={[styles.star, star <= (starred || story.myRating || 0) && styles.starOn]}>
+                    ★
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <TextInput
+              value={review}
+              onChangeText={setReview}
+              placeholder="अपनी समीक्षा लिखें…"
+              placeholderTextColor={colors.inkSoft}
+              style={styles.reviewInput}
+              multiline
+            />
+            <Button label="समीक्षा भेजें" onPress={() => void submitReview()} busy={saving} />
+          </Card>
+        ) : null}
+        {isOtherUser && story.myReviewed ? (
           <Button
             label="🎁 इस रचना को प्रोत्साहन दें"
             variant="ghost"
@@ -137,6 +201,28 @@ export default function StoryScreen() {
           </View>
         ))}
       </View>
+
+      {suggestions.length > 0 && (
+        <>
+          <Text style={styles.section}>आपको ये भी पसंद आ सकती हैं</Text>
+          <View style={{ gap: space(2) }}>
+            {suggestions.map((item) => (
+              <Link key={item.id} href={`/story/${item.slug}`} asChild>
+                <Pressable style={styles.chapter}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.chapterTitle}>{item.title}</Text>
+                    <Text style={type.caption}>
+                      {item.author.displayName} · {languageLabel(item.language)}
+                      {item.ratingAverage !== null ? ` · ★ ${item.ratingAverage.toFixed(1)}` : ''}
+                    </Text>
+                  </View>
+                  <Text style={{ color: colors.leaf }}>पढ़ें</Text>
+                </Pressable>
+              </Link>
+            ))}
+          </View>
+        </>
+      )}
     </ScrollView>
   );
 }
@@ -194,4 +280,16 @@ const styles = StyleSheet.create({
   },
   chapterActionText: { color: '#fff', fontSize: 12, fontWeight: '600' },
   locked: { fontSize: 16 },
+  stars: { flexDirection: 'row', gap: space(2) },
+  star: { fontSize: 26, color: colors.line },
+  starOn: { color: colors.gold },
+  reviewInput: {
+    minHeight: 64,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.sm,
+    padding: space(2.5),
+    color: colors.ink,
+    textAlignVertical: 'top',
+  },
 });
