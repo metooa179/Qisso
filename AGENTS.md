@@ -111,3 +111,8 @@ Demo logins: `lekhak@katha.app` (writer), `pathak@katha.app` (reader, 120 coins)
   other languages fall back to English). Category names and relative dates do not go through `t()`
   — they read `setLabelLocale()` from `apps/web/src/lib/format.ts`, so keep it in sync in `prefs.tsx`.
 - Header carries the wallet chip (`बटुआ` + balance, top row); the bottom nav ends with Profile.
+- Reader palette variables are keyed to `data-reader-theme` on `.reader-shell`, not to the app
+  theme; the shell keeps an ink-token fallback so every app theme gets a paper. Surfaces inside the
+  reader must tint from `currentColor` (see the ad slot) because app ink tokens are inverted there.
+- `.btn-primary` uses the accent scale (`saffron-*` → `--accent-*`), so CTAs follow the theme. Coral
+  is reserved for errors, likes and destructive actions.
