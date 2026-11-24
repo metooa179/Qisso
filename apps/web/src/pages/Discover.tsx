@@ -84,7 +84,7 @@ export function Discover() {
   );
 
   return (
-    <div className="space-y-5">
+    <div className={`space-y-5 ${continueStory ? 'pb-16' : ''}`}>
       <div className="flex items-center gap-6 border-b border-ink-200 text-sm font-semibold">
         {(
           [
