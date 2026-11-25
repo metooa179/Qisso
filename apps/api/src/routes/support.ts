@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { supportChatSchema } from '@katha/shared';
+import { supportChatSchema } from '@qisso/shared';
 import { parse } from '../lib/http.js';
 import { answerSupport, SUPPORT_INTENTS } from '../services/support.js';
 

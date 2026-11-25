@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import type { CoinPackView, WalletSnapshot } from '@katha/shared';
+import type { CoinPackView, WalletSnapshot } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
 import { Button, Card, Empty, ErrorNote, Loading } from '../src/ui';

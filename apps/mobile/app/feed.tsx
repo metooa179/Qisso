@@ -13,7 +13,7 @@ import {
 import { ResizeMode, Video } from 'expo-av';
 import * as ImagePicker from 'expo-image-picker';
 import { Link, useRouter } from 'expo-router';
-import type { ChatRoomView, PostView } from '@katha/shared';
+import type { ChatRoomView, PostView } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
 import { Button, Empty, ErrorNote, Loading, Tick } from '../src/ui';

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { openDirectSchema, sendMessageSchema } from '@katha/shared';
+import { openDirectSchema, sendMessageSchema } from '@qisso/shared';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/db.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';

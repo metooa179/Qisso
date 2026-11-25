@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { adminPayoutPatchSchema, adminStoryPatchSchema, adminUserPatchSchema } from '@katha/shared';
+import { adminPayoutPatchSchema, adminStoryPatchSchema, adminUserPatchSchema } from '@qisso/shared';
 import { prisma } from '../lib/db.js';
 import { notFound } from '../lib/errors.js';
 import { parse } from '../lib/http.js';

@@ -14,7 +14,7 @@ export function slugify(title: string): string {
     .replace(/[^\p{L}\p{N}\p{M}]+/gu, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 60);
-  return base || 'katha';
+  return base || 'qisso';
 }
 
 export async function uniqueSlug(title: string): Promise<string> {

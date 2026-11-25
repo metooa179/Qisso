@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { LANGUAGES, isLocale, type StringKey } from '@katha/shared';
+import { LANGUAGES, isLocale, type StringKey } from '@qisso/shared';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { THEMES, usePrefs } from '../lib/prefs';
@@ -59,8 +59,8 @@ export function Layout() {
       const detail = (event as CustomEvent<{ coinBalance?: number }>).detail;
       if (typeof detail?.coinBalance === 'number') setCoins(detail.coinBalance);
     }
-    window.addEventListener('katha:wallet-changed', onWallet);
-    return () => window.removeEventListener('katha:wallet-changed', onWallet);
+    window.addEventListener('qisso:wallet-changed', onWallet);
+    return () => window.removeEventListener('qisso:wallet-changed', onWallet);
   }, []);
 
   useEffect(() => {

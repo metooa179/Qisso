@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { ECONOMY, commentSchema, findGiftSticker, giftSchema, ratingSchema } from '@katha/shared';
+import { ECONOMY, commentSchema, findGiftSticker, giftSchema, ratingSchema } from '@qisso/shared';
 import { prisma } from '../lib/db.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { encodeCursor, parse } from '../lib/http.js';

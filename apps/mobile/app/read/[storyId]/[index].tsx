@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { ChapterContent } from '@katha/shared';
+import type { ChapterContent } from '@qisso/shared';
 import { api, errorMessage } from '../../../src/api';
 import { useAuth } from '../../../src/auth';
 import { Button, ErrorNote, Loading } from '../../../src/ui';

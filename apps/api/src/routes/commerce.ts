@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { COIN_PACKS, createOrderSchema, verifyPaymentSchema } from '@katha/shared';
+import { COIN_PACKS, createOrderSchema, verifyPaymentSchema } from '@qisso/shared';
 import { config } from '../config.js';
 import { hmacBase64, safeEqual } from '../lib/crypto.js';
 import { prisma } from '../lib/db.js';

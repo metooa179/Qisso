@@ -92,4 +92,4 @@ Errors always look like:
 | 409 | Duplicate email, already unlocked, KYC already verified |
 | 429 | Rate limit exceeded |
 
-`GET /health` returns `{ status: "ok", service: "katha-api", version }` for uptime checks.
+`GET /health` returns `{ status: "ok", service: "qisso-api", version }` for uptime checks.

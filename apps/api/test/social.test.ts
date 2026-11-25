@@ -187,7 +187,7 @@ describe('chat', () => {
     const author = await registerUser(app);
     const room = await prisma.chatRoom.create({
       data: {
-        name: 'कथा कहानी क्लब',
+        name: 'Qisso कहानी क्लब',
         kind: 'PUBLIC',
         memberCount: 1,
         members: { create: [{ userId: author.id }] },
@@ -322,7 +322,7 @@ describe('auth methods', () => {
     });
     expect(response.statusCode).toBe(200);
     const session = response.json() as { token: string; user: { email: string } };
-    expect(session.user.email).toBe('google.demo@google.katha.app');
+    expect(session.user.email).toBe('google.demo@google.qisso.app');
     expect(session.token).toBeTruthy();
   });
 });

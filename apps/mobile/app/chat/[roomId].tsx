@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import type { ChatMessageView, ChatRoomView } from '@katha/shared';
+import type { ChatMessageView, ChatRoomView } from '@qisso/shared';
 import { api, errorMessage } from '../../src/api';
 import { Button, ErrorNote, Loading, Tick } from '../../src/ui';
 import { colors, radius, space, type } from '../../src/theme';

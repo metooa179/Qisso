@@ -1,4 +1,4 @@
-import type { TickTier } from '@katha/shared';
+import type { TickTier } from '@qisso/shared';
 
 /**
  * Blue tick, three tiers. Silver, gold and diamond keep the same tick shape so the

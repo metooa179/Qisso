@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import type { PublicUser } from '@katha/shared';
+import type { PublicUser } from '@qisso/shared';
 import { api, tokenStore } from './api';
 
 interface AuthValue {

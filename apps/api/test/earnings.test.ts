@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { KYC } from '@katha/shared';
+import { KYC } from '@qisso/shared';
 import { prisma } from '../src/lib/db.js';
 import { makeApp, registerUser, resetDb, seedStoryWithPremiumChapter, topUp } from './helpers.js';
 

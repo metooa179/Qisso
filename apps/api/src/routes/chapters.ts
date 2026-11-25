@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { createChapterSchema, updateChapterSchema } from '@katha/shared';
+import { createChapterSchema, updateChapterSchema } from '@qisso/shared';
 import { decrypt, encrypt } from '../lib/crypto.js';
 import { loadUserFromRequest } from '../lib/auth.js';
 import { prisma } from '../lib/db.js';

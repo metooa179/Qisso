@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import type { MembershipPlanView, MembershipView } from '@katha/shared';
+import type { MembershipPlanView, MembershipView } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
 import { Button, ErrorNote, Loading, Tick } from '../src/ui';

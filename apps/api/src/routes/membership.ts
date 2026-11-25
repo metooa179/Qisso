@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { MEMBERSHIP_PLANS, membershipSchema, type TickTier } from '@katha/shared';
+import { MEMBERSHIP_PLANS, membershipSchema, type TickTier } from '@qisso/shared';
 import type { Membership } from '@prisma/client';
 import { prisma } from '../lib/db.js';
 import { badRequest, notFound } from '../lib/errors.js';

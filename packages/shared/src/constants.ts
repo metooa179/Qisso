@@ -1,5 +1,5 @@
 /**
- * Single source of truth for the Katha economy, catalogue taxonomy and ad rules.
+ * Single source of truth for the Qisso economy, catalogue taxonomy and ad rules.
  * Every platform (API, web, iOS/Android, desktop) reads these values from here so
  * the price a reader sees is always the price the server charges.
  */

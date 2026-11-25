@@ -6,7 +6,7 @@
 apps/web (React)      apps/mobile (Expo)      apps/desktop (Electron → web build)
         \                   |                        /
          \                  |                       /
-          └──────── packages/shared: KathaClient ──┘
+          └──────── packages/shared: QissoClient ──┘
                               |
                         HTTP + JWT
                               |
@@ -17,12 +17,12 @@ apps/web (React)      apps/mobile (Expo)      apps/desktop (Electron → web bui
 
 `packages/shared` holds the contract: domain types (`StorySummary`, `ChapterContent`,
 `WalletSnapshot`…), zod input schemas, the language/category/economy constants, i18n strings and a
-single `KathaClient` that every platform instantiates with its own base URL and token getter. A
+single `QissoClient` that every platform instantiates with its own base URL and token getter. A
 change to a payload shape breaks all three clients at compile time instead of at runtime.
 
 ## Request flow
 
-1. A client calls `KathaClient.<method>()`; the client adds `Authorization: Bearer <jwt>` when a
+1. A client calls `QissoClient.<method>()`; the client adds `Authorization: Bearer <jwt>` when a
    token is available and serialises the body with zod-validated shapes.
 2. Fastify routes (`apps/api/src/routes/*.ts`) validate input, then call a service
    (`apps/api/src/services/*.ts`) that owns the business rule.
@@ -81,10 +81,10 @@ three minutes between ads. The mobile app reserves the same slots.
   (ink/saffron/leaf palette, Fraunces display + Inter body, Noto families for Indian scripts).
   Auth state lives in `src/lib/auth.tsx`; reader preferences in `src/lib/reader-settings.ts`.
 - **Mobile** — Expo Router file routes under `apps/mobile/app`, token in `expo-secure-store`
-  (localStorage on web), same `KathaClient`. Screens mirror the web flow: discover, story, reader,
+  (localStorage on web), same `QissoClient`. Screens mirror the web flow: discover, story, reader,
   library, wallet, writer desk.
 - **Desktop** — Electron `main.cjs` loads the built web bundle from `resources/web` (or
-  `KATHA_DEV_URL` in development) with `contextIsolation`, `sandbox` and no node integration in the
+  `QISSO_DEV_URL` in development) with `contextIsolation`, `sandbox` and no node integration in the
   renderer.
 
 ## Tests

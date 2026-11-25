@@ -68,7 +68,7 @@ describe('admin panel api', () => {
 
   it('lists users, stories and payments', async () => {
     const admin = await adminToken();
-    const writer = await registerUser(app, { role: 'WRITER', displayName: 'Katha Lekhak' });
+    const writer = await registerUser(app, { role: 'WRITER', displayName: 'Qisso Lekhak' });
     const story = await createStory(app, writer, { title: 'चाँद की गली' });
     await addChapter(app, writer, story.id);
     await publishStory(app, writer, story.id);
@@ -126,7 +126,7 @@ describe('admin panel api', () => {
         status: 'REQUESTED',
         bankAccountMasked: '****1234',
         ifsc: 'HDFC0001234',
-        accountHolderName: 'Katha Lekhak',
+        accountHolderName: 'Qisso Lekhak',
       },
     });
 
@@ -155,7 +155,7 @@ describe('admin panel api', () => {
 
 describe('password change', () => {
   it('updates the password and allows signing in with it', async () => {
-    const user = await registerUser(app, { email: 'password@katha.test', password: 'password123' });
+    const user = await registerUser(app, { email: 'password@qisso.test', password: 'password123' });
     const response = await app.inject({
       method: 'POST',
       url: '/me/password',
@@ -167,13 +167,13 @@ describe('password change', () => {
     const login = await app.inject({
       method: 'POST',
       url: '/auth/login',
-      payload: { email: 'password@katha.test', password: 'newpassword456' },
+      payload: { email: 'password@qisso.test', password: 'newpassword456' },
     });
     expect(login.statusCode).toBe(200);
   });
 
   it('rejects a wrong current password', async () => {
-    const user = await registerUser(app, { email: 'wrong@katha.test', password: 'password123' });
+    const user = await registerUser(app, { email: 'wrong@qisso.test', password: 'password123' });
     const response = await app.inject({
       method: 'POST',
       url: '/me/password',

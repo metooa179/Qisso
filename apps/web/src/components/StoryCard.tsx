@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import type { StorySummary } from '@katha/shared';
+import type { StorySummary } from '@qisso/shared';
 import { categoryLabel, compactNumber, languageLabel } from '../lib/format';
 import { Cover } from './Cover';
 import { Icon } from './Icon';

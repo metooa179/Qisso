@@ -2,7 +2,7 @@ const { app, BrowserWindow, shell, Menu } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 
-const devUrl = process.env.KATHA_DEV_URL;
+const devUrl = process.env.QISSO_DEV_URL;
 const isDev = Boolean(devUrl);
 
 function resolveWebRoot() {
@@ -45,7 +45,7 @@ function createWindow() {
 /** Meera lives in the renderer; the menu just asks the page to open her sheet. */
 function openMeera() {
   const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
-  window?.webContents.executeJavaScript("window.dispatchEvent(new Event('katha:support-open'))");
+  window?.webContents.executeJavaScript("window.dispatchEvent(new Event('qisso:support-open'))");
 }
 
 function buildMenu() {
@@ -70,7 +70,7 @@ function buildMenu() {
           click: () => {
             const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
             window?.webContents.executeJavaScript(
-              "window.dispatchEvent(new CustomEvent('katha:open-notifications'))",
+              "window.dispatchEvent(new CustomEvent('qisso:open-notifications'))",
             );
           },
         },
@@ -82,7 +82,7 @@ function buildMenu() {
 }
 
 app.whenReady().then(() => {
-  if (process.platform === 'win32') app.setAppUserModelId('app.katha.desktop');
+  if (process.platform === 'win32') app.setAppUserModelId('app.qisso.desktop');
   buildMenu();
   createWindow();
   app.on('activate', () => {

@@ -1,5 +1,5 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import type { TickTier } from '@katha/shared';
+import type { TickTier } from '@qisso/shared';
 import { colors, radius, space, type } from './theme';
 
 const TICK_FILL: Record<TickTier, string> = {

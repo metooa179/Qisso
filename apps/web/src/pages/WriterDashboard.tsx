@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { EarningsSummary, KycView, StorySummary } from '@katha/shared';
+import type { EarningsSummary, KycView, StorySummary } from '@qisso/shared';
 import { Alert, Button, EmptyState, Field, Spinner, Stat } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';

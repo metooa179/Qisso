@@ -7,7 +7,7 @@ export interface ReaderSettings {
   fontSize: number;
 }
 
-const KEY = 'katha.reader';
+const KEY = 'qisso.reader';
 const DEFAULTS: ReaderSettings = { theme: 'light', fontSize: 19 };
 
 function read(): ReaderSettings {

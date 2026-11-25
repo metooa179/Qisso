@@ -1,4 +1,4 @@
-// Katha data model. SQLite is the zero-setup default; swap `provider` to
+// Qisso data model. SQLite is the zero-setup default; swap `provider` to
 // "postgresql" for production — nothing else in the schema changes.
 generator client {
   provider = "prisma-client-js"

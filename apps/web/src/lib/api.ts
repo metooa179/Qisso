@@ -1,10 +1,10 @@
-import { KathaClient } from '@katha/shared';
+import { QissoClient } from '@qisso/shared';
 
-export const TOKEN_KEY = 'katha.token';
+export const TOKEN_KEY = 'qisso.token';
 
 const baseUrl = (import.meta.env.VITE_API_URL as string | undefined) ?? '/api';
 
-export const api = new KathaClient({
+export const api = new QissoClient({
   baseUrl,
   getToken: () => localStorage.getItem(TOKEN_KEY),
 });

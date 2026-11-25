@@ -1,8 +1,8 @@
-import { COIN_PACKS } from '@katha/shared';
+import { COIN_PACKS } from '@qisso/shared';
 import { prisma } from '../src/lib/db.js';
 import { encrypt, hashPassword } from '../src/lib/crypto.js';
 
-const PASSWORD = 'katha12345';
+const PASSWORD = 'qisso12345';
 
 const STORIES = [
   {
@@ -137,7 +137,7 @@ const STORIES = [
 ];
 
 async function main(): Promise<void> {
-  console.log('Seeding Katha…');
+  console.log('Seeding Qisso…');
 
   for (const pack of COIN_PACKS) {
     await prisma.coinPack.upsert({
@@ -150,11 +150,11 @@ async function main(): Promise<void> {
   const passwordHash = hashPassword(PASSWORD);
 
   const writer = await prisma.user.upsert({
-    where: { email: 'lekhak@katha.app' },
+    where: { email: 'lekhak@qisso.app' },
     create: {
-      email: 'lekhak@katha.app',
+      email: 'lekhak@qisso.app',
       passwordHash,
-      displayName: 'कथा लेखक',
+      displayName: 'Qisso लेखक',
       role: 'WRITER',
       locale: 'hi',
       wallet: { create: {} },
@@ -163,16 +163,16 @@ async function main(): Promise<void> {
   });
 
   await prisma.user.update({
-    where: { email: 'lekhak@katha.app' },
+    where: { email: 'lekhak@qisso.app' },
     data: { verified: true, verifiedTier: 'GOLD', verifiedAt: new Date() },
   });
 
   const reader = await prisma.user.upsert({
-    where: { email: 'pathak@katha.app' },
+    where: { email: 'pathak@qisso.app' },
     create: {
-      email: 'pathak@katha.app',
+      email: 'pathak@qisso.app',
       passwordHash,
-      displayName: 'कथा पाठक',
+      displayName: 'Qisso पाठक',
       role: 'READER',
       locale: 'hi',
       wallet: { create: { coinBalance: 120, lifetimePurchased: 120 } },
@@ -181,11 +181,11 @@ async function main(): Promise<void> {
   });
 
   const admin = await prisma.user.upsert({
-    where: { email: 'admin@katha.app' },
+    where: { email: 'admin@qisso.app' },
     create: {
-      email: 'admin@katha.app',
+      email: 'admin@qisso.app',
       passwordHash,
-      displayName: 'कथा एडमिन',
+      displayName: 'Qisso एडमिन',
       role: 'ADMIN',
       locale: 'hi',
       wallet: { create: {} },
@@ -285,7 +285,7 @@ async function main(): Promise<void> {
         status: 'REQUESTED',
         bankAccountMasked: '****4321',
         ifsc: 'HDFC0001234',
-        accountHolderName: 'कथा लेखक',
+        accountHolderName: 'Qisso लेखक',
       },
     });
   }
@@ -374,10 +374,10 @@ async function main(): Promise<void> {
 
   // Social demo data: a few neighbours in the feed, chat rooms and an inbox.
   const community = [
-    { email: 'priya@katha.app', displayName: 'प्रिया', tier: 'SILVER' as const },
-    { email: 'suraj@katha.app', displayName: 'सूरज सिंह', tier: null },
-    { email: 'anubhav@katha.app', displayName: 'अनुभव', tier: 'DIAMOND' as const },
-    { email: 'indukala@katha.app', displayName: 'इंदुकला', tier: null },
+    { email: 'priya@qisso.app', displayName: 'प्रिया', tier: 'SILVER' as const },
+    { email: 'suraj@qisso.app', displayName: 'सूरज सिंह', tier: null },
+    { email: 'anubhav@qisso.app', displayName: 'अनुभव', tier: 'DIAMOND' as const },
+    { email: 'indukala@qisso.app', displayName: 'इंदुकला', tier: null },
   ];
 
   const neighbours = [] as Array<{ id: string; displayName: string }>;
@@ -403,7 +403,7 @@ async function main(): Promise<void> {
   if ((await prisma.post.count()) === 0) {
     const seededPosts = [
       { author: writer.id, body: 'आज “The Last Local” का नया भाग लिखा। मुंबई की लोकल में बैठकर कहानी और भी ज़िंदा लगने लगी।', likes: 24 },
-      { author: neighbours[0]!.id, body: 'कथा पर पहली बार पढ़ा और रात 2 बज गए। इतनी अच्छी हिंदी कहानियाँ कहीं नहीं मिलीं।', likes: 12 },
+      { author: neighbours[0]!.id, body: 'Qisso पर पहली बार पढ़ा और रात 2 बज गए। इतनी अच्छी हिंदी कहानियाँ कहीं नहीं मिलीं।', likes: 12 },
       { author: neighbours[1]!.id, body: 'सवाल: प्रीमियम अध्याय अनलॉक करने के बाद दोबारा कॉइन कटते हैं?', likes: 5 },
       { author: neighbours[2]!.id, body: 'डायमंड मेंबरशिप ले ली — सुपरफैन चैटरूम में मज़ा आ रहा है। सब आ जाओ!', likes: 31 },
       { author: neighbours[3]!.id, body: 'तमिल कहानी “Nilavu Veedu” का अनुवाद किसी ने पढ़ा? भाषा बदलकर ज़रूर देखें।', likes: 9 },
@@ -443,7 +443,7 @@ async function main(): Promise<void> {
     });
     const club = await prisma.chatRoom.create({
       data: {
-        name: 'कथा कहानी क्लब',
+        name: 'Qisso कहानी क्लब',
         kind: 'PUBLIC',
         description: 'हर भाषा के पाठक और लेखक एक जगह',
         memberCount: 3,
@@ -458,7 +458,7 @@ async function main(): Promise<void> {
     });
     const direct = await prisma.chatRoom.create({
       data: {
-        name: 'कथा लेखक · कथा पाठक',
+        name: 'Qisso लेखक · Qisso पाठक',
         kind: 'DIRECT',
         memberCount: 2,
         members: { create: [{ userId: writer.id }, { userId: reader.id }] },
@@ -490,10 +490,10 @@ async function main(): Promise<void> {
 
   if ((await prisma.notification.count()) === 0) {
     const inbox: Array<{ userId: string; type: string; title: string; body: string; href: string; hoursAgo: number }> = [
-      { userId: reader.id, type: 'POST_LIKE', title: 'कथा लेखक ने आपकी पोस्ट पसंद की', body: 'आज “The Last Local” का नया भाग लिखा…', href: '/feed', hoursAgo: 3 },
-      { userId: reader.id, type: 'MESSAGE', title: 'कथा लेखक का नया संदेश', body: 'आपकी टिप्पणी पढ़ी — धन्यवाद!', href: '/feed', hoursAgo: 2 },
+      { userId: reader.id, type: 'POST_LIKE', title: 'Qisso लेखक ने आपकी पोस्ट पसंद की', body: 'आज “The Last Local” का नया भाग लिखा…', href: '/feed', hoursAgo: 3 },
+      { userId: reader.id, type: 'MESSAGE', title: 'Qisso लेखक का नया संदेश', body: 'आपकी टिप्पणी पढ़ी — धन्यवाद!', href: '/feed', hoursAgo: 2 },
       { userId: reader.id, type: 'MEMBERSHIP', title: 'सिल्वर मेंबरशिप के लिए 30% छूट', body: 'इस हफ़्ते खत्म हो रही है।', href: '/membership', hoursAgo: 20 },
-      { userId: writer.id, type: 'POST_COMMENT', title: 'कथा पाठक ने आपकी पोस्ट पर टिप्पणी की', body: 'नहीं, एक बार अनलॉक हुआ अध्याय…', href: '/feed', hoursAgo: 5 },
+      { userId: writer.id, type: 'POST_COMMENT', title: 'Qisso पाठक ने आपकी पोस्ट पर टिप्पणी की', body: 'नहीं, एक बार अनलॉक हुआ अध्याय…', href: '/feed', hoursAgo: 5 },
     ];
     for (const item of inbox) {
       await prisma.notification.create({
@@ -521,8 +521,8 @@ async function main(): Promise<void> {
   }
 
   console.log('Seed complete.');
-  console.log(`  writer: lekhak@katha.app / ${PASSWORD}`);
-  console.log(`  reader: pathak@katha.app / ${PASSWORD} (120 coins)`);
+  console.log(`  writer: lekhak@qisso.app / ${PASSWORD}`);
+  console.log(`  reader: pathak@qisso.app / ${PASSWORD} (120 coins)`);
   console.log(`  admin:  ${admin.email} / ${PASSWORD}`);
 }
 

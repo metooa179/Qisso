@@ -1,4 +1,4 @@
-import type { StorySummary } from '@katha/shared';
+import type { StorySummary } from '@qisso/shared';
 import { coverGradient } from '../lib/format';
 
 /** Book cover: real artwork when the story has it, otherwise deterministic art with the title. */

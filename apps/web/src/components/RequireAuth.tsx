@@ -4,7 +4,7 @@ import { useAuth } from '../lib/auth';
 import { Spinner } from './UI';
 
 /**
- * Katha is closed to anonymous visitors: every app route sits behind this gate,
+ * Qisso is closed to anonymous visitors: every app route sits behind this gate,
  * and the sign-in wall remembers where the visitor was headed.
  */
 export function RequireAuth({ children }: { children: ReactNode }) {

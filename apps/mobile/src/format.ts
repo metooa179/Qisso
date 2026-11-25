@@ -1,4 +1,4 @@
-import { CATEGORIES, LANGUAGES } from '@katha/shared';
+import { CATEGORIES, LANGUAGES } from '@qisso/shared';
 
 export function languageLabel(code: string): string {
   return LANGUAGES.find((language) => language.code === code)?.label ?? code;

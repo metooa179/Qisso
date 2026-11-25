@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import type { StoryDetail, StorySummary, StringKey } from '@katha/shared';
+import type { StoryDetail, StorySummary, StringKey } from '@qisso/shared';
 import { Alert, Avatar, Spinner } from '../components/UI';
 import { AdSlot } from '../components/AdSlot';
 import { Cover } from '../components/Cover';
@@ -106,7 +106,7 @@ export function StoryPage() {
     try {
       let channel = 'copy';
       if (navigator.share) {
-        await navigator.share({ title: story.title, text: `${story.title} — ${t('readOnKatha')}`, url });
+        await navigator.share({ title: story.title, text: `${story.title} — ${t('readOnQisso')}`, url });
         channel = 'native';
       } else {
         await navigator.clipboard.writeText(url);

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { LANGUAGES, type WalletSnapshot } from '@katha/shared';
+import { LANGUAGES, type WalletSnapshot } from '@qisso/shared';
 import { Alert, Avatar, Button, EmptyState, Field, Spinner, Stat } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';

@@ -1,26 +1,26 @@
 # AGENTS.md
 
-Repository notes for future sessions on the Katha monorepo.
+Repository notes for future sessions on the Qisso monorepo.
 
 ## Commands
 
 ```bash
 npm install
-npm run build -w @katha/shared   # required before typechecking any client
-npm test                         # API suite, 80 tests, real Fastify + SQLite
+npm run build -w @qisso/shared   # required before typechecking any client
+npm test                         # API suite, 87 tests, real Fastify + SQLite
 npm run typecheck                # all workspaces
 npm run db:push && npm run db:seed
 npm run dev:api                  # :4000
 npm run dev:web                  # :5173
 ```
 
-Demo logins: `lekhak@katha.app` (writer), `pathak@katha.app` (reader, 120 coins) and
-`admin@katha.app` (admin panel), password `katha12345`.
+Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins) and
+`admin@qisso.app` (admin panel), password `qisso12345`.
 
 ## Conventions
 
 - Views returned to clients must match `packages/shared/src/types.ts`. Add the type there first, then
-  the service, then the client method in `KathaClient`.
+  the service, then the client method in `QissoClient`.
 - Money only moves through `apps/api/src/services/commerce.ts`, always inside a `prisma.$transaction`
   with a matching `CoinTransaction` row.
 - Tests hit real endpoints through `buildApp()` and `test/helpers.ts`; do not introduce database
@@ -74,7 +74,7 @@ Demo logins: `lekhak@katha.app` (writer), `pathak@katha.app` (reader, 120 coins)
 ## Language preference
 
 - `apps/web/src/lib/prefs.tsx` owns both the theme and the locale. A language picked by hand sets
-  `katha.localeChosen` in localStorage, which stops the account's `user.locale` from overwriting it on
+  `qisso.localeChosen` in localStorage, which stops the account's `user.locale` from overwriting it on
   the next sign-in. `PrefsProvider` must stay **above** `RouterProvider` so route components can read
   the locale during their first render.
 
@@ -107,7 +107,7 @@ Demo logins: `lekhak@katha.app` (writer), `pathak@katha.app` (reader, 120 coins)
   CTA links to. After a successful post the reader sees the gift card in place of the CTA.
 - `GET /stories/:slug/similar` powers the "you may also like" shelf (same category, then same
   language, then popularity), excluding the current story and the viewer's own drafts.
-- UI language lives in `PrefsProvider`; `t()` comes from `@katha/shared/i18n` (hi + en complete,
+- UI language lives in `PrefsProvider`; `t()` comes from `@qisso/shared/i18n` (hi + en complete,
   other languages fall back to English). Category names and relative dates do not go through `t()`
   — they read `setLabelLocale()` from `apps/web/src/lib/format.ts`, so keep it in sync in `prefs.tsx`.
 - Header carries the wallet chip (`बटुआ` + balance, top row); the bottom nav ends with Profile.

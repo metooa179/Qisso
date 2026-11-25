@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { CATEGORIES, LANGUAGES, type StorySummary } from '@katha/shared';
+import { CATEGORIES, LANGUAGES, type StorySummary } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
 import { categoryLabel, relativeDate } from '../src/format';

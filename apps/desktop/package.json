@@ -1,13 +1,13 @@
 {
-  "name": "@katha/desktop",
+  "name": "@qisso/desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "Katha desktop shell (Electron wrapper around the web app)",
+  "description": "Qisso desktop shell (Electron wrapper around the web app)",
   "main": "src/main.cjs",
   "scripts": {
-    "dev": "cross-env KATHA_DEV_URL=http://localhost:5173 electron .",
+    "dev": "cross-env QISSO_DEV_URL=http://localhost:5173 electron .",
     "start": "electron .",
-    "build": "npm run build --workspace=@katha/web",
+    "build": "npm run build --workspace=@qisso/web",
     "package": "electron-builder",
     "typecheck": "node --check src/main.cjs && node --check src/preload.cjs"
   },
@@ -17,8 +17,8 @@
     "electron-builder": "^25.1.8"
   },
   "build": {
-    "appId": "app.katha.desktop",
-    "productName": "Katha",
+    "appId": "app.qisso.desktop",
+    "productName": "Qisso",
     "files": ["src/**/*"],
     "extraResources": [
       {

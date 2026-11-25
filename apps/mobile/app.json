@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "कथा",
-    "slug": "katha",
-    "scheme": "katha",
+    "name": "Qisso",
+    "slug": "qisso",
+    "scheme": "qisso",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
@@ -13,10 +13,10 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "app.katha.reader"
+      "bundleIdentifier": "app.qisso.reader"
     },
     "android": {
-      "package": "app.katha.reader",
+      "package": "app.qisso.reader",
       "adaptiveIcon": { "backgroundColor": "#1b1611" }
     },
     "web": {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { AuthorAnalytics } from '@katha/shared';
+import type { AuthorAnalytics } from '@qisso/shared';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { usePrefs } from '../lib/prefs';

@@ -87,7 +87,7 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
 
   registerAuth(app);
 
-  app.get('/health', async () => ({ status: 'ok', service: 'katha-api', version: '0.1.0' }));
+  app.get('/health', async () => ({ status: 'ok', service: 'qisso-api', version: '0.1.0' }));
 
   await app.register(authRoutes);
   await app.register(storyRoutes);

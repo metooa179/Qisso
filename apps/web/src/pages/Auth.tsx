@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { LANGUAGES } from '@katha/shared';
+import { LANGUAGES } from '@qisso/shared';
 import { Icon } from '../components/Icon';
 import { MeeraAvatar } from '../components/SupportBot';
 import { Alert } from '../components/UI';
@@ -89,7 +89,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
       {/* Cover art: a banner on phones, a full-height panel from lg up. */}
       <div className="relative h-48 w-full overflow-hidden sm:h-64 lg:h-screen">
         <img
-          src="/katha-cover.svg"
+          src="/qisso-cover.svg"
           alt=""
           className="h-full w-full object-cover object-center"
           fetchPriority="high"
@@ -126,7 +126,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
 
         <div className="mt-10 flex flex-col items-center text-center">
           <span className="grid h-20 w-20 place-items-center rounded-full bg-[#d81f26] font-display text-4xl font-semibold text-white shadow-[0_10px_40px_rgba(216,31,38,0.45)]">
-            क
+            Q
           </span>
           <h1 className="mt-6 font-display text-[26px] font-semibold leading-tight">
             {t('welcome')}
@@ -350,7 +350,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
           </Link>{' '}
           से सहमत होते हैं।
           <p className="mt-2 text-white/35">
-            डेमो: pathak@katha.app · lekhak@katha.app · admin@katha.app — पासवर्ड katha12345
+            डेमो: pathak@qisso.app · lekhak@qisso.app · admin@qisso.app — पासवर्ड qisso12345
           </p>
         </div>
         </div>

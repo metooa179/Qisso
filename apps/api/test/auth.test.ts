@@ -22,7 +22,7 @@ describe('accounts', () => {
       method: 'POST',
       url: '/auth/register',
       payload: {
-        email: 'reader@katha.test',
+        email: 'reader@qisso.test',
         password: 'password123',
         displayName: 'रीडर',
         role: 'READER',
@@ -52,12 +52,12 @@ describe('accounts', () => {
   });
 
   it('rejects duplicate emails and short passwords', async () => {
-    await registerUser(app, { email: 'dup@katha.test' });
+    await registerUser(app, { email: 'dup@qisso.test' });
     const duplicate = await app.inject({
       method: 'POST',
       url: '/auth/register',
       payload: {
-        email: 'DUP@katha.test',
+        email: 'DUP@qisso.test',
         password: 'password123',
         displayName: 'दूसरा',
         role: 'READER',
@@ -71,7 +71,7 @@ describe('accounts', () => {
       method: 'POST',
       url: '/auth/register',
       payload: {
-        email: 'weak@katha.test',
+        email: 'weak@qisso.test',
         password: 'short',
         displayName: 'कमज़ोर',
         role: 'READER',
@@ -83,19 +83,19 @@ describe('accounts', () => {
   });
 
   it('logs in with the right password only', async () => {
-    await registerUser(app, { email: 'login@katha.test', password: 'password123' });
+    await registerUser(app, { email: 'login@qisso.test', password: 'password123' });
 
     const ok = await app.inject({
       method: 'POST',
       url: '/auth/login',
-      payload: { email: 'login@katha.test', password: 'password123' },
+      payload: { email: 'login@qisso.test', password: 'password123' },
     });
     expect(ok.statusCode).toBe(200);
 
     const bad = await app.inject({
       method: 'POST',
       url: '/auth/login',
-      payload: { email: 'login@katha.test', password: 'wrong-password' },
+      payload: { email: 'login@qisso.test', password: 'wrong-password' },
     });
     expect(bad.statusCode).toBe(401);
   });

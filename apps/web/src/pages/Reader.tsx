@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import type { ChapterContent, CommentView } from '@katha/shared';
+import type { ChapterContent, CommentView } from '@qisso/shared';
 import { AdSlot, InterstitialAd } from '../components/AdSlot';
 import { Cover } from '../components/Cover';
 import { GiftSheet } from '../components/GiftSheet';
@@ -151,7 +151,7 @@ export function Reader() {
   async function share() {
     if (!chapter) return;
     const url = `${window.location.origin}/story/${chapter.storySlug}`;
-    const text = `${chapter.storyTitle} — ${t('readOnKatha')}`;
+    const text = `${chapter.storyTitle} — ${t('readOnQisso')}`;
     let channel = 'copy';
     if (navigator.share) {
       try {

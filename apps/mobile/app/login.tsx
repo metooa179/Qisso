@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { LANGUAGES } from '@katha/shared';
+import { LANGUAGES } from '@qisso/shared';
 import { api, errorMessage, tokenStore } from '../src/api';
 import { useAuth } from '../src/auth';
 import { Button, Chip, ErrorNote, MeeraFace } from '../src/ui';
@@ -92,9 +92,9 @@ export default function LoginScreen() {
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <View style={styles.brand}>
         <View style={styles.logo}>
-          <Text style={styles.logoLetter}>क</Text>
+          <Text style={styles.logoLetter}>Q</Text>
         </View>
-        <Text style={styles.heading}>कथा में आपका स्वागत है</Text>
+        <Text style={styles.heading}>Qisso में आपका स्वागत है</Text>
         <Text style={type.caption}>पढ़ें हज़ारों कहानियाँ बिल्कुल मुफ़्त अपनी मातृभाषा में!</Text>
       </View>
 
@@ -153,7 +153,7 @@ export default function LoginScreen() {
       </View>
 
       <Text style={styles.heading}>
-        {mode === 'login' ? 'वापसी पर स्वागत है' : 'कथा पर अपना खाता बनाएँ'}
+        {mode === 'login' ? 'वापसी पर स्वागत है' : 'Qisso पर अपना खाता बनाएँ'}
       </Text>
 
       {mode === 'signup' && (

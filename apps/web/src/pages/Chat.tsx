@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import type { ChatMessageView, ChatRoomView } from '@katha/shared';
+import type { ChatMessageView, ChatRoomView } from '@qisso/shared';
 import { Icon } from '../components/Icon';
 import { Avatar, Spinner } from '../components/UI';
 import { VerifiedBadge } from '../components/VerifiedBadge';

@@ -8,7 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { ECONOMY, GIFT_STICKERS, type GiftStickerId } from '@katha/shared';
+import { ECONOMY, GIFT_STICKERS, type GiftStickerId } from '@qisso/shared';
 import { api, errorMessage } from './api';
 import { colors, radius, space, type } from './theme';
 

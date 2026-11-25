@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { LANGUAGES } from '@katha/shared';
+import { LANGUAGES } from '@qisso/shared';
 import { Icon } from '../components/Icon';
 import { Alert, Avatar, EmptyState } from '../components/UI';
 import { api, errorMessage } from '../lib/api';

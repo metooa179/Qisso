@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import type { ChatRoomView, PostView, StorySummary, StringKey } from '@katha/shared';
+import type { ChatRoomView, PostView, StorySummary, StringKey } from '@qisso/shared';
 import { AdSlot } from '../components/AdSlot';
 import { Icon } from '../components/Icon';
 import { Avatar, EmptyState, Spinner, TextArea } from '../components/UI';
@@ -229,7 +229,7 @@ export function Feed() {
             <Icon name="palette" size={16} />
           </Link>
           <Link to="/profile" aria-label="प्रोफ़ाइल">
-            <Avatar name={user?.displayName ?? 'क'} size={34} />
+            <Avatar name={user?.displayName ?? 'Q'} size={34} />
           </Link>
         </div>
       </div>
@@ -281,7 +281,7 @@ export function Feed() {
 
           <div className="card p-4">
             <div className="flex gap-3">
-              <Avatar name={user?.displayName ?? 'क'} size={38} />
+              <Avatar name={user?.displayName ?? 'Q'} size={38} />
               <TextArea
                 label=""
                 id="post-composer"

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AdPlacement } from '@katha/shared';
+import type { AdPlacement } from '@qisso/shared';
 import { api } from '../lib/api';
 import { usePrefs } from '../lib/prefs';
 
@@ -13,12 +13,12 @@ const NEUTRAL_SURFACE = {
 } as const;
 
 const PLACEMENT_COPY: Record<AdPlacement, { slot: string; height: string }> = {
-  'list-banner': { slot: 'katha-list', height: 'h-20' },
-  'story-sidebar': { slot: 'katha-sidebar', height: 'h-40' },
-  'chapter-end': { slot: 'katha-chapter-end', height: 'h-24' },
-  interstitial: { slot: 'katha-interstitial', height: 'h-40' },
-  'feed-inline': { slot: 'katha-feed', height: 'h-24' },
-  'bot-inline': { slot: 'katha-bot', height: 'h-20' },
+  'list-banner': { slot: 'qisso-list', height: 'h-20' },
+  'story-sidebar': { slot: 'qisso-sidebar', height: 'h-40' },
+  'chapter-end': { slot: 'qisso-chapter-end', height: 'h-24' },
+  interstitial: { slot: 'qisso-interstitial', height: 'h-40' },
+  'feed-inline': { slot: 'qisso-feed', height: 'h-24' },
+  'bot-inline': { slot: 'qisso-bot', height: 'h-20' },
 };
 
 declare global {

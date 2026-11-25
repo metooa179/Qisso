@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { createPostSchema, postCommentSchema } from '@katha/shared';
+import { createPostSchema, postCommentSchema } from '@qisso/shared';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/db.js';
 import { forbidden, notFound } from '../lib/errors.js';

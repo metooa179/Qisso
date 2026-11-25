@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { MembershipPlanView, MembershipView } from '@katha/shared';
+import type { MembershipPlanView, MembershipView } from '@qisso/shared';
 import { Icon } from '../components/Icon';
 import { Spinner } from '../components/UI';
 import { TickTierLegend, VerifiedBadge } from '../components/VerifiedBadge';

@@ -20,9 +20,9 @@ Build and run:
 
 ```bash
 npm ci
-npm run build -w @katha/shared
-npm run build -w @katha/api
-npm run db:push -w @katha/api     # or: prisma migrate deploy
+npm run build -w @qisso/shared
+npm run build -w @qisso/api
+npm run db:push -w @qisso/api     # or: prisma migrate deploy
 node apps/api/dist/server.js
 ```
 
@@ -38,7 +38,7 @@ SQLite has no real concurrency story; treat it as the local and demo backend onl
 ## 2. Web
 
 ```bash
-npm run build -w @katha/web      # emits apps/web/dist
+npm run build -w @qisso/web      # emits apps/web/dist
 ```
 
 Serve `apps/web/dist` as static files and point `VITE_API_URL` at the API before building. Because
@@ -58,8 +58,8 @@ holds the JWT on device; no token is ever written to AsyncStorage.
 ## 4. Desktop
 
 ```bash
-npm run build -w @katha/web
-npm run package -w @katha/desktop # electron-builder → dmg / nsis / AppImage
+npm run build -w @qisso/web
+npm run package -w @qisso/desktop # electron-builder → dmg / nsis / AppImage
 ```
 
 The packaged app loads the web bundle from `resources/web`, so build the web app first. The renderer

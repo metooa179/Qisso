@@ -19,7 +19,7 @@ jobs:
       - run: npm ci
 
       - name: Build shared package
-        run: npm run build -w @katha/shared
+        run: npm run build -w @qisso/shared
 
       - name: Typecheck all workspaces
         run: npm run typecheck
@@ -31,4 +31,4 @@ jobs:
         run: npm test
 
       - name: Build web
-        run: npm run build -w @katha/web
+        run: npm run build -w @qisso/web

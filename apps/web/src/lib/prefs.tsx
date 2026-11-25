@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { isLocale, t as translate, type Locale, type StringKey } from '@katha/shared';
+import { isLocale, t as translate, type Locale, type StringKey } from '@qisso/shared';
 import { api } from './api';
 import { useAuth } from './auth';
 import { setLabelLocale } from './format';
@@ -20,9 +20,9 @@ export const THEMES: Array<{
   { id: 'rose', label: 'rose', swatch: ['#0f090e', '#251721', '#ec4899'] },
 ];
 
-const THEME_KEY = 'katha.theme';
-const LOCALE_KEY = 'katha.locale';
-const LOCALE_CHOSEN_KEY = 'katha.localeChosen';
+const THEME_KEY = 'qisso.theme';
+const LOCALE_KEY = 'qisso.locale';
+const LOCALE_CHOSEN_KEY = 'qisso.localeChosen';
 const RTL_LOCALES: Locale[] = ['ur'];
 
 interface PrefsValue {

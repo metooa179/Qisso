@@ -46,7 +46,7 @@ export class ApiError extends Error {
   }
 }
 
-export interface KathaClientOptions {
+export interface QissoClientOptions {
   baseUrl: string;
   /** Return the current bearer token, or null when signed out. */
   getToken?: () => string | null | undefined | Promise<string | null | undefined>;
@@ -69,11 +69,11 @@ function toQuery(query?: Query): string {
  * Thin typed client shared by web, iOS/Android and desktop. It owns no state beyond
  * the token getter, so each platform can plug in its own secure storage.
  */
-export class KathaClient {
+export class QissoClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
 
-  constructor(private readonly options: KathaClientOptions) {
+  constructor(private readonly options: QissoClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/$/, '');
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
   }

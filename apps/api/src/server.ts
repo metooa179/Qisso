@@ -16,7 +16,7 @@ process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
 try {
   await app.listen({ port: config.port, host: config.host });
-  app.log.info(`Katha API listening on http://${config.host}:${config.port}`);
+  app.log.info(`Qisso API listening on http://${config.host}:${config.port}`);
 } catch (error) {
   app.log.error(error);
   process.exit(1);

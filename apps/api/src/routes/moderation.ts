@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { adminModerationSchema, reportSchema } from '@katha/shared';
+import { adminModerationSchema, reportSchema } from '@qisso/shared';
 import { prisma } from '../lib/db.js';
 import { badRequest, notFound } from '../lib/errors.js';
 import { parse } from '../lib/http.js';

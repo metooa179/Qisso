@@ -1,5 +1,5 @@
 {
-  "name": "@katha/mobile",
+  "name": "@qisso/mobile",
   "version": "0.1.0",
   "private": true,
   "main": "expo-router/entry",
@@ -11,7 +11,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@katha/shared": "*",
+    "@qisso/shared": "*",
     "expo": "~52.0.20",
     "expo-av": "~15.0.2",
     "expo-constants": "~17.0.3",

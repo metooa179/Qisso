@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { NotificationView } from '@katha/shared';
+import type { NotificationView } from '@qisso/shared';
 import { Icon, type IconName } from '../components/Icon';
 import { EmptyState, Spinner } from '../components/UI';
 import { api, errorMessage } from '../lib/api';

@@ -55,7 +55,7 @@ export async function registerUser(
 ): Promise<TestUser> {
   counter += 1;
   const payload = {
-    email: overrides.email ?? `user${counter}@katha.test`,
+    email: overrides.email ?? `user${counter}@qisso.test`,
     password: overrides.password ?? 'password123',
     displayName: overrides.displayName ?? `User ${counter}`,
     role: overrides.role ?? 'READER',

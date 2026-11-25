@@ -1,4 +1,4 @@
-import { COIN_PACKS, ECONOMY } from '@katha/shared';
+import { COIN_PACKS, ECONOMY } from '@qisso/shared';
 
 export interface SupportAction {
   label: string;
@@ -87,7 +87,7 @@ export const SUPPORT_INTENTS: SupportIntent[] = [
     question: 'कॉपीराइट की शिकायत कैसे करें?',
     keywords: ['कॉपीराइट', 'copyright', 'चोरी', 'plagiarism', 'report', 'शिकायत'],
     reply:
-      'कहानी पन्ने पर ⚠ चिह्न से रिपोर्ट करें या grievance@katha.app पर लिखें। कॉपीराइट शिकायतें 72 घंटे में देखी जाती हैं और सही पाए जाने पर रचना हटा दी जाती है।',
+      'कहानी पन्ने पर ⚠ चिह्न से रिपोर्ट करें या grievance@qisso.app पर लिखें। कॉपीराइट शिकायतें 72 घंटे में देखी जाती हैं और सही पाए जाने पर रचना हटा दी जाती है।',
   },
   {
     id: 'membership',
@@ -110,7 +110,7 @@ export const SUPPORT_INTENTS: SupportIntent[] = [
     question: 'नमस्ते',
     keywords: ['नमस्ते', 'हैलो', 'hello', 'hi', 'hey', 'namaste'],
     reply:
-      'नमस्ते! मैं मीरा हूँ, कथा की सहायक। कॉइन, प्रीमियम अध्याय, मेंबरशिप, प्राइवेसी या अकाउंट — कुछ भी पूछिए।',
+      'नमस्ते! मैं मीरा हूँ, Qisso की सहायक। कॉइन, प्रीमियम अध्याय, मेंबरशिप, प्राइवेसी या अकाउंट — कुछ भी पूछिए।',
   },
 ];
 
@@ -158,7 +158,7 @@ export function answerSupport(message: string): SupportAnswer {
       intent: 'unknown',
       reply:
         'इसका जवाब मेरे पास अभी नहीं है। नीचे दिए विषय चुनें, या सहायता टीम को भेजें — हम 24 घंटे में जवाब देते हैं।',
-      actions: [{ label: 'सहायता टीम को लिखें', href: 'mailto:support@katha.app' }],
+      actions: [{ label: 'सहायता टीम को लिखें', href: 'mailto:support@qisso.app' }],
       suggestions: SUGGESTIONS,
       escalate: true,
     };

@@ -36,7 +36,7 @@ export default function RootLayout() {
             contentStyle: { backgroundColor: colors.paper },
           }}
         >
-          <Stack.Screen name="index" options={{ title: 'कथा' }} />
+          <Stack.Screen name="index" options={{ title: 'Qisso' }} />
           <Stack.Screen name="story/[slug]" options={{ title: 'कहानी' }} />
           <Stack.Screen name="read/[storyId]/[index]" options={{ title: '', headerShown: false }} />
           <Stack.Screen name="library" options={{ title: 'लाइब्रेरी' }} />

@@ -8,7 +8,7 @@ import type {
   AdminReportRow,
   AdminStoryRow,
   AdminUserRow,
-} from '@katha/shared';
+} from '@qisso/shared';
 import { Icon, type IconName } from '../components/Icon';
 import { Alert, EmptyState, Spinner } from '../components/UI';
 import { VerifiedBadge } from '../components/VerifiedBadge';
@@ -153,7 +153,7 @@ export function Admin() {
       <header className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-2 text-[10px] uppercase tracking-[0.22em] text-gold-400">
-            <Icon name="shield" size={12} /> कथा कंट्रोल रूम
+            <Icon name="shield" size={12} /> Qisso कंट्रोल रूम
           </p>
           <h1 className="mt-1 font-display text-2xl font-semibold text-ink-900">एडमिन पैनल</h1>
           <p className="text-xs text-ink-500">

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { CoinPackView, CoinTransactionView, WalletSnapshot } from '@katha/shared';
+import type { CoinPackView, CoinTransactionView, WalletSnapshot } from '@qisso/shared';
 import { Icon } from '../components/Icon';
 import { Alert, EmptyState, Spinner } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
@@ -229,7 +229,7 @@ export function Wallet() {
             <Icon name="diamond" size={16} />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-ink-900">कथा प्रीमियम</p>
+            <p className="text-sm font-semibold text-ink-900">Qisso प्रीमियम</p>
             <p className="text-[11px] text-ink-500">विज्ञापन-मुक्त पठन, नए भाग पहले</p>
           </div>
           <button

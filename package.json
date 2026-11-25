@@ -1,8 +1,8 @@
 {
-  "name": "katha",
+  "name": "qisso",
   "version": "0.1.0",
   "private": true,
-  "description": "Katha — a multi-language Indian storytelling platform (reader + writer + coins).",
+  "description": "Qisso — a multi-language Indian storytelling platform (reader + writer + coins).",
   "workspaces": [
     "packages/*",
     "apps/*"
@@ -11,14 +11,14 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "npm run build -w @katha/shared && npm run build -w @katha/api && npm run build -w @katha/web",
-    "dev:api": "npm run dev -w @katha/api",
-    "dev:web": "npm run dev -w @katha/web",
-    "dev:mobile": "npm run start -w @katha/mobile",
-    "dev:desktop": "npm run dev -w @katha/desktop",
-    "db:push": "npm run db:push -w @katha/api",
-    "db:seed": "npm run db:seed -w @katha/api",
-    "test": "npm run test -w @katha/api",
+    "build": "npm run build -w @qisso/shared && npm run build -w @qisso/api && npm run build -w @qisso/web",
+    "dev:api": "npm run dev -w @qisso/api",
+    "dev:web": "npm run dev -w @qisso/web",
+    "dev:mobile": "npm run start -w @qisso/mobile",
+    "dev:desktop": "npm run dev -w @qisso/desktop",
+    "db:push": "npm run db:push -w @qisso/api",
+    "db:seed": "npm run db:seed -w @qisso/api",
+    "test": "npm run test -w @qisso/api",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "npm run typecheck"
   },

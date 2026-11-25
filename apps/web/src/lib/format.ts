@@ -1,4 +1,4 @@
-import { CATEGORIES, LANGUAGES, type Locale } from '@katha/shared';
+import { CATEGORIES, LANGUAGES, type Locale } from '@qisso/shared';
 
 let labelLocale: Locale = 'hi';
 

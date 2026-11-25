@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { KYC, kycSchema, payoutSchema } from '@katha/shared';
+import { KYC, kycSchema, payoutSchema } from '@qisso/shared';
 import { config } from '../config.js';
 import { encrypt, hmacHex } from '../lib/crypto.js';
 import { prisma } from '../lib/db.js';

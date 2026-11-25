@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { SupportAction, SupportReply } from '@katha/shared';
+import type { SupportAction, SupportReply } from '@qisso/shared';
 import { api, errorMessage } from '../lib/api';
 import { AdSlot } from './AdSlot';
 import { Icon } from './Icon';
@@ -16,7 +16,7 @@ interface ChatMessage {
 const OPENING: ChatMessage = {
   id: 0,
   from: 'bot',
-  text: 'नमस्ते! मैं मीरा हूँ — कथा की सहायक। कॉइन, प्रीमियम अध्याय, मेंबरशिप, प्राइवेसी या अकाउंट, कुछ भी पूछिए।',
+  text: 'नमस्ते! मैं मीरा हूँ — Qisso की सहायक। कॉइन, प्रीमियम अध्याय, मेंबरशिप, प्राइवेसी या अकाउंट, कुछ भी पूछिए।',
   suggestions: ['कॉइन कैसे खरीदें?', 'मेंबरशिप में क्या मिलता है?', 'संदेशों की प्राइवेसी कैसे बदलें?'],
 };
 
@@ -78,8 +78,8 @@ export function SupportBot() {
 
   useEffect(() => {
     const openBot = () => setOpen(true);
-    window.addEventListener('katha:support-open', openBot);
-    return () => window.removeEventListener('katha:support-open', openBot);
+    window.addEventListener('qisso:support-open', openBot);
+    return () => window.removeEventListener('qisso:support-open', openBot);
   }, []);
 
   async function send(text: string) {
@@ -134,7 +134,7 @@ export function SupportBot() {
                   ऑनलाइन
                 </span>
               </p>
-              <p className="text-[11px] text-ink-500">कथा सहायक · तुरंत जवाब 24×7</p>
+              <p className="text-[11px] text-ink-500">Qisso सहायक · तुरंत जवाब 24×7</p>
             </div>
             <button
               onClick={() => setOpen(false)}

@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
-import { coverUploadSchema, mediaUploadSchema } from '@katha/shared';
+import { coverUploadSchema, mediaUploadSchema } from '@qisso/shared';
 import { badRequest, notFound } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
 

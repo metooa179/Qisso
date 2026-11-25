@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CATEGORIES, LANGUAGES, isLocale } from '@katha/shared';
+import { CATEGORIES, LANGUAGES, isLocale } from '@qisso/shared';
 import { Icon, type IconName } from '../components/Icon';
 import { Avatar, EmptyState } from '../components/UI';
 import { api } from '../lib/api';
@@ -8,7 +8,7 @@ import { useAuth } from '../lib/auth';
 import { THEMES, usePrefs } from '../lib/prefs';
 import { useReaderSettings } from '../lib/reader-settings';
 
-const PREFS_KEY = 'katha.prefs';
+const PREFS_KEY = 'qisso.prefs';
 
 interface Prefs {
   categories: string[];
@@ -89,9 +89,9 @@ export function Settings() {
     {
       label: t('helpCentre'),
       icon: 'help',
-      onClick: () => window.dispatchEvent(new Event('katha:support-open')),
+      onClick: () => window.dispatchEvent(new Event('qisso:support-open')),
     },
-    { label: t('contactUs'), icon: 'mail', onClick: () => { window.location.href = 'mailto:support@katha.app'; } },
+    { label: t('contactUs'), icon: 'mail', onClick: () => { window.location.href = 'mailto:support@qisso.app'; } },
     ...(user.role === 'ADMIN'
       ? [{ label: t('adminPanel'), icon: 'shield' as IconName, onClick: () => navigate('/admin') }]
       : []),

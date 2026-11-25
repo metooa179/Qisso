@@ -1,9 +1,9 @@
 import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
-import { ApiError, KathaClient } from '@katha/shared';
+import { ApiError, QissoClient } from '@qisso/shared';
 
-const TOKEN_KEY = 'katha.token';
+const TOKEN_KEY = 'qisso.token';
 const fallbackBaseUrl = Platform.select({
   android: 'http://10.0.2.2:4000',
   default: 'http://localhost:4000',
@@ -38,7 +38,7 @@ export const tokenStore = {
   },
 };
 
-export const api = new KathaClient({ baseUrl: API_URL, getToken: () => tokenStore.get() });
+export const api = new QissoClient({ baseUrl: API_URL, getToken: () => tokenStore.get() });
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;

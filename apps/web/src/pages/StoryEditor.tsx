@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { CATEGORIES, ECONOMY, LANGUAGES, type StoryDetail } from '@katha/shared';
+import { CATEGORIES, ECONOMY, LANGUAGES, type StoryDetail } from '@qisso/shared';
 import { Icon } from '../components/Icon';
 import { Alert, Button, Field, Spinner, TextArea } from '../components/UI';
 import { api, errorMessage } from '../lib/api';

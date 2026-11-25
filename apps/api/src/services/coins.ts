@@ -1,4 +1,4 @@
-import { splitCoins } from '@katha/shared';
+import { splitCoins } from '@qisso/shared';
 import { prisma, type Tx } from '../lib/db.js';
 import { conflict, paymentRequired } from '../lib/errors.js';
 

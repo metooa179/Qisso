@@ -18,7 +18,7 @@ export interface PublicUser {
   phone: string | null;
   birthDate: string | null;
   gender: string | null;
-  /** Blue tick: identity checked by the Katha team. */
+  /** Blue tick: identity checked by the Qisso team. */
   verified: boolean;
   /** Which tick the account holds — silver, gold or diamond. */
   verifiedTier: TickTier | null;

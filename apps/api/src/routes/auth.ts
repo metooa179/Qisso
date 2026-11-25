@@ -8,7 +8,7 @@ import {
   registerSchema,
   socialAuthSchema,
   updateProfileSchema,
-} from '@katha/shared';
+} from '@qisso/shared';
 import { config } from '../config.js';
 import { hashPassword, randomId, signToken, verifyPassword } from '../lib/crypto.js';
 import { prisma } from '../lib/db.js';
@@ -92,7 +92,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         throw forbidden('Phone sign-in needs the SMS gateway configured');
       }
 
-      const email = `${input.phone}@phone.katha.app`;
+      const email = `${input.phone}@phone.qisso.app`;
       let user = await prisma.user.findUnique({ where: { email } });
       if (!user) {
         user = await prisma.user.create({
@@ -117,7 +117,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     async (req) => {
       const input = parse(socialAuthSchema, req.body);
       const email =
-        input.email?.toLowerCase() ?? `${input.provider}.demo@${input.provider}.katha.app`;
+        input.email?.toLowerCase() ?? `${input.provider}.demo@${input.provider}.qisso.app`;
 
       let user = await prisma.user.findUnique({ where: { email } });
       if (!user) {

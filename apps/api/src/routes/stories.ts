@@ -3,7 +3,7 @@ import {
   createStorySchema,
   discoverQuerySchema,
   updateStorySchema,
-} from '@katha/shared';
+} from '@qisso/shared';
 import { loadUserFromRequest } from '../lib/auth.js';
 import { prisma } from '../lib/db.js';
 import { conflict, forbidden, notFound } from '../lib/errors.js';

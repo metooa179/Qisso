@@ -22,7 +22,7 @@ export function EmptyState({
 }) {
   return (
     <div className="card flex flex-col items-center gap-3 px-6 py-14 text-center">
-      <span className="font-display text-3xl text-ink-300">क</span>
+      <span className="font-display text-3xl text-ink-300">Q</span>
       <h3 className="text-lg font-semibold text-ink-800">{title}</h3>
       {hint && <p className="max-w-sm text-sm text-ink-500">{hint}</p>}
       {action}

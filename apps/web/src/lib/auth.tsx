@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { AuthSession, PublicUser } from '@katha/shared';
+import type { AuthSession, PublicUser } from '@qisso/shared';
 import { api, TOKEN_KEY } from './api';
 
 interface AuthState {

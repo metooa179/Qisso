@@ -5,7 +5,7 @@ import {
   type GiftStickerId,
   type StoryGifterView,
   type WalletSnapshot,
-} from '@katha/shared';
+} from '@qisso/shared';
 import { Icon, type IconName } from './Icon';
 import { Spinner } from './UI';
 import { api, errorMessage } from '../lib/api';
@@ -75,7 +75,7 @@ export function GiftSheet({
       setGifters(null);
       setDone(true);
       onSent(result.wallet);
-      window.dispatchEvent(new CustomEvent('katha:wallet-changed', { detail: result.wallet }));
+      window.dispatchEvent(new CustomEvent('qisso:wallet-changed', { detail: result.wallet }));
     } catch (err) {
       setError(errorMessage(err));
     } finally {

@@ -1,4 +1,4 @@
-# कथा · Katha
+# Qisso
 
 A multi-language Indian storytelling platform: writers publish stories in Indian languages, readers
 read them, and coins move value from readers to writers.
@@ -12,16 +12,16 @@ Built from the product spec in
 | Web | React 18 · Vite · Tailwind · react-router | `apps/web` |
 | iOS / Android | Expo Router · React Native | `apps/mobile` |
 | Desktop | Electron shell around the web build | `apps/desktop` |
-| Shared | Types, zod schemas, constants, i18n, `KathaClient` | `packages/shared` |
+| Shared | Types, zod schemas, constants, i18n, `QissoClient` | `packages/shared` |
 
 Everything is TypeScript. The API owns all state; every client talks to it through the same typed
-`KathaClient`, so behaviour cannot drift between platforms.
+`QissoClient`, so behaviour cannot drift between platforms.
 
 ## Quick start
 
 ```bash
 npm install                       # installs all workspaces
-npm run build -w @katha/shared    # clients import the built types
+npm run build -w @qisso/shared    # clients import the built types
 cp apps/api/.env.example apps/api/.env
 npm run db:push                   # create apps/api/prisma/dev.db
 npm run db:seed                   # demo writers, stories, chapters, coins
@@ -41,8 +41,8 @@ Demo accounts created by the seed:
 
 | Role | Email | Password |
 | --- | --- | --- |
-| Writer | `lekhak@katha.app` | `katha12345` |
-| Reader (120 coins) | `pathak@katha.app` | `katha12345` |
+| Writer | `lekhak@qisso.app` | `qisso12345` |
+| Reader (120 coins) | `pathak@qisso.app` | `qisso12345` |
 
 ## What works
 

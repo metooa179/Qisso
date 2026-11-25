@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import type { NotificationView } from '@katha/shared';
+import type { NotificationView } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { Empty, ErrorNote, Loading } from '../src/ui';
 import { colors, radius, space, type } from '../src/theme';

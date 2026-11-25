@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ADS, CATEGORIES, LANGUAGES, type StorySummary } from '@katha/shared';
+import { ADS, CATEGORIES, LANGUAGES, type StorySummary } from '@qisso/shared';
 import { AdSlot } from '../components/AdSlot';
 import { Cover } from '../components/Cover';
 import { Icon } from '../components/Icon';
@@ -118,10 +118,10 @@ export function Discover() {
           >
             <div className="relative z-10 max-w-[70%]">
               <p className="text-[10px] uppercase tracking-[0.2em] text-gold-400">
-                एक्सक्लूसिव कथा ट्रॉफ़ी
+                एक्सक्लूसिव Qisso ट्रॉफ़ी
               </p>
               <h2 className="mt-2 font-display text-2xl font-semibold text-gold-400">
-                कथा लेखन अवॉर्ड
+                Qisso लेखन अवॉर्ड
               </h2>
               <p className="mt-1 text-xs text-gold-400/80">सीज़न 3 · आज ही भाग लें</p>
               <span className="mt-3 inline-flex rounded-full border border-gold-500/50 px-3 py-1 text-[11px] font-semibold text-gold-400">

@@ -76,7 +76,7 @@ export async function openCheckout(
 
   return new Promise<RazorpayPayment>((resolve, reject) => {
     const checkout = new window.Razorpay!({
-      name: 'कथा',
+      name: 'Qisso',
       currency: 'INR',
       ...options,
       modal: {
