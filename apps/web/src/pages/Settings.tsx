@@ -98,51 +98,49 @@ export function Settings() {
   ];
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      <div className="flex items-center gap-3">
+    <div className="mx-auto max-w-2xl">
+      <header className="-mx-3 flex items-center gap-2 px-3 pb-1 sm:-mx-5 sm:px-5">
         <button onClick={() => navigate(-1)} className="btn-quiet -ml-2 px-2" aria-label="वापस">
           <Icon name="arrowLeft" size={18} />
         </button>
         <h1 className="font-display text-lg font-semibold text-ink-900">{t('settings')}</h1>
-      </div>
+      </header>
 
-      <section className="flex flex-col items-center gap-2 py-4">
-        <Link to="/account" className="relative">
-          <Avatar name={user.displayName} size={86} />
-          <span className="absolute -bottom-1 -right-1 grid h-7 w-7 place-items-center rounded-full border-2 border-ink-50 bg-ink-300 text-ink-800">
-            <Icon name="camera" size={13} />
+      <section className="flex flex-col items-center gap-2 py-6">
+        <Link to="/profile" className="relative">
+          <span className="block rounded-full p-[3px] ring-2 ring-gold-500/70">
+            <Avatar name={user.displayName} src={user.avatarUrl} size={80} />
           </span>
         </Link>
-        <p className="text-base font-semibold text-ink-900">{user.displayName}</p>
+        <p className="mt-1 text-base font-semibold text-ink-900">{user.displayName}</p>
         <p className="text-xs text-ink-500">
-          {user.role === 'ADMIN' ? t('admin') : user.role === 'WRITER' ? t('writer') : t('reader')} · {user.email}
+          {user.role === 'ADMIN' ? t('admin') : user.role === 'WRITER' ? t('writer') : t('reader')} ·{' '}
+          {user.email}
         </p>
       </section>
 
       {notice && (
-        <p className="rounded-xl border border-saffron-500/40 bg-saffron-500/10 px-3 py-2 text-xs text-saffron-600">
+        <p className="mb-3 rounded-xl border border-saffron-500/40 bg-saffron-500/10 px-3 py-2 text-xs text-saffron-600">
           {notice}
         </p>
       )}
 
       <section className="card divide-y divide-ink-200 overflow-hidden">
         {rows.map((row) => (
-          <button key={row.label} onClick={row.onClick} className="row w-full text-left">
-            <span className="flex items-center gap-3">
-              <span className="grid h-8 w-8 place-items-center rounded-full bg-ink-200 text-saffron-600">
-                <Icon name={row.icon} size={15} />
-              </span>
-              <span className="text-sm text-ink-800">{row.label}</span>
-            </span>
-            <span className="flex items-center gap-2 text-xs text-ink-500">
-              {row.hint}
-              <Icon name="chevronRight" size={14} />
-            </span>
+          <button
+            key={row.label}
+            onClick={row.onClick}
+            className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition hover:bg-ink-200/40"
+          >
+            <Icon name={row.icon} size={20} className="shrink-0 text-saffron-600" />
+            <span className="min-w-0 flex-1 truncate text-sm text-ink-800">{row.label}</span>
+            {row.hint && <span className="shrink-0 text-xs text-ink-400">{row.hint}</span>}
+            <Icon name="chevronRight" size={16} className="shrink-0 text-ink-400" />
           </button>
         ))}
       </section>
 
-      <section id="themes" className="card p-4">
+      <section id="themes" className="card mt-4 p-4">
         <h2 className="text-sm font-semibold text-ink-900">{t('theme')}</h2>
         <p className="text-[11px] text-ink-500">{t('themeHint')}</p>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -169,7 +167,7 @@ export function Settings() {
         </div>
       </section>
 
-      <section id="languages" className="card p-4">
+      <section id="languages" className="card mt-4 p-4">
         <h2 className="text-sm font-semibold text-ink-900">{t('language')}</h2>
         <p className="text-[11px] text-ink-500">
           {LANGUAGES.length} · {t('languageHint')}
@@ -198,7 +196,7 @@ export function Settings() {
         </div>
       </section>
 
-      <section id="privacy" className="card p-4">
+      <section id="privacy" className="card mt-4 p-4">
         <h2 className="text-sm font-semibold text-ink-900">{t('messagePrivacy')}</h2>
         <p className="text-[11px] text-ink-500">{t('messagePrivacyHint')}</p>
         <div className="mt-3 space-y-2">
@@ -234,7 +232,7 @@ export function Settings() {
         </div>
       </section>
 
-      <section id="prefs" className="card p-4">
+      <section id="prefs" className="card mt-4 p-4">
         <h2 className="text-sm font-semibold text-ink-900">पसंदीदा श्रेणियाँ</h2>
         <p className="text-[11px] text-ink-500">इन श्रेणियों की कहानियाँ होम पर पहले दिखेंगी।</p>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -260,7 +258,7 @@ export function Settings() {
         </div>
       </section>
 
-      <section className="card divide-y divide-ink-200 overflow-hidden">
+      <section className="card mt-4 divide-y divide-ink-200 overflow-hidden">
         <button
           onClick={() => {
             signOut();

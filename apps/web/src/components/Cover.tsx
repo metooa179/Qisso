@@ -6,14 +6,40 @@ export function Cover({
   story,
   className = '',
   size = 'md',
+  thumbnail = false,
 }: {
   story: Pick<StorySummary, 'id' | 'title' | 'coverUrl' | 'author' | 'chapterCount' | 'freeChapterCount'>;
   className?: string;
   size?: 'sm' | 'md' | 'lg';
+  /** Thumbnail mode: just the initial, no title block. For compact list rows. */
+  thumbnail?: boolean;
 }) {
   const premium = story.chapterCount - story.freeChapterCount;
   const titleClass =
     size === 'lg' ? 'text-lg' : size === 'sm' ? 'text-[11px]' : 'text-sm';
+
+  if (thumbnail) {
+    return (
+      <div
+        className={`relative aspect-[3/4] overflow-hidden rounded-lg border border-ink-300/70 ${className}`}
+        style={
+          story.coverUrl
+            ? {
+                backgroundImage: `url(${story.coverUrl})`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+              }
+            : { background: coverGradient(story.id) }
+        }
+      >
+        {!story.coverUrl && (
+          <span className="absolute inset-0 grid place-items-center font-display text-base font-semibold text-white/85">
+            {story.title.trim().slice(0, 1)}
+          </span>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div

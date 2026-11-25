@@ -33,6 +33,40 @@ export interface AuthorSummary extends PublicUser {
   isFollowing?: boolean;
 }
 
+/** One-shot payload for the profile screen, so the header never renders half-empty. */
+export interface MyProfileView {
+  followerCount: number;
+  followingCount: number;
+  publishedStoryCount: number;
+  draftStoryCount: number;
+  postCount: number;
+  /** Reads across everything this account has published. */
+  totalReads: number;
+  /** Stories this account has opened in the reader. */
+  readStoryCount: number;
+  /** Stories read in the last seven days, used by the reading challenge. */
+  weekReads: number;
+  coinBalance: number;
+  lifetimeEarned: number;
+  /** Coins readers have sent as support stickers. */
+  supportCoins: number;
+  membership: {
+    tier: TickTier | null;
+    status: string | null;
+    daysRemaining: number | null;
+    expiresAt: string | null;
+  };
+}
+
+export interface SupporterView {
+  userId: string;
+  displayName: string;
+  avatarUrl: string | null;
+  verifiedTier: TickTier | null;
+  coins: number;
+  lastSupportAt: string;
+}
+
 export interface StorySummary {
   id: string;
   slug: string;

@@ -81,7 +81,17 @@ export function CoinPill({ coins, className = '' }: { coins: number; className?:
   );
 }
 
-export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
+export function Avatar({ name, size = 36, src }: { name: string; size?: number; src?: string | null }) {
+  if (src) {
+    return (
+      <img
+        src={src}
+        alt={name}
+        className="shrink-0 rounded-full object-cover"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
   return (
     <span
       className="grid shrink-0 place-items-center rounded-full bg-gradient-to-br from-saffron-500 to-coral-500 font-display text-night-950"

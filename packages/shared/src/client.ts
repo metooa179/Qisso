@@ -24,6 +24,7 @@ import type {
   CommentView,
   EarningsSummary,
   KycView,
+  MyProfileView,
   Paginated,
   PaymentOrderView,
   PayoutView,
@@ -31,6 +32,7 @@ import type {
   StoryDetail,
   StoryGifterView,
   StorySummary,
+  SupporterView,
   SupportReply,
   WalletSnapshot,
 } from './types.js';
@@ -256,6 +258,14 @@ export class QissoClient {
     return this.request<WalletSnapshot>('GET', '/wallet');
   }
 
+  myProfile() {
+    return this.request<MyProfileView>('GET', '/me/profile');
+  }
+
+  mySupporters() {
+    return this.request<SupporterView[]>('GET', '/me/supporters');
+  }
+
   transactions() {
     return this.request<CoinTransactionView[]>('GET', '/wallet/transactions');
   }
@@ -360,8 +370,13 @@ export class QissoClient {
     return this.request<PayoutView>('POST', '/payouts', input);
   }
 
-  posts(limit = 20) {
-    return this.request<PostView[]>('GET', '/posts', undefined, { limit });
+  posts(limit = 20, authorId?: string) {
+    return this.request<PostView[]>(
+      'GET',
+      '/posts',
+      undefined,
+      authorId ? { limit, authorId } : { limit },
+    );
   }
 
   createPost(input: { body: string; imageUrl?: string; videoUrl?: string }) {

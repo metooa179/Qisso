@@ -71,6 +71,19 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   images at 5 MB and videos at 8 MB, and returns `{ url, kind }`. `POST /posts` then takes
   `imageUrl` or `videoUrl`. Web and mobile composers both upload first, then attach the URL.
 
+## Profile screen
+
+- `GET /me/profile` (`apps/api/src/routes/authors.ts`) returns everything the profile page needs in
+  one round trip: `MyProfileView` (counters, coins, `supportCoins`, membership, week reads).
+  `GET /me/supporters` backs the प्रोत्साहकों modal and `GET /posts?authorId=` the पोस्ट tab.
+- The hero in `apps/web/src/pages/Profile.tsx` paints its own dark teal (`#07191d` base + accent
+  radial) instead of using ink/accent tokens: ink is inverted per theme, so a token gradient turns
+  white-on-white in `light`/`sepia`.
+- Compact story rows use `Cover ... thumbnail` (initial only, no title block) — the full
+  `size="sm"` cover cramps its title text below ~56px.
+- Tabs are local state, not routes: रचनाएँ (author works), पोस्ट, लाइब्रेरी. The रचनाएँ tab keeps a
+  horizontal “श्रेष्ठ रचनाएँ” shelf above the ranked list.
+
 ## Language preference
 
 - `apps/web/src/lib/prefs.tsx` owns both the theme and the locale. A language picked by hand sets

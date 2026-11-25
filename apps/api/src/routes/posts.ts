@@ -63,10 +63,11 @@ export async function postRoutes(app: FastifyInstance): Promise<void> {
   /** The feed is the one social surface a signed-out visitor may still read. */
   app.get('/posts', async (req) => {
     const viewer = await app.authenticate(req);
-    const limit = Math.min(Number((req.query as { limit?: string }).limit ?? 20) || 20, 50);
+    const query = req.query as { limit?: string; authorId?: string };
+    const limit = Math.min(Number(query.limit ?? 20) || 20, 50);
 
     const posts = await prisma.post.findMany({
-      where: { deletedAt: null },
+      where: { deletedAt: null, ...(query.authorId ? { authorId: query.authorId } : {}) },
       orderBy: { createdAt: 'desc' },
       take: limit,
       include: postInclude,

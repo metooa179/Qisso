@@ -156,6 +156,102 @@ export async function authorRoutes(app: FastifyInstance): Promise<void> {
     }
     return toPayoutView(payout);
   });
+
+  /** Everything the profile screen shows, in one round trip. */
+  app.get('/me/profile', async (req) => {
+    const auth = await app.authenticate(req);
+    const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+
+    const [
+      followerCount,
+      followingCount,
+      publishedStoryCount,
+      draftStoryCount,
+      postCount,
+      storyReads,
+      readStoryCount,
+      weekReads,
+      wallet,
+      membership,
+      gifts,
+    ] = await Promise.all([
+      prisma.follow.count({ where: { followingId: auth.id } }),
+      prisma.follow.count({ where: { followerId: auth.id } }),
+      prisma.story.count({ where: { authorId: auth.id, status: 'PUBLISHED' } }),
+      prisma.story.count({ where: { authorId: auth.id, status: 'DRAFT' } }),
+      prisma.post.count({ where: { authorId: auth.id, deletedAt: null } }),
+      prisma.story.aggregate({ where: { authorId: auth.id }, _sum: { readCount: true } }),
+      prisma.readProgress.count({ where: { userId: auth.id } }),
+      prisma.readProgress.count({ where: { userId: auth.id, updatedAt: { gte: weekAgo } } }),
+      prisma.wallet.findUnique({ where: { userId: auth.id } }),
+      prisma.membership.findUnique({ where: { userId: auth.id } }),
+      prisma.gift.aggregate({ where: { authorId: auth.id }, _sum: { coins: true } }),
+    ]);
+
+    const daysRemaining = membership
+      ? Math.max(0, Math.ceil((membership.expiresAt.getTime() - Date.now()) / 86_400_000))
+      : null;
+
+    return {
+      followerCount,
+      followingCount,
+      publishedStoryCount,
+      draftStoryCount,
+      postCount,
+      totalReads: storyReads._sum.readCount ?? 0,
+      readStoryCount,
+      weekReads,
+      coinBalance: wallet?.coinBalance ?? 0,
+      lifetimeEarned: wallet?.lifetimeEarned ?? 0,
+      supportCoins: gifts._sum.coins ?? 0,
+      membership: membership
+        ? {
+            tier: membership.tier,
+            status: membership.status,
+            daysRemaining,
+            expiresAt: membership.expiresAt.toISOString(),
+          }
+        : {
+            tier: null,
+            status: null,
+            daysRemaining: null,
+            expiresAt: null,
+          },
+    };
+  });
+
+  /** Supporters wall: everyone who backed this author with sticker coins. */
+  app.get('/me/supporters', async (req) => {
+    const auth = await app.authenticate(req);
+    const rows = await prisma.gift.groupBy({
+      by: ['fromUserId'],
+      where: { authorId: auth.id },
+      _sum: { coins: true },
+      _max: { createdAt: true },
+      orderBy: { _sum: { coins: 'desc' } },
+      take: 20,
+    });
+    const users = await prisma.user.findMany({
+      where: { id: { in: rows.map((row) => row.fromUserId) } },
+      select: { id: true, displayName: true, avatarUrl: true, verifiedTier: true },
+    });
+    const byId = new Map(users.map((user) => [user.id, user]));
+
+    return rows.flatMap((row) => {
+      const user = byId.get(row.fromUserId);
+      if (!user) return [];
+      return [
+        {
+          userId: user.id,
+          displayName: user.displayName,
+          avatarUrl: user.avatarUrl,
+          verifiedTier: user.verifiedTier,
+          coins: row._sum.coins ?? 0,
+          lastSupportAt: (row._max.createdAt ?? new Date()).toISOString(),
+        },
+      ];
+    });
+  });
 }
 
 function toKycView(
