@@ -9,6 +9,7 @@ import { prisma } from '../lib/db.js';
 import { conflict, forbidden, notFound } from '../lib/errors.js';
 import { decodeCursor, encodeCursor, parse } from '../lib/http.js';
 import { toChapterSummary, toStorySummary } from '../lib/serialize.js';
+import { forYouFeed } from '../services/ranking.js';
 import {
   discoverStories,
   findStoryBySlugForViewer,
@@ -18,6 +19,18 @@ import {
 } from '../services/stories.js';
 
 export async function storyRoutes(app: FastifyInstance): Promise<void> {
+  /**
+   * Ranked "For you" page (X's home-mixer pipeline, see services/ranking.ts).
+   * Works signed out too: the viewer is null and the popularity pool is returned.
+   */
+  app.get('/feed/for-you', async (req) => {
+    const query = req.query as { limit?: string };
+    const requested = Number.parseInt(query.limit ?? '', 10);
+    const limit = Number.isFinite(requested) ? Math.min(Math.max(requested, 1), 50) : 24;
+    const viewer = await loadUserFromRequest(req);
+    return forYouFeed({ viewerId: viewer?.id ?? null, limit });
+  });
+
   app.get('/stories', async (req) => {
     const query = parse(discoverQuerySchema, req.query);
     const { rows, hasMore } = await discoverStories({

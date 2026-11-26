@@ -11,7 +11,7 @@ if (!container) throw new Error('Root container missing');
 
 createRoot(container).render(
   <StrictMode>
-    <BrowserRouter>
+    <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <AuthProvider>
         <PrefsProvider>
           <App />

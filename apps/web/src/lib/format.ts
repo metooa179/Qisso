@@ -1,6 +1,6 @@
-import { CATEGORIES, LANGUAGES, type Locale } from '@qisso/shared';
+import { CATEGORIES, ECONOMY, LANGUAGES, type Locale } from '@qisso/shared';
 
-let labelLocale: Locale = 'hi';
+let labelLocale: Locale = 'en';
 
 /** Category names are the one label set that does not go through `t()`. */
 export function setLabelLocale(locale: Locale) {
@@ -19,6 +19,11 @@ export function categoryLabel(slug: string): string {
 
 export function rupees(paise: number): string {
   return `₹${(paise / 100).toFixed(0)}`;
+}
+
+/** Coin balances and earnings in rupees, priced by `ECONOMY.coinValueInPaise`. */
+export function coinRupees(coins: number): string {
+  return rupees(coins * ECONOMY.coinValueInPaise);
 }
 
 const RELATIVE_DATE = {
@@ -64,13 +69,23 @@ export function initials(name: string): string {
 export function coverGradient(seed: string): string {
   let hash = 0;
   for (let i = 0; i < seed.length; i += 1) hash = (hash * 31 + seed.charCodeAt(i)) % 360;
+  // Dark duotones drawn from the brand palette: teal, coral, gold and graphite.
   const palettes = [
-    ['#8f4015', '#d2711f'],
-    ['#4a6940', '#7a9a6a'],
-    ['#3a2e21', '#8d7455'],
-    ['#602d16', '#e08c3a'],
-    ['#271f17', '#6b563d'],
+    ['#08353d', '#14b8d0'],
+    ['#4a1f21', '#ff5f63'],
+    ['#43310d', '#f5b301'],
+    ['#16181c', '#4b525c'],
+    ['#071f24', '#38cfe4'],
   ];
   const pair = palettes[hash % palettes.length]!;
   return `linear-gradient(140deg, ${pair[0]} 0%, ${pair[1]} 100%)`;
+}
+
+/** Countdown as hh:mm:ss — the free-unlock timer never runs past a day. */
+export function formatDuration(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  return [hours, minutes, seconds].map((part) => String(part).padStart(2, '0')).join(':');
 }

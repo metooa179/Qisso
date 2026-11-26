@@ -28,7 +28,10 @@ beforeEach(async () => {
 
 describe('premium chapter gating', () => {
   it('never ships premium text before an unlock', async () => {
-    const { story, premiumChapterId } = await seedStoryWithPremiumChapter(app, 50);
+    const { story, premiumChapterId, premiumChapterIndex } = await seedStoryWithPremiumChapter(
+      app,
+      50,
+    );
     const reader = await registerUser(app);
 
     const detail = await app.inject({ method: 'GET', url: `/stories/${story.slug}`, headers: reader.auth });
@@ -40,7 +43,7 @@ describe('premium chapter gating', () => {
 
     const chapter = await app.inject({
       method: 'GET',
-      url: `/stories/${story.id}/chapters/2`,
+      url: `/stories/${story.id}/chapters/${premiumChapterIndex}`,
       headers: reader.auth,
     });
     expect(chapter.statusCode).toBe(200);
@@ -65,7 +68,8 @@ describe('premium chapter gating', () => {
   });
 
   it('charges exactly once and then serves the chapter', async () => {
-    const { premiumChapterId, writer } = await seedStoryWithPremiumChapter(app, 50);
+    const { premiumChapterId, premiumChapterIndex, writer } =
+      await seedStoryWithPremiumChapter(app, 50);
     const reader = await registerUser(app);
     expect(await topUp(app, reader, 'pack-120')).toBe(120);
 
@@ -88,7 +92,7 @@ describe('premium chapter gating', () => {
 
     const chapter = await app.inject({
       method: 'GET',
-      url: `/stories/${(await prisma.chapter.findUniqueOrThrow({ where: { id: premiumChapterId } })).storyId}/chapters/2`,
+      url: `/stories/${(await prisma.chapter.findUniqueOrThrow({ where: { id: premiumChapterId } })).storyId}/chapters/${premiumChapterIndex}`,
       headers: reader.auth,
     });
     expect(chapter.json().locked).toBe(false);
@@ -101,10 +105,10 @@ describe('premium chapter gating', () => {
   });
 
   it('lets the author read their own premium chapter for free', async () => {
-    const { writer, story } = await seedStoryWithPremiumChapter(app, 50);
+    const { writer, story, premiumChapterIndex } = await seedStoryWithPremiumChapter(app, 50);
     const chapter = await app.inject({
       method: 'GET',
-      url: `/stories/${story.id}/chapters/2`,
+      url: `/stories/${story.id}/chapters/${premiumChapterIndex}`,
       headers: writer.auth,
     });
     expect(chapter.json().locked).toBe(false);
@@ -260,7 +264,8 @@ describe('writer publishing rules', () => {
 
     const detail = await app.inject({ method: 'GET', url: `/stories/${story.slug}` });
     expect(detail.json().chapterCount).toBe(2);
-    expect(detail.json().freeChapterCount).toBe(1);
+    // Both chapters sit inside the free window, so the price on chapter 2 is moot.
+    expect(detail.json().freeChapterCount).toBe(2);
     expect(detail.json().chapters).toHaveLength(2);
   });
 

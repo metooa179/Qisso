@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { LANGUAGES } from '@qisso/shared';
+import { CONTENT_LANGUAGES, DEFAULT_LOCALE, SYSTEM_LANGUAGES } from '@qisso/shared';
 import { Icon } from '../components/Icon';
 import { Alert, Avatar, EmptyState } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
@@ -23,7 +23,8 @@ export function Account() {
   const [phone, setPhone] = useState('');
   const [birthDate, setBirthDate] = useState('');
   const [gender, setGender] = useState<Gender | ''>('');
-  const [locale, setLocale] = useState('hi');
+  const [locale, setLocale] = useState<string>(DEFAULT_LOCALE);
+  const [contentLocale, setContentLocale] = useState<string>(DEFAULT_LOCALE);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [notice, setNotice] = useState('');
@@ -39,6 +40,7 @@ export function Account() {
     setBirthDate(user.birthDate ?? '');
     setGender((user.gender as Gender | null) ?? '');
     setLocale(user.locale);
+    setContentLocale(user.contentLocale);
   }, [user]);
 
   if (loading) return null;
@@ -66,6 +68,7 @@ export function Account() {
       await api.updateProfile({
         displayName: displayName.length >= 2 ? displayName : currentUser.displayName,
         locale,
+        contentLocale,
         phone: phone.trim() === '' ? null : phone.trim(),
         birthDate: birthDate === '' ? null : birthDate,
         gender: gender === '' ? null : gender,
@@ -129,9 +132,26 @@ export function Account() {
       </section>
 
       <section className="card p-4">
-        <h2 className="text-sm font-semibold text-ink-900">भाषा</h2>
+        <h2 className="text-sm font-semibold text-ink-900">सिस्टम भाषा</h2>
+        <p className="text-[11px] text-ink-500">मेन्यू, बटन और संदेश इस भाषा में दिखेंगे।</p>
         <select className="field mt-2" value={locale} onChange={(e) => setLocale(e.target.value)}>
-          {LANGUAGES.map((language) => (
+          {SYSTEM_LANGUAGES.map((language) => (
+            <option key={language.code} value={language.code}>
+              {language.label}
+            </option>
+          ))}
+        </select>
+      </section>
+
+      <section className="card p-4">
+        <h2 className="text-sm font-semibold text-ink-900">रचना की भाषा</h2>
+        <p className="text-[11px] text-ink-500">आप किस भाषा में लिखेंगे और पढ़ना चाहेंगे।</p>
+        <select
+          className="field mt-2"
+          value={contentLocale}
+          onChange={(e) => setContentLocale(e.target.value)}
+        >
+          {CONTENT_LANGUAGES.map((language) => (
             <option key={language.code} value={language.code}>
               {language.label}
             </option>

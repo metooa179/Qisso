@@ -1,5 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { isLocale, t as translate, type Locale, type StringKey } from '@qisso/shared';
+import {
+  isContentLocale,
+  isLocale,
+  t as translate,
+  type ContentLocale,
+  type Locale,
+  type StringKey,
+  type StringVars,
+  DEFAULT_LOCALE,
+} from '@qisso/shared';
 import { api } from './api';
 import { useAuth } from './auth';
 import { setLabelLocale } from './format';
@@ -23,6 +32,8 @@ export const THEMES: Array<{
 const THEME_KEY = 'qisso.theme';
 const LOCALE_KEY = 'qisso.locale';
 const LOCALE_CHOSEN_KEY = 'qisso.localeChosen';
+const CONTENT_LOCALE_KEY = 'qisso.contentLocale';
+const CONTENT_LOCALE_CHOSEN_KEY = 'qisso.contentLocaleChosen';
 const RTL_LOCALES: Locale[] = ['ur'];
 
 interface PrefsValue {
@@ -30,7 +41,10 @@ interface PrefsValue {
   setTheme: (theme: AppTheme) => void;
   locale: Locale;
   setLocale: (locale: Locale) => void;
-  t: (key: StringKey) => string;
+  /** Rachana language: what the reader writes and reads stories in. */
+  contentLocale: ContentLocale;
+  setContentLocale: (locale: ContentLocale) => void;
+  t: (key: StringKey, vars?: StringVars) => string;
   rtl: boolean;
 }
 
@@ -43,13 +57,19 @@ function readTheme(): AppTheme {
 
 function readLocale(): Locale {
   const stored = localStorage.getItem(LOCALE_KEY);
-  return isLocale(stored) ? stored : 'hi';
+  return isLocale(stored) ? stored : DEFAULT_LOCALE;
+}
+
+function readContentLocale(): ContentLocale {
+  const stored = localStorage.getItem(CONTENT_LOCALE_KEY);
+  return isContentLocale(stored) ? stored : DEFAULT_LOCALE;
 }
 
 export function PrefsProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const [theme, setThemeState] = useState<AppTheme>(readTheme);
   const [locale, setLocaleState] = useState<Locale>(readLocale);
+  const [contentLocale, setContentLocaleState] = useState<ContentLocale>(readContentLocale);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -62,6 +82,11 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
     if (localStorage.getItem(LOCALE_CHOSEN_KEY)) return;
     if (isLocale(user?.locale)) setLocaleState(user.locale);
   }, [user?.locale]);
+
+  useEffect(() => {
+    if (localStorage.getItem(CONTENT_LOCALE_CHOSEN_KEY)) return;
+    if (isContentLocale(user?.contentLocale)) setContentLocaleState(user.contentLocale);
+  }, [user?.contentLocale]);
 
   useEffect(() => {
     setLabelLocale(locale);
@@ -81,11 +106,33 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
     [user],
   );
 
-  const t = useCallback((key: StringKey) => translate(locale, key), [locale]);
+  const setContentLocale = useCallback(
+    (next: ContentLocale) => {
+      localStorage.setItem(CONTENT_LOCALE_CHOSEN_KEY, '1');
+      localStorage.setItem(CONTENT_LOCALE_KEY, next);
+      setContentLocaleState(next);
+      if (user) void api.updateProfile({ contentLocale: next }).catch(() => undefined);
+    },
+    [user],
+  );
+
+  const t = useCallback(
+    (key: StringKey, vars?: StringVars) => translate(locale, key, vars),
+    [locale],
+  );
 
   const value = useMemo<PrefsValue>(
-    () => ({ theme, setTheme, locale, setLocale, t, rtl: RTL_LOCALES.includes(locale) }),
-    [theme, setTheme, locale, setLocale, t],
+    () => ({
+      theme,
+      setTheme,
+      locale,
+      setLocale,
+      contentLocale,
+      setContentLocale,
+      t,
+      rtl: RTL_LOCALES.includes(locale),
+    }),
+    [theme, setTheme, locale, setLocale, contentLocale, setContentLocale, t],
   );
 
   return <PrefsContext.Provider value={value}>{children}</PrefsContext.Provider>;

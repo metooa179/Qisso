@@ -1,12 +1,16 @@
-import { COIN_PACKS } from '@qisso/shared';
+import { CHAPTER_ACCESS, COIN_PACKS } from '@qisso/shared';
 import { prisma } from '../src/lib/db.js';
 import { encrypt, hashPassword } from '../src/lib/crypto.js';
 
 const PASSWORD = 'qisso12345';
+/* The paywall only bites after chapter ten, so the first demo story is long
+   enough to reach it — otherwise every seeded chapter is free. */
+const DEMO_STORY_CHAPTERS = CHAPTER_ACCESS.freeChapters + 2;
 
 const STORIES = [
   {
     title: 'चाँद की गली',
+    padTo: DEMO_STORY_CHAPTERS,
     description:
       'पुरानी दिल्ली की एक गली में रहने वाली मीरा की कहानी, जो हर रात छत पर चाँद से बातें करती है और एक दिन उसी छत पर किसी और को खड़ा पाती है।',
     language: 'hi',
@@ -234,10 +238,21 @@ async function main(): Promise<void> {
       },
     });
 
+    const planned: Array<{ title: string; price: number; body: string }> = [...story.chapters];
+    const padTo = 'padTo' in story ? Number(story.padTo) : 0;
+    while (planned.length < padTo) {
+      const next = planned.length + 1;
+      planned.push({
+        title: `छत पर एक और रात ${next}`,
+        price: next > CHAPTER_ACCESS.freeChapters ? 20 : 0,
+        body: `मीरा ने छत का दरवाज़ा खोला। ${next}वीं रात भी चाँद वहीं था, और कबीर की चाय की भाप हवा में।\n\n"आज क्या सुनाओगे?" उसने पूछा।\n\n"आज तुम सुनाओ," कबीर ने कहा। मीरा हँसी, और गली की सारी रोशनी उसकी आवाज़ में उतर आई।`,
+      });
+    }
+
     let index = 0;
-    for (const chapter of story.chapters) {
+    for (const chapter of planned) {
       index += 1;
-      const premium = chapter.price > 0;
+      const premium = chapter.price > 0 && index > CHAPTER_ACCESS.freeChapters;
       await prisma.chapter.create({
         data: {
           storyId: created.id,

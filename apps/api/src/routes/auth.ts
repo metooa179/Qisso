@@ -40,12 +40,17 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
           displayName: input.displayName,
           role,
           locale: input.locale,
+          contentLocale: input.contentLocale,
           wallet: { create: {} },
         },
+        include: { membership: true },
       });
 
       reply.code(201);
-      return { token: signToken(user.id, user.role), user: toPublicUser(user) };
+      return {
+        token: signToken(user.id, user.role),
+        user: toPublicUser(user, user.membership),
+      };
     },
   );
 
@@ -54,12 +59,18 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     { config: { rateLimit: authLimit(10) } },
     async (req) => {
       const input = parse(loginSchema, req.body);
-      const user = await prisma.user.findUnique({ where: { email: input.email.toLowerCase() } });
+      const user = await prisma.user.findUnique({
+        where: { email: input.email.toLowerCase() },
+        include: { membership: true },
+      });
       if (!user || !verifyPassword(input.password, user.passwordHash)) {
         throw unauthorized('Email or password is incorrect');
       }
       if (user.banned) throw forbidden('This account has been suspended');
-      return { token: signToken(user.id, user.role), user: toPublicUser(user) };
+      return {
+        token: signToken(user.id, user.role),
+        user: toPublicUser(user, user.membership),
+      };
     },
   );
 
@@ -93,7 +104,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       }
 
       const email = `${input.phone}@phone.qisso.app`;
-      let user = await prisma.user.findUnique({ where: { email } });
+      let user = await prisma.user.findUnique({ where: { email }, include: { membership: true } });
       if (!user) {
         user = await prisma.user.create({
           data: {
@@ -103,10 +114,14 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
             phone: input.phone,
             wallet: { create: {} },
           },
+          include: { membership: true },
         });
       }
       if (user.banned) throw forbidden('This account has been suspended');
-      return { token: signToken(user.id, user.role), user: toPublicUser(user) };
+      return {
+        token: signToken(user.id, user.role),
+        user: toPublicUser(user, user.membership),
+      };
     },
   );
 
@@ -119,7 +134,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       const email =
         input.email?.toLowerCase() ?? `${input.provider}.demo@${input.provider}.qisso.app`;
 
-      let user = await prisma.user.findUnique({ where: { email } });
+      let user = await prisma.user.findUnique({ where: { email }, include: { membership: true } });
       if (!user) {
         user = await prisma.user.create({
           data: {
@@ -129,10 +144,14 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
               input.displayName ?? (input.provider === 'google' ? 'Google पाठक' : 'Facebook पाठक'),
             wallet: { create: {} },
           },
+          include: { membership: true },
         });
       }
       if (user.banned) throw forbidden('This account has been suspended');
-      return { token: signToken(user.id, user.role), user: toPublicUser(user) };
+      return {
+        token: signToken(user.id, user.role),
+        user: toPublicUser(user, user.membership),
+      };
     },
   );
 
@@ -142,15 +161,19 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     const user = await prisma.user.update({
       where: { id: auth.id },
       data: { messagePrivacy: input.messagePrivacy },
+      include: { membership: true },
     });
-    return toPublicUser(user);
+    return toPublicUser(user, user.membership);
   });
 
   app.get('/me', async (req) => {
     const auth = await app.authenticate(req);
-    const user = await prisma.user.findUnique({ where: { id: auth.id } });
+    const user = await prisma.user.findUnique({
+      where: { id: auth.id },
+      include: { membership: true },
+    });
     if (!user) throw notFound('User not found');
-    return toPublicUser(user);
+    return toPublicUser(user, user.membership);
   });
 
   app.post('/me/password', async (req) => {
@@ -176,12 +199,14 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       data: {
         ...(input.displayName ? { displayName: input.displayName } : {}),
         ...(input.locale ? { locale: input.locale } : {}),
+        ...(input.contentLocale ? { contentLocale: input.contentLocale } : {}),
         ...(input.avatarUrl !== undefined ? { avatarUrl: input.avatarUrl } : {}),
         ...(input.phone !== undefined ? { phone: input.phone } : {}),
         ...(input.birthDate !== undefined ? { birthDate: input.birthDate } : {}),
         ...(input.gender !== undefined ? { gender: input.gender } : {}),
       },
+      include: { membership: true },
     });
-    return toPublicUser(user);
+    return toPublicUser(user, user.membership);
   });
 }

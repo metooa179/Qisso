@@ -7,20 +7,17 @@ import { Avatar, EmptyState, Modal, Spinner } from '../components/UI';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { compactNumber, relativeDate } from '../lib/format';
+import { coinRupees, compactNumber, relativeDate } from '../lib/format';
+import { usePrefs } from '../lib/prefs';
 
 type LibraryRow = StorySummary & { lastChapter: { index: number; title: string }; lastReadAt: string };
 type Tab = 'works' | 'posts' | 'library';
 
 const WEEKLY_GOAL = 3;
 
-/** Coins and earnings both show in rupees; one coin is one rupee. */
-function rupees(coins: number): string {
-  return `₹${coins.toLocaleString('en-IN')}`;
-}
-
 export function Profile() {
   const { user, loading, refresh } = useAuth();
+  const { t } = usePrefs();
   const navigate = useNavigate();
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -52,10 +49,10 @@ export function Profile() {
   if (!user) {
     return (
       <EmptyState
-        title="प्रोफ़ाइल के लिए साइन इन करें"
+        title={t('profileSignIn')}
         action={
           <Link to="/login" className="btn-primary mt-2">
-            साइन इन
+            {t('signIn')}
           </Link>
         }
       />
@@ -66,8 +63,8 @@ export function Profile() {
   const published = stories.filter((story) => story.status === 'PUBLISHED');
   const best = [...published].sort((a, b) => b.readCount - a.readCount).slice(0, 8);
   const readsLine = isWriter
-    ? `${compactNumber(profile?.totalReads ?? 0)} पठन संख्या`
-    : `${compactNumber(profile?.readStoryCount ?? 0)} कहानियाँ पढ़ीं`;
+    ? t('readsCount', { count: compactNumber(profile?.totalReads ?? 0) })
+    : t('storiesReadCount', { count: compactNumber(profile?.readStoryCount ?? 0) });
   const weekReads = profile?.weekReads ?? 0;
 
   async function openSupporters() {
@@ -80,16 +77,16 @@ export function Profile() {
 
   async function shareApp() {
     const url = window.location.origin;
-    const payload = { title: 'Qisso', text: 'Qisso पर भारतीय भाषाओं की कहानियाँ पढ़ें', url };
+    const payload = { title: 'Qisso', text: t('shareAppText'), url };
     try {
       if (navigator.share) {
         await navigator.share(payload);
         return;
       }
       await navigator.clipboard.writeText(url);
-      setNotice('लिंक कॉपी हो गया — दोस्तों को भेजें।');
+      setNotice(t('copyInvite'));
     } catch {
-      setNotice('लिंक शेयर नहीं हो सका।');
+      setNotice(t('shareFailed'));
     }
   }
 
@@ -108,7 +105,7 @@ export function Profile() {
       const upload = await api.uploadMedia(dataUrl);
       await api.updateProfile({ avatarUrl: upload.url });
       await refresh();
-      setNotice('तस्वीर बदल गई।');
+      setNotice(t('avatarUpdated'));
     } catch (err) {
       setNotice(errorMessage(err));
     } finally {
@@ -120,17 +117,17 @@ export function Profile() {
   return (
     <div className="mx-auto max-w-2xl">
       <header className="-mx-3 flex items-center gap-1 px-3 pb-2 sm:-mx-5 sm:px-5">
-        <button onClick={() => navigate(-1)} className="btn-quiet -ml-2 px-2" aria-label="वापस">
+        <button onClick={() => navigate(-1)} className="btn-quiet -ml-2 px-2" aria-label={t('back')}>
           <Icon name="arrowLeft" size={18} />
         </button>
         <h1 className="min-w-0 flex-1 truncate font-display text-lg font-semibold text-ink-900">
           {user.displayName}
         </h1>
         {user.verifiedTier && <VerifiedBadge tier={user.verifiedTier} size={18} />}
-        <button onClick={shareApp} className="btn-quiet px-2" aria-label="प्रोफ़ाइल शेयर करें">
+        <button onClick={shareApp} className="btn-quiet px-2" aria-label={t('shareProfile')}>
           <Icon name="share" size={18} />
         </button>
-        <button onClick={() => navigate('/settings')} className="btn-quiet px-2" aria-label="सेटिंग्स">
+        <button onClick={() => navigate('/settings')} className="btn-quiet px-2" aria-label={t('settingsLabel')}>
           <Icon name="settings" size={18} />
         </button>
       </header>
@@ -162,7 +159,7 @@ export function Profile() {
               onClick={() => fileRef.current?.click()}
               disabled={busy}
               className="absolute -bottom-1 -left-1 grid h-7 w-7 place-items-center rounded-full border border-white/30 bg-black/60 text-white transition hover:bg-black/80 disabled:opacity-50"
-              aria-label="तस्वीर बदलें"
+              aria-label={t('changePhoto')}
             >
               <Icon name="camera" size={13} />
             </button>
@@ -180,10 +177,10 @@ export function Profile() {
             <p className="mt-1 text-sm text-white/75">{readsLine}</p>
             <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
               <span className="rounded-full bg-white/15 px-2 py-0.5">
-                {user.role === 'ADMIN' ? 'प्रशासक' : isWriter ? 'लेखक' : 'पाठक'}
+                {user.role === 'ADMIN' ? t('roleAdmin') : isWriter ? t('roleWriter') : t('roleReader')}
               </span>
               {profile?.membership.tier && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-gold-500/25 px-2 py-0.5 text-gold-200">
+                <span className="inline-flex items-center gap-1 rounded-full bg-gold-500/25 px-2 py-0.5 text-gold-400">
                   <Icon name="diamond" size={10} />
                   {profile.membership.tier}
                 </span>
@@ -198,13 +195,13 @@ export function Profile() {
           <p className="font-display text-xl font-semibold text-ink-900">
             {compactNumber(profile?.followerCount ?? 0)}
           </p>
-          <p className="mt-0.5 text-[11px] text-ink-500">फ़ॉलोअर्स</p>
+          <p className="mt-0.5 text-[11px] text-ink-500">{t('followers')}</p>
         </div>
         <div className="px-3 py-3.5 text-center">
           <p className="font-display text-xl font-semibold text-ink-900">
             {compactNumber(profile?.followingCount ?? 0)}
           </p>
-          <p className="mt-0.5 text-[11px] text-ink-500">फ़ॉलोइंग</p>
+          <p className="mt-0.5 text-[11px] text-ink-500">{t('following')}</p>
         </div>
       </section>
 
@@ -212,48 +209,51 @@ export function Profile() {
         <MenuRow
           icon="coin"
           tint="gold"
-          label={isWriter ? 'मेरी आमदनी' : 'मेरा वॉलेट'}
-          value={rupees(isWriter ? (profile?.lifetimeEarned ?? 0) : (profile?.coinBalance ?? 0))}
+          label={isWriter ? t('myEarnings') : t('myWallet')}
+          value={coinRupees(isWriter ? (profile?.lifetimeEarned ?? 0) : (profile?.coinBalance ?? 0))}
           onClick={() => navigate(isWriter ? '/write' : '/wallet')}
         />
         <MenuRow
           icon="calendar"
           tint="accent"
-          label="सक्रिय सब्सक्रिप्शन"
+          label={t('activeSubscription')}
           value={
             profile?.membership.tier
-              ? `${profile.membership.tier} · ${profile.membership.daysRemaining ?? 0} दिन`
-              : 'कोई नहीं'
+              ? t('daysLeft', {
+                  tier: profile.membership.tier,
+                  days: profile.membership.daysRemaining ?? 0,
+                })
+              : t('none')
           }
           onClick={() => navigate('/membership')}
         />
         <MenuRow
           icon="star"
           tint="accent"
-          label="प्रोत्साहकों को देखें"
-          value={profile?.supportCoins ? rupees(profile.supportCoins) : undefined}
+          label={t('viewSupporters')}
+          value={profile?.supportCoins ? coinRupees(profile.supportCoins) : undefined}
           onClick={() => void openSupporters()}
         />
         <MenuRow
           icon="fire"
           tint="coral"
-          label="रीडिंग चैलेंज"
+          label={t('readingChallenge')}
           value={`${weekReads}/${WEEKLY_GOAL}`}
           onClick={() => setSheet('challenge')}
         />
         <MenuRow
           icon="gift"
           tint="coral"
-          label="Qisso ऐप अपने दोस्तों के साथ शेयर करें"
+          label={t('shareQisso')}
           onClick={() => void shareApp()}
         />
       </section>
 
       <nav className="mt-5 flex border-b border-ink-200">
         {[
-          { id: 'works' as Tab, label: 'रचनाएँ' },
-          { id: 'posts' as Tab, label: 'पोस्ट' },
-          { id: 'library' as Tab, label: 'लाइब्रेरी' },
+          { id: 'works' as Tab, label: t('tabWorks') },
+          { id: 'posts' as Tab, label: t('tabPosts') },
+          { id: 'library' as Tab, label: t('tabLibrary') },
         ].map((item) => (
           <button
             key={item.id}
@@ -275,11 +275,11 @@ export function Profile() {
         <div className="mt-4 space-y-4">
           {published.length === 0 ? (
             <EmptyState
-              title="अभी कोई रचना प्रकाशित नहीं है"
-              hint="अपना पहला अध्याय लिखें — पाठक इंतज़ार कर रहे हैं।"
+              title={t('noPublished')}
+              hint={t('noPublishedHint')}
               action={
                 <Link to="/write" className="btn-primary mt-2">
-                  लिखना शुरू करें
+                  {t('startWriting')}
                 </Link>
               }
             />
@@ -287,7 +287,7 @@ export function Profile() {
             <>
               <div>
                 <h2 className="mb-2.5 font-display text-base font-semibold text-ink-900">
-                  श्रेष्ठ रचनाएँ
+                  {t('topWorks')}
                 </h2>
                 <div className="no-scrollbar -mx-3 flex gap-3 overflow-x-auto px-3 pb-1 sm:mx-0 sm:px-0">
                   {best.map((story) => (
@@ -295,7 +295,7 @@ export function Profile() {
                       <div className="relative">
                         <Cover story={story} size="sm" />
                         {story.chapterCount > story.freeChapterCount && (
-                          <span className="absolute left-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full bg-black/55 text-gold-300">
+                          <span className="absolute left-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full bg-black/55 text-gold-400">
                             <Icon name="diamond" size={12} />
                           </span>
                         )}
@@ -305,7 +305,7 @@ export function Profile() {
                         </span>
                         <span className="absolute inset-x-0 bottom-0 inline-flex items-center gap-1 bg-black/65 px-1.5 py-1 text-[10px] font-medium text-white">
                           <Icon name="book" size={9} />
-                          {story.chapterCount} भाग
+                          {t('partsCount', { count: story.chapterCount })}
                         </span>
                       </div>
                       <p className="mt-1.5 line-clamp-2 text-[11px] font-medium leading-snug text-ink-800">
@@ -317,7 +317,7 @@ export function Profile() {
               </div>
 
               <div>
-                <h2 className="mb-2 font-display text-base font-semibold text-ink-900">सभी रचनाएँ</h2>
+                <h2 className="mb-2 font-display text-base font-semibold text-ink-900">{t('allWorks')}</h2>
                 <div className="space-y-2">
                   {stories.map((story) => (
                     <Link
@@ -329,7 +329,7 @@ export function Profile() {
                       <div className="min-w-0 flex-1">
                         <p className="line-clamp-1 text-sm font-semibold text-ink-900">{story.title}</p>
                         <p className="mt-0.5 flex items-center gap-2 text-[11px] text-ink-500">
-                          <span>{story.chapterCount} भाग</span>
+                          <span>{t('partsCount', { count: story.chapterCount })}</span>
                           <span className="inline-flex items-center gap-0.5">
                             <Icon name="eye" size={10} />
                             {compactNumber(story.readCount)}
@@ -339,7 +339,7 @@ export function Profile() {
                               story.status === 'PUBLISHED' ? 'text-emerald-400' : 'text-ink-400'
                             }
                           >
-                            {story.status === 'PUBLISHED' ? 'प्रकाशित' : 'ड्राफ़्ट'}
+                            {story.status === 'PUBLISHED' ? t('published') : t('draft')}
                           </span>
                         </p>
                       </div>
@@ -357,11 +357,11 @@ export function Profile() {
         <div className="mt-4 space-y-2">
           {posts.length === 0 ? (
             <EmptyState
-              title="अभी कोई पोस्ट नहीं"
-              hint="अपडेट टैब से अपनी पहली पोस्ट लिखें।"
+              title={t('noPosts')}
+              hint={t('noPostsHintProfile')}
               action={
                 <Link to="/feed" className="btn-primary mt-2">
-                  पोस्ट लिखें
+                  {t('writePost')}
                 </Link>
               }
             />
@@ -380,7 +380,7 @@ export function Profile() {
                     {post.commentCount}
                   </span>
                   <Link to="/feed" className="ml-auto text-saffron-600">
-                    अपडेट में देखें
+                    {t('seeInFeed')}
                   </Link>
                 </div>
               </article>
@@ -393,11 +393,11 @@ export function Profile() {
         <div className="mt-4 space-y-2">
           {library.length === 0 ? (
             <EmptyState
-              title="लाइब्रेरी खाली है"
-              hint="जो कहानी पढ़ना शुरू करेंगे वह यहाँ दिखेगी।"
+              title={t('libraryEmptyProfile')}
+              hint={t('libraryEmptyProfileHint')}
               action={
                 <Link to="/" className="btn-primary mt-2">
-                  कहानियाँ खोजें
+                  {t('findStories')}
                 </Link>
               }
             />
@@ -412,9 +412,11 @@ export function Profile() {
                 <div className="min-w-0 flex-1">
                   <p className="line-clamp-1 text-sm font-semibold text-ink-900">{story.title}</p>
                   <p className="mt-0.5 line-clamp-1 text-[11px] text-ink-500">
-                    भाग {story.lastChapter.index} · {story.lastChapter.title}
+                    {t('chapter')} {story.lastChapter.index} · {story.lastChapter.title}
                   </p>
-                  <p className="text-[10px] text-ink-400">{relativeDate(story.lastReadAt)} पढ़ा</p>
+                  <p className="text-[10px] text-ink-400">
+                    {t('readBadge')} · {relativeDate(story.lastReadAt)}
+                  </p>
                 </div>
                 <Icon name="chevronRight" size={14} className="shrink-0 text-ink-400" />
               </Link>
@@ -423,12 +425,12 @@ export function Profile() {
         </div>
       )}
 
-      <Modal open={sheet === 'supporters'} title="प्रोत्साहक" onClose={() => setSheet(null)}>
+      <Modal open={sheet === 'supporters'} title={t('supportersTitle')} onClose={() => setSheet(null)}>
         {!supporters ? (
           <Spinner />
         ) : supporters.length === 0 ? (
           <p className="py-6 text-center text-sm text-ink-500">
-            अभी किसी ने स्टिकर से प्रोत्साहन नहीं भेजा।
+            {t('noSupporters')}
           </p>
         ) : (
           <ul className="space-y-1">
@@ -448,9 +450,9 @@ export function Profile() {
         )}
       </Modal>
 
-      <Modal open={sheet === 'challenge'} title="रीडिंग चैलेंज" onClose={() => setSheet(null)}>
+      <Modal open={sheet === 'challenge'} title={t('readingChallenge')} onClose={() => setSheet(null)}>
         <p className="text-sm text-ink-600">
-          हर हफ़्ते {WEEKLY_GOAL} कहानियाँ पढ़ें और अपनी पढ़ने की आदत बनाए रखें।
+          {t('challengeGoal', { goal: WEEKLY_GOAL })}
         </p>
         <div className="mt-4 h-2 overflow-hidden rounded-full bg-ink-200">
           <span
@@ -459,11 +461,11 @@ export function Profile() {
           />
         </div>
         <p className="mt-2 text-xs text-ink-500">
-          इस हफ़्ते {weekReads}/{WEEKLY_GOAL} कहानियाँ
-          {weekReads >= WEEKLY_GOAL ? ' — लक्ष्य पूरा, शाबाश!' : ''}
+          {t('challengeProgress', { read: weekReads, goal: WEEKLY_GOAL })}
+          {weekReads >= WEEKLY_GOAL ? t('challengeDone') : ''}
         </p>
         <Link to="/" className="btn-primary mt-5 w-full" onClick={() => setSheet(null)}>
-          पढ़ना जारी रखें
+          {t('keepReading')}
         </Link>
       </Modal>
     </div>

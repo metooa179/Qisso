@@ -22,6 +22,8 @@ import { uploadRoutes } from './routes/uploads.js';
 
 export interface BuildOptions {
   logger?: boolean;
+  /** Overrides the per-IP budget so tests can exercise the limiter. */
+  rateLimitMax?: number;
 }
 
 export async function buildApp(options: BuildOptions = {}): Promise<FastifyInstance> {
@@ -43,6 +45,18 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
       reply
         .code(400)
         .send({ error: { code: 'validation_failed', message: error.message } });
+      return;
+    }
+    // Plugins (rate limit, body parser) throw with their own 4xx status; keep it
+    // instead of reporting every client mistake as a server failure.
+    const status = typeof error.statusCode === 'number' ? error.statusCode : 0;
+    if (status >= 400 && status < 500) {
+      reply.code(status).send({
+        error: {
+          code: status === 429 ? 'rate_limited' : (error.code ?? 'bad_request'),
+          message: error.message,
+        },
+      });
       return;
     }
     req.log.error({ err: error }, 'unhandled error');
@@ -78,12 +92,16 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
   });
 
   await app.register(rateLimit, {
-    max: config.isTest ? 10_000 : 300,
+    max: options.rateLimitMax ?? (config.isTest ? 10_000 : 600),
     timeWindow: '1 minute',
-    errorResponseBuilder: () => ({
-      error: { code: 'rate_limited', message: 'Too many requests. Please slow down.' },
-    }),
+    errorResponseBuilder: (_req, context) =>
+      new AppError(
+        429,
+        'rate_limited',
+        `Too many requests. Please slow down and retry in ${context.after}.`,
+      ),
   });
+
 
   registerAuth(app);
 

@@ -8,6 +8,13 @@ import { useAuth } from '../../../src/auth';
 import { Button, ErrorNote, Loading } from '../../../src/ui';
 import { colors, radius, space } from '../../../src/theme';
 
+/** Remaining wait as hh:mm:ss. */
+function countdown(freeAt: string, now: number): string {
+  const total = Math.max(0, Math.ceil((new Date(freeAt).getTime() - now) / 1000));
+  const parts = [Math.floor(total / 3600), Math.floor((total % 3600) / 60), total % 60];
+  return parts.map((part) => String(part).padStart(2, '0')).join(':');
+}
+
 export default function ReaderScreen() {
   const { storyId, index } = useLocalSearchParams<{ storyId: string; index: string }>();
   const router = useRouter();
@@ -17,7 +24,9 @@ export default function ReaderScreen() {
   const [chapter, setChapter] = useState<ChapterContent | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [adBusy, setAdBusy] = useState(false);
   const [fontSize, setFontSize] = useState(17);
+  const [now, setNow] = useState(() => Date.now());
 
   const load = useCallback(async () => {
     try {
@@ -32,6 +41,12 @@ export default function ReaderScreen() {
     setError('');
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!chapter?.locked || !chapter.freeAt) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [chapter?.locked, chapter?.freeAt]);
 
   function goToChapter(target: number) {
     router.replace({
@@ -55,6 +70,26 @@ export default function ReaderScreen() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function unlockWithAd() {
+    if (!chapter) return;
+    if (!user) {
+      router.push('/login');
+      return;
+    }
+    setAdBusy(true);
+    // House rewarded ad: five seconds of attention, same deal as the web reader.
+    setTimeout(async () => {
+      try {
+        await api.unlockChapterWithAd(chapter.id);
+        await load();
+      } catch (err) {
+        Alert.alert('विज्ञापन से अनलॉक नहीं हुआ', errorMessage(err));
+      } finally {
+        setAdBusy(false);
+      }
+    }, 5000);
   }
 
   if (error) return <ErrorNote message={error} />;
@@ -94,6 +129,17 @@ export default function ReaderScreen() {
               onPress={unlock}
               busy={busy}
             />
+            <Button
+              label={adBusy ? 'विज्ञापन चल रहा है…' : 'विज्ञापन देखकर अनलॉक करें'}
+              variant="ghost"
+              onPress={unlockWithAd}
+              busy={adBusy}
+            />
+            <Text style={styles.lockText}>
+              {chapter.freeAt
+                ? `या रुकिए — यह अध्याय ${countdown(chapter.freeAt, now)} बाद मुफ़्त खुल जाएगा।`
+                : '24 घंटे बाद मुफ़्त पढ़ना है? साइन इन करें।'}
+            </Text>
           </View>
         ) : (
           chapter.body

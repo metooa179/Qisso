@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { CHAPTER_ACCESS } from '@qisso/shared';
 import { buildApp } from '../src/app.js';
 import { prisma } from '../src/lib/db.js';
 
@@ -21,6 +22,7 @@ export async function resetDb(): Promise<void> {
   await prisma.follow.deleteMany();
   await prisma.premiumBody.deleteMany();
   await prisma.unlock.deleteMany();
+  await prisma.chapterUnlockWait.deleteMany();
   await prisma.like.deleteMany();
   await prisma.rating.deleteMany();
   await prisma.comment.deleteMany();
@@ -153,19 +155,34 @@ export async function topUp(
   return (capture.json() as { wallet: { coinBalance: number } }).wallet.coinBalance;
 }
 
-/** A published story with one free and one premium chapter, ready to read. */
+/**
+ * A published story whose free window is used up, so the last chapter really is
+ * premium. Chapters 1-10 are free by rule, hence the ten filler chapters.
+ */
 export async function seedStoryWithPremiumChapter(
   app: FastifyInstance,
   coinPrice = 50,
-): Promise<{ writer: TestUser; story: { id: string; slug: string }; premiumChapterId: string }> {
+): Promise<{
+  writer: TestUser;
+  story: { id: string; slug: string };
+  premiumChapterId: string;
+  premiumChapterIndex: number;
+}> {
   const writer = await registerUser(app, { role: 'WRITER', displayName: 'लेखक जी' });
   const story = await createStory(app, writer);
-  await addChapter(app, writer, story.id, { title: 'मुफ़्त अध्याय', publish: true });
+  for (let index = 0; index < CHAPTER_ACCESS.freeChapters; index += 1) {
+    await addChapter(app, writer, story.id, { title: `मुफ़्त अध्याय ${index + 1}`, publish: true });
+  }
   const premium = await addChapter(app, writer, story.id, {
     title: 'प्रीमियम अध्याय',
     coinPrice,
     publish: true,
   });
   await publishStory(app, writer, story.id);
-  return { writer, story, premiumChapterId: premium.id };
+  return {
+    writer,
+    story,
+    premiumChapterId: premium.id,
+    premiumChapterIndex: premium.index,
+  };
 }

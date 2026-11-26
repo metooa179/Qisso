@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { LANGUAGES } from '@qisso/shared';
+import { CONTENT_LANGUAGES, DEFAULT_LOCALE } from '@qisso/shared';
 import { api, errorMessage, tokenStore } from '../src/api';
 import { useAuth } from '../src/auth';
 import { Button, Chip, ErrorNote, MeeraFace } from '../src/ui';
@@ -15,11 +15,16 @@ export default function LoginScreen() {
   const [otp, setOtp] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [devCode, setDevCode] = useState<string | null>(null);
-  const [form, setForm] = useState({
+  const [form, setForm] = useState<{
+    email: string;
+    password: string;
+    displayName: string;
+    locale: string;
+  }>({
     email: '',
     password: '',
     displayName: '',
-    locale: 'hi',
+    locale: DEFAULT_LOCALE,
   });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -34,7 +39,9 @@ export default function LoginScreen() {
           email: form.email.trim(),
           password: form.password,
           displayName: form.displayName.trim(),
-          locale: form.locale,
+          // Mobile UI is Hindi; the picked chip is the rachana language.
+          locale: 'hi',
+          contentLocale: form.locale,
         });
       router.back();
     } catch (err) {
@@ -196,9 +203,9 @@ export default function LoginScreen() {
 
       {mode === 'signup' && (
         <View style={{ gap: space(2) }}>
-          <Text style={type.caption}>पसंदीदा भाषा</Text>
+          <Text style={type.caption}>रचना की भाषा</Text>
           <View style={styles.langRow}>
-            {LANGUAGES.slice(0, 6).map((language) => (
+            {CONTENT_LANGUAGES.map((language) => (
               <Chip
                 key={language.code}
                 label={language.label}
@@ -260,11 +267,11 @@ const styles = StyleSheet.create({
     width: 76,
     height: 76,
     borderRadius: 38,
-    backgroundColor: '#d81f26',
+    backgroundColor: '#14b8d0',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  logoLetter: { color: '#fff', fontSize: 34, fontWeight: '700' },
+  logoLetter: { color: '#04191d', fontSize: 34, fontWeight: '700' },
   phoneRow: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -36,6 +36,7 @@ import type {
   SupportReply,
   WalletSnapshot,
 } from './types.js';
+import type { UnlockMethod } from './constants.js';
 
 export class ApiError extends Error {
   constructor(
@@ -71,6 +72,14 @@ function toQuery(query?: Query): string {
  * Thin typed client shared by web, iOS/Android and desktop. It owns no state beyond
  * the token getter, so each platform can plug in its own secure storage.
  */
+export interface UnlockResult {
+  unlocked: true;
+  coinsSpent: number;
+  unlockedWith: UnlockMethod | null;
+  freeAt: string | null;
+  wallet: WalletSnapshot;
+}
+
 export class QissoClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
@@ -118,7 +127,10 @@ export class QissoClient {
     password: string;
     displayName: string;
     role?: 'READER' | 'WRITER';
+    /** System language: hi | en. */
     locale?: string;
+    /** Rachana language: any catalogue language. */
+    contentLocale?: string;
   }) {
     return this.request<AuthSession>('POST', '/auth/register', input);
   }
@@ -150,6 +162,7 @@ export class QissoClient {
   updateProfile(input: {
     displayName?: string;
     locale?: string;
+    contentLocale?: string;
     avatarUrl?: string | null;
     phone?: string | null;
     birthDate?: string | null;
@@ -167,6 +180,16 @@ export class QissoClient {
     limit?: number;
   }) {
     return this.request<Paginated<StorySummary>>('GET', '/stories', undefined, query);
+  }
+
+  /** Ranked "For you" page; works signed out (popularity fallback). */
+  forYou(limit = 24) {
+    return this.request<{ items: StorySummary[]; mode: 'PERSONALISED' | 'POPULAR' }>(
+      'GET',
+      '/feed/for-you',
+      undefined,
+      { limit },
+    );
   }
 
   getStory(slug: string) {
@@ -217,10 +240,12 @@ export class QissoClient {
   }
 
   unlockChapter(chapterId: string) {
-    return this.request<{ unlocked: true; wallet: WalletSnapshot }>(
-      'POST',
-      `/chapters/${chapterId}/unlock`,
-    );
+    return this.request<UnlockResult>('POST', `/chapters/${chapterId}/unlock`);
+  }
+
+  /** Spends one rewarded ad instead of coins. */
+  unlockChapterWithAd(chapterId: string) {
+    return this.request<UnlockResult>('POST', `/chapters/${chapterId}/unlock/ad`);
   }
 
   likeStory(storyId: string) {
@@ -461,8 +486,8 @@ export class QissoClient {
     return this.request<{ url: string }>('POST', '/uploads/cover', { data });
   }
 
-  supportChat(message: string) {
-    return this.request<SupportReply>('POST', '/support/chat', { message });
+  supportChat(message: string, locale?: string) {
+    return this.request<SupportReply>('POST', '/support/chat', { message, locale });
   }
 
   supportFaq() {

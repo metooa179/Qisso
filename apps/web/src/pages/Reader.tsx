@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { ChapterContent, CommentView } from '@qisso/shared';
-import { AdSlot, InterstitialAd } from '../components/AdSlot';
+import { AdSlot, InterstitialAd, RewardedAdModal } from '../components/AdSlot';
 import { Cover } from '../components/Cover';
 import { GiftSheet } from '../components/GiftSheet';
 import { Icon } from '../components/Icon';
@@ -9,7 +9,7 @@ import { Alert, Avatar, Spinner } from '../components/UI';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { compactNumber } from '../lib/format';
+import { compactNumber, formatDuration } from '../lib/format';
 import { usePrefs } from '../lib/prefs';
 import {
   markInterstitialShown,
@@ -46,6 +46,9 @@ export function Reader() {
   const [reviewOpen, setReviewOpen] = useState(searchParams.has('review'));
   const [reviewed, setReviewed] = useState(false);
   const [giftOpen, setGiftOpen] = useState(false);
+  const [adOpen, setAdOpen] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const reloadedFor = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     setError('');
@@ -87,6 +90,20 @@ export function Reader() {
     }
   }, [chapter, chaptersRead]);
 
+  useEffect(() => {
+    if (!chapter?.locked || !chapter.freeAt) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [chapter?.locked, chapter?.freeAt]);
+
+  useEffect(() => {
+    if (!chapter?.locked || !chapter.freeAt) return;
+    if (new Date(chapter.freeAt).getTime() > now) return;
+    if (reloadedFor.current === chapter.id) return;
+    reloadedFor.current = chapter.id;
+    void load();
+  }, [chapter, now, load]);
+
   async function unlock() {
     if (!chapter) return;
     if (!user) {
@@ -97,6 +114,31 @@ export function Reader() {
     setNotice('');
     try {
       await api.unlockChapter(chapter.id);
+      await load();
+    } catch (err) {
+      setNotice(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function unlockWithAd() {
+    if (!chapter) return;
+    if (!user) {
+      navigate('/login', { state: { next: `/read/${storyId}/${chapterIndex}` } });
+      return;
+    }
+    setNotice('');
+    setAdOpen(true);
+  }
+
+  async function finishAd() {
+    setAdOpen(false);
+    if (!chapter) return;
+    setBusy(true);
+    setNotice('');
+    try {
+      await api.unlockChapterWithAd(chapter.id);
       await load();
     } catch (err) {
       setNotice(errorMessage(err));
@@ -253,17 +295,27 @@ export function Reader() {
               <div className="rounded-2xl border p-8 text-center" style={{ borderColor: 'var(--reader-rule)' }}>
                 <p className="font-display text-xl">{t('chapterLocked')}</p>
                 <p className="mt-2 text-sm" style={{ color: 'var(--reader-muted)' }}>
-                  अनलॉक करने पर {chapter.coinPrice} कॉइन खर्च होंगे। एक बार खुलने पर यह हमेशा आपका रहेगा।
+                  {t('unlockNote', { price: chapter.coinPrice })}
                 </p>
                 {notice && <p className="mt-3 text-sm text-saffron-400">{notice}</p>}
                 <div className="mt-5 flex flex-wrap justify-center gap-2">
                   <button className="btn-primary" onClick={unlock} disabled={busy}>
-                    {chapter.coinPrice} कॉइन में अनलॉक करें
+                    {t('unlockFor', { price: chapter.coinPrice })}
+                  </button>
+                  <button className="btn-ghost" onClick={unlockWithAd} disabled={busy}>
+                    {t('unlockWithAd')}
                   </button>
                   <Link to="/wallet" className="btn-ghost">
-                    कॉइन ख़रीदें
+                    {t('buyCoins')}
                   </Link>
                 </div>
+                <p className="mt-4 text-xs" style={{ color: 'var(--reader-muted)' }}>
+                  {chapter.freeAt
+                    ? t('waitRunning', {
+                        time: formatDuration(new Date(chapter.freeAt).getTime() - now),
+                      })
+                    : t('waitSignIn')}
+                </p>
               </div>
             ) : (
               <div className="reader-body" style={{ ['--reader-font' as string]: `${settings.fontSize}px` }}>
@@ -517,6 +569,14 @@ export function Reader() {
       </div>
 
       {interstitial && <InterstitialAd onClose={() => setInterstitial(false)} />}
+      {adOpen && (
+        <RewardedAdModal
+          onReward={() => {
+            void finishAd();
+          }}
+          onCancel={() => setAdOpen(false)}
+        />
+      )}
 
       {chapter && user && chapter.author.id !== user.id && (
         <GiftSheet

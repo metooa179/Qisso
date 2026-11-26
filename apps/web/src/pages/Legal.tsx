@@ -1,0 +1,224 @@
+import { Link } from 'react-router-dom';
+import { usePrefs } from '../lib/prefs';
+
+type Doc = 'terms' | 'privacy';
+
+interface Section {
+  heading: string;
+  body: string[];
+}
+
+const COPY: Record<'hi' | 'en', Record<Doc, { title: string; updated: string; sections: Section[] }>> =
+  {
+    hi: {
+      terms: {
+        title: 'सेवा की शर्तें',
+        updated: 'अंतिम अद्यतन: 24 नवंबर 2026',
+        sections: [
+          {
+            heading: '1. खाता',
+            body: [
+              'Qisso पर पढ़ने, लिखने और कमाने के लिए एक खाता चाहिए। आपकी जानकारी सही होनी चाहिए और पासवर्ड की सुरक्षा आपकी ज़िम्मेदारी है।',
+              '13 साल से कम उम्र के बच्चे अपना खाता नहीं बना सकते। कॉइन खरीदने और कमाई निकालने के लिए 18 साल पूरे होने चाहिए।',
+            ],
+          },
+          {
+            heading: '2. आपकी कहानियाँ आपकी रहती हैं',
+            body: [
+              'आप जो लिखते हैं, उसका मालिकाना आपके पास रहता है। Qisso को आपकी कहानी दिखाने, बाँटने और बेचने का सिर्फ़ गैर-विशिष्ट अधिकार मिलता है — वह भी तब तक, जब तक कहानी मंच पर है।',
+              'कहानी हटाने पर नई बिक्री बंद हो जाती है; पहले से खरीदे गए पाठकों की पहुँच बनी रहती है।',
+            ],
+          },
+          {
+            heading: '3. कॉइन और सदस्यता',
+            body: [
+              'कॉइन पहले से भुगतान किया हुआ क्रेडिट हैं। इन्हें रुपये में वापस नहीं बदला जा सकता और ये दूसरे खाते में नहीं भेजे जा सकते।',
+              'सदस्यता अवधि खत्म होने पर ऐड-फ्री पढ़ना और सदस्य लाभ बंद हो जाते हैं। लेकिन जो अध्याय पहले ही अनलॉक हैं, वे अनलॉक रहते हैं।',
+            ],
+          },
+          {
+            heading: '4. लेखक की कमाई',
+            body: [
+              'हर बिक्री का 70% लेखक के खाते में जाता है। निकासी के लिए पैन सत्यापन (KYC) ज़रूरी है और न्यूनतम 100 कॉइन होने चाहिए।',
+              'कॉपीराइट का उल्लंघन, दूसरों की कहानी की नकल या भ्रामक सामग्री पर कमाई रोकी जा सकती है।',
+            ],
+          },
+          {
+            heading: '5. क्या नहीं लिखें',
+            body: [
+              'बच्चों का यौन शोषण, धमकी, नफ़रत फैलाने वाली सामग्री, गैर-सहमति वाली निजी जानकारी और अवैध काम की सामग्री मंच पर नहीं चलेगी।',
+              'रिपोर्ट मिलने पर समीक्षा होती है; दोहराए जाने पर खाता बंद किया जा सकता है।',
+            ],
+          },
+          {
+            heading: '6. बदलाव',
+            body: [
+              'शर्तें बदलने पर इस पन्ने पर नई तारीख के साथ बदलाव दिखेगा। बड़ा बदलाव होने पर ऐप में सूचना भी मिलेगी।',
+            ],
+          },
+        ],
+      },
+      privacy: {
+        title: 'गोपनीयता नीति',
+        updated: 'अंतिम अद्यतन: 24 नवंबर 2026',
+        sections: [
+          {
+            heading: '1. हम क्या इकट्ठा करते हैं',
+            body: [
+              'खाता बनाने के लिए ईमेल या मोबाइल नंबर, नाम, भाषा और — अगर आप दें — जन्मतिथि और लिंग।',
+              'पढ़ने और लिखने की गतिविधि: कौन से अध्याय खुले, कॉइन का हिसाब, टिप्पणियाँ, लाइक और शेयर। ये आपकी लाइब्रेरी और लेखक के आँकड़े दिखाने के लिए ज़रूरी हैं।',
+            ],
+          },
+          {
+            heading: '2. पैन और KYC',
+            body: [
+              'लेखक का पैन कभी सीधे सेव नहीं होता। हम उसका एन्क्रिप्टेड रूप और एक गुप्त हैश रखते हैं, ताकि एक ही पैन दो खातों में न जुड़े। स्क्रीन पर सिर्फ़ आखिरी 4 अंक दिखते हैं।',
+            ],
+          },
+          {
+            heading: '3. भुगतान',
+            body: [
+              'भुगतान Razorpay से होता है। कार्ड या UPI की पूरी जानकारी Qisso के सर्वर पर नहीं आती — सिर्फ़ ऑर्डर आईडी और भुगतान की स्थिति।',
+            ],
+          },
+          {
+            heading: '4. विज्ञापन',
+            body: [
+              'मुफ़्त पाठकों को विज्ञापन दिखते हैं। विज्ञापन प्लेसमेंट के बारे में सिर्फ़ यह गिनती दर्ज होती है कि कहाँ विज्ञापन दिखा — आपकी पहचान नहीं बेची जाती।',
+              'ऐड-फ्री सदस्यता लेने पर विज्ञापन और उनकी गिनती दोनों बंद हो जाती हैं।',
+            ],
+          },
+          {
+            heading: '5. आपके अधिकार',
+            body: [
+              'आप अपनी जानकारी देख, सुधार या मिटा सकते हैं। खाता मिटाने पर कहानियाँ, टिप्पणियाँ और संदेश भी हट जाते हैं; बही-खाते की प्रविष्टियाँ कानूनी कारणों से सुरक्षित रहती हैं।',
+              'सवालों के लिए ऐप में मीरा से पूछें या privacy@qisso.app पर लिखें।',
+            ],
+          },
+        ],
+      },
+    },
+    en: {
+      terms: {
+        title: 'Terms of service',
+        updated: 'Last updated 24 November 2026',
+        sections: [
+          {
+            heading: '1. Your account',
+            body: [
+              'Reading, writing and earning on Qisso needs an account. Keep your details accurate and your password safe.',
+              'You must be at least 13 to hold an account, and 18 to buy coins or withdraw earnings.',
+            ],
+          },
+          {
+            heading: '2. Your stories stay yours',
+            body: [
+              'You own what you write. Qisso gets a non-exclusive licence to show, share and sell your story while it is on the platform.',
+              'Taking a story down stops new sales; readers who already paid keep their access.',
+            ],
+          },
+          {
+            heading: '3. Coins and membership',
+            body: [
+              'Coins are prepaid credit. They cannot be exchanged back into money or moved to another account.',
+              'When a membership lapses, ad-free reading and member perks stop — chapters you already unlocked stay unlocked.',
+            ],
+          },
+          {
+            heading: '4. Writer earnings',
+            body: [
+              'Writers receive 70% of each sale. Withdrawals need a verified PAN (KYC) and a balance of at least 100 coins.',
+              'Earnings can be withheld for plagiarism, copyright infringement or misleading content.',
+            ],
+          },
+          {
+            heading: '5. What is not allowed',
+            body: [
+              'Child sexual abuse material, threats, hate speech, non-consensual personal data and illegal activity are not allowed.',
+              'Reports are reviewed; repeat violations can close an account.',
+            ],
+          },
+          {
+            heading: '6. Changes',
+            body: ['This page shows a new date whenever the terms change. Big changes are announced in the app.'],
+          },
+        ],
+      },
+      privacy: {
+        title: 'Privacy policy',
+        updated: 'Last updated 24 November 2026',
+        sections: [
+          {
+            heading: '1. What we collect',
+            body: [
+              'To create an account: email or phone number, display name and language — plus birth date and gender if you choose to share them.',
+              'Reading and writing activity: chapters opened, coin history, comments, likes and shares. We need this to build your library and the writer analytics.',
+            ],
+          },
+          {
+            heading: '2. PAN and KYC',
+            body: [
+              'A writer PAN is never stored in the clear. We keep it encrypted and store a keyed hash so one PAN cannot join two accounts. Screens show only the last four characters.',
+            ],
+          },
+          {
+            heading: '3. Payments',
+            body: [
+              'Payments run through Razorpay. Card and UPI details never reach Qisso servers — only the order id and the payment status do.',
+            ],
+          },
+          {
+            heading: '4. Advertising',
+            body: [
+              'Free readers see ads. For each ad we record only that a placement was shown, never who saw it, and we do not sell your identity.',
+              'An ad-free membership stops both the ads and that counting.',
+            ],
+          },
+          {
+            heading: '5. Your choices',
+            body: [
+              'You can view, correct or delete your information. Deleting an account removes stories, comments and messages; ledger entries stay for legal reasons.',
+              'Ask Meera in the app or write to privacy@qisso.app.',
+            ],
+          },
+        ],
+      },
+    },
+  };
+
+export function Legal({ doc }: { doc: Doc }) {
+  const { locale } = usePrefs();
+  const copy = COPY[locale === 'hi' ? 'hi' : 'en'][doc];
+
+  return (
+    <div className="min-h-screen bg-ink-50">
+      <div className="mx-auto max-w-2xl px-4 py-10">
+      <Link to="/" className="text-xs text-ink-400 hover:text-ink-700">
+        ← Qisso
+      </Link>
+      <h1 className="mt-3 font-display text-2xl font-semibold text-ink-900">{copy.title}</h1>
+      <p className="mt-1 text-xs text-ink-400">{copy.updated}</p>
+      <div className="mt-6 space-y-5">
+        {copy.sections.map((section) => (
+          <section key={section.heading}>
+            <h2 className="text-sm font-semibold text-ink-800">{section.heading}</h2>
+            {section.body.map((paragraph) => (
+              <p key={paragraph} className="mt-1.5 text-sm leading-relaxed text-ink-600">
+                {paragraph}
+              </p>
+            ))}
+          </section>
+        ))}
+      </div>
+      <div className="mt-8 flex gap-4 text-xs">
+        <Link to="/terms" className="text-saffron-600 underline">
+          {COPY[locale === 'hi' ? 'hi' : 'en'].terms.title}
+        </Link>
+        <Link to="/privacy" className="text-saffron-600 underline">
+          {COPY[locale === 'hi' ? 'hi' : 'en'].privacy.title}
+        </Link>
+      </div>
+      </div>
+    </div>
+  );
+}

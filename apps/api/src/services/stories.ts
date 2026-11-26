@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/db.js';
+import { isFreeTierChapter } from './chapterAccess.js';
 import { notFound } from '../lib/errors.js';
 import { randomId } from '../lib/crypto.js';
 
@@ -47,13 +48,13 @@ export async function findStoryOrThrow(id: string) {
 export async function refreshStoryCounters(storyId: string): Promise<void> {
   const chapters = await prisma.chapter.findMany({
     where: { storyId, status: 'PUBLISHED' },
-    select: { isPremium: true },
+    select: { isPremium: true, index: true },
   });
   await prisma.story.update({
     where: { id: storyId },
     data: {
       chapterCount: chapters.length,
-      freeChapterCount: chapters.filter((c) => !c.isPremium).length,
+      freeChapterCount: chapters.filter((c) => !c.isPremium || isFreeTierChapter(c.index)).length,
     },
   });
 }

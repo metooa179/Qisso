@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { LANGUAGES } from '@qisso/shared';
+import { LANGUAGES, SYSTEM_LANGUAGES } from '@qisso/shared';
 import { Icon } from '../components/Icon';
 import { MeeraAvatar } from '../components/SupportBot';
 import { Alert } from '../components/UI';
@@ -53,7 +53,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
   const requestCode = () =>
     guard(async () => {
       if (!/^[0-9]{10}$/.test(phone)) {
-        setError('10 अंकों का मोबाइल नंबर डालें');
+        setError(t('invalidPhone'));
         return;
       }
       const challenge = await api.requestPhoneCode(phone);
@@ -92,14 +92,13 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
           src="/qisso-cover.svg"
           alt=""
           className="h-full w-full object-cover object-center"
-          fetchPriority="high"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[#0b0b0d] via-[#0b0b0d]/25 to-transparent lg:bg-gradient-to-r lg:from-transparent lg:via-[#0b0b0d]/10 lg:to-[#0b0b0d]" />
         <div className="absolute inset-x-4 bottom-3 sm:inset-x-6 lg:inset-x-10 lg:bottom-10">
           <p className="font-display text-lg font-semibold sm:text-xl lg:text-3xl">{t('appName')}</p>
           <p className="mt-1 text-[11px] text-white/80 sm:text-xs lg:text-sm">{t('tagline')}</p>
           <p className="mt-1 hidden text-[11px] text-white/55 sm:block">
-            14 भाषाएँ · हज़ारों कहानियाँ · मुफ़्त पढ़ें
+            {LANGUAGES.length} {t('languagesCount')} · {t('storiesCount')} · {t('readFree')}
           </p>
         </div>
       </div>
@@ -113,9 +112,9 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
               value={locale}
               onChange={(event) => setLocale(event.target.value as typeof locale)}
               className="bg-transparent text-xs outline-none [&>option]:text-night-950"
-              aria-label="भाषा"
+              aria-label={t('language')}
             >
-              {LANGUAGES.map((language) => (
+              {SYSTEM_LANGUAGES.map((language) => (
                 <option key={language.code} value={language.code}>
                   {language.label}
                 </option>
@@ -125,7 +124,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
         </div>
 
         <div className="mt-10 flex flex-col items-center text-center">
-          <span className="grid h-20 w-20 place-items-center rounded-full bg-[#d81f26] font-display text-4xl font-semibold text-white shadow-[0_10px_40px_rgba(216,31,38,0.45)]">
+          <span className="grid h-20 w-20 place-items-center rounded-full bg-[#14b8d0] font-display text-4xl font-semibold text-[#04191d] shadow-[0_10px_40px_rgba(20,184,208,0.35)]">
             Q
           </span>
           <h1 className="mt-6 font-display text-[26px] font-semibold leading-tight">
@@ -215,7 +214,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
                 disabled={busy}
                 className="w-full rounded-xl bg-[#14b8d0] py-3 text-sm font-semibold text-[#04191d] disabled:opacity-50"
               >
-                {busy ? t('publishing') : t('sendCode')}
+                {busy ? t('sendingCode') : t('sendCode')}
               </button>
               <button type="button" onClick={() => setStep('welcome')} className="w-full py-1 text-xs text-white/60">
                 {t('back')}
@@ -232,7 +231,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
               }}
             >
               <p className="text-left text-xs text-white/60">
-                {phone} पर भेजा गया 6 अंकों का कोड डालें
+                +91 {phone} · {t('otpSentNote')}
               </p>
               <input
                 value={otp}
@@ -244,8 +243,8 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
               />
               {devCode && (
                 <p className="rounded-lg bg-white/5 px-3 py-2 text-left text-[11px] text-white/60">
-                  डेमो कोड: <span className="font-semibold text-white">{devCode}</span> (लाइव ऐप में SMS
-                  से आएगा)
+                  {t('demoCode')}: <span className="font-semibold text-white">{devCode}</span> ·{' '}
+                  {t('demoCodeHint')}
                 </p>
               )}
               <button
@@ -253,7 +252,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
                 disabled={busy}
                 className="w-full rounded-xl bg-[#14b8d0] py-3 text-sm font-semibold text-[#04191d] disabled:opacity-50"
               >
-                {busy ? t('publishing') : t('verifyCode')}
+                {busy ? t('verifying') : t('verifyCode')}
               </button>
               <button type="button" onClick={() => setStep('phone')} className="w-full py-1 text-xs text-white/60">
                 {t('changeNumber')}
@@ -333,25 +332,24 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
 
         <div className="mt-6 flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
           <MeeraAvatar size={36} />
-          <p className="text-[11px] leading-relaxed text-white/60">
-            मदद चाहिए? <span className="font-semibold text-white/85">मीरा</span> से पूछें — कॉइन,
-            मेंबरशिप, प्राइवेसी या कहानी लिखने के बारे में। साइन इन के बाद नीचे दाईं ओर मीरा मिलेंगी।
-          </p>
+          <p className="text-[11px] leading-relaxed text-white/60">{t('authHelp')}</p>
         </div>
 
         <div className="mt-auto pt-8 text-center text-[11px] leading-relaxed text-white/50">
-          आगे बढ़कर, आप हमारी{' '}
+          {t('legalIntro')}{' '}
           <Link to="/terms" className="text-[#14b8d0]">
-            सेवा की शर्तों
+            {t('terms')}
           </Link>{' '}
-          और{' '}
+          ·{' '}
           <Link to="/privacy" className="text-[#14b8d0]">
-            गोपनीयता नीति
-          </Link>{' '}
-          से सहमत होते हैं।
-          <p className="mt-2 text-white/35">
-            डेमो: pathak@qisso.app · lekhak@qisso.app · admin@qisso.app — पासवर्ड qisso12345
-          </p>
+            {t('privacyPolicy')}
+          </Link>
+          {import.meta.env.DEV && (
+            <p className="mt-2 text-white/35">
+              {t('demoLogins')}: pathak@qisso.app · lekhak@qisso.app · admin@qisso.app —
+              qisso12345
+            </p>
+          )}
         </div>
         </div>
       </div>

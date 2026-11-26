@@ -1,12 +1,13 @@
 import type { FastifyInstance } from 'fastify';
-import { createChapterSchema, updateChapterSchema } from '@qisso/shared';
+import { CHAPTER_ACCESS, createChapterSchema, updateChapterSchema } from '@qisso/shared';
 import { decrypt, encrypt } from '../lib/crypto.js';
 import { loadUserFromRequest } from '../lib/auth.js';
 import { prisma } from '../lib/db.js';
-import { conflict, forbidden, notFound, paymentRequired } from '../lib/errors.js';
+import { conflict, forbidden, notFound, paymentRequired, tooManyRequests } from '../lib/errors.js';
 import { parse, wordCount } from '../lib/http.js';
 import { refreshStoryCounters } from '../services/stories.js';
 import { recordAuthorEarning } from '../services/coins.js';
+import { isFreeTierChapter, resolveChapterAccess } from '../services/chapterAccess.js';
 
 export async function chapterRoutes(app: FastifyInstance): Promise<void> {
   app.post('/stories/:storyId/chapters', async (req, reply) => {
@@ -23,13 +24,15 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
       orderBy: { index: 'desc' },
       select: { index: true },
     });
-    const isPremium = input.coinPrice > 0;
+    // Chapters inside the free window stay free even if a price was typed in.
+    const index = (last?.index ?? 0) + 1;
+    const isPremium = !isFreeTierChapter(index) && input.coinPrice > 0;
     const now = new Date();
 
     const chapter = await prisma.chapter.create({
       data: {
         storyId,
-        index: (last?.index ?? 0) + 1,
+        index,
         title: input.title,
         body: isPremium ? null : input.body,
         isPremium,
@@ -73,7 +76,7 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
     if (chapter.story.authorId !== auth.id && auth.role !== 'ADMIN') throw forbidden();
 
     const nextPrice = input.coinPrice ?? chapter.coinPrice;
-    const isPremium = nextPrice > 0;
+    const isPremium = !isFreeTierChapter(chapter.index) && nextPrice > 0;
     const bodyChanged = input.body !== undefined;
     const encrypted = bodyChanged && isPremium ? encrypt(input.body!) : null;
 
@@ -146,15 +149,11 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
     });
     if (!chapter || chapter.status !== 'PUBLISHED') throw notFound('Chapter not found');
 
-    const isAuthor = viewer?.id === chapter.story.authorId;
-    const isAdmin = viewer?.role === 'ADMIN';
-    const unlock = viewer
-      ? await prisma.unlock.findUnique({
-          where: { userId_chapterId: { userId: viewer.id, chapterId: chapter.id } },
-        })
-      : null;
-
-    const unlocked = !chapter.isPremium || isAuthor || isAdmin || Boolean(unlock);
+    const access = await resolveChapterAccess(chapter, {
+      viewer,
+      authorId: chapter.story.authorId,
+    });
+    const unlocked = access.unlocked;
 
     const neighbours = await prisma.chapter.findMany({
       where: { storyId, status: 'PUBLISHED' },
@@ -186,6 +185,9 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
       coinPrice: chapter.coinPrice,
       isUnlocked: unlocked,
       locked: !unlocked,
+      isFreeTier: access.isFreeTier,
+      unlockedWith: access.unlockedWith,
+      freeAt: access.freeAt?.toISOString() ?? null,
       nextChapterIndex: neighbours[position + 1]?.index ?? null,
       previousChapterIndex: neighbours[position - 1]?.index ?? null,
       storySlug: chapter.story.slug,
@@ -203,19 +205,27 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
       include: { story: { select: { authorId: true } } },
     });
     if (!chapter || chapter.status !== 'PUBLISHED') throw notFound('Chapter not found');
-    if (!chapter.isPremium) throw conflict('chapter_is_free', 'This chapter is already free');
+    if (!chapter.isPremium || isFreeTierChapter(chapter.index)) {
+      throw conflict('chapter_is_free', 'This chapter is already free');
+    }
 
     const existing = await prisma.unlock.findUnique({
       where: { userId_chapterId: { userId: auth.id, chapterId: id } },
     });
     if (existing) {
       const wallet = await prisma.wallet.findUniqueOrThrow({ where: { userId: auth.id } });
-      return { unlocked: true, coinsSpent: existing.coinsSpent, wallet: walletView(wallet) };
+      return {
+        unlocked: true,
+        coinsSpent: existing.coinsSpent,
+        unlockedWith: existing.method,
+        freeAt: null,
+        wallet: walletView(wallet),
+      };
     }
 
     if (chapter.story.authorId === auth.id) {
       const wallet = await prisma.wallet.findUniqueOrThrow({ where: { userId: auth.id } });
-      return { unlocked: true, coinsSpent: 0, wallet: walletView(wallet) };
+      return { unlocked: true, coinsSpent: 0, unlockedWith: null, freeAt: null, wallet: walletView(wallet) };
     }
 
     const price = chapter.coinPrice;
@@ -233,7 +243,9 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
         }
 
         const updatedWallet = await tx.wallet.findUniqueOrThrow({ where: { userId: auth.id } });
-        await tx.unlock.create({ data: { userId: auth.id, chapterId: id, coinsSpent: price } });
+        await tx.unlock.create({
+          data: { userId: auth.id, chapterId: id, coinsSpent: price, method: 'COINS' },
+        });
         await tx.coinTransaction.create({
           data: {
             userId: auth.id,
@@ -253,15 +265,87 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
         return updatedWallet;
       });
 
-      return { unlocked: true, coinsSpent: price, wallet: walletView(wallet) };
+      return {
+        unlocked: true,
+        coinsSpent: price,
+        unlockedWith: 'COINS',
+        freeAt: null,
+        wallet: walletView(wallet),
+      };
     } catch (error) {
       // Two taps racing each other: the unique unlock row wins, the second is a no-op.
       if (isUniqueViolation(error)) {
+        const won = await prisma.unlock.findUnique({
+          where: { userId_chapterId: { userId: auth.id, chapterId: id } },
+        });
+        if (!won) throw conflict('unlock_conflict', 'Unlock could not be completed. Try again.');
         const wallet = await prisma.wallet.findUniqueOrThrow({ where: { userId: auth.id } });
-        return { unlocked: true, coinsSpent: price, wallet: walletView(wallet) };
+        return {
+          unlocked: true,
+          coinsSpent: won.coinsSpent,
+          unlockedWith: won.method,
+          freeAt: null,
+          wallet: walletView(wallet),
+        };
       }
       throw error;
     }
+  });
+
+  /**
+   * Rewarded-ad unlock. The client plays an ad, then calls this; the server
+   * records the impression and grants access. There is no ad network callback
+   * to verify against, so a daily cap keeps the loop from being free money.
+   */
+  app.post('/chapters/:id/unlock/ad', async (req) => {
+    const auth = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+
+    const chapter = await prisma.chapter.findUnique({
+      where: { id },
+      include: { story: { select: { authorId: true } } },
+    });
+    if (!chapter || chapter.status !== 'PUBLISHED') throw notFound('Chapter not found');
+    if (!chapter.isPremium || isFreeTierChapter(chapter.index)) {
+      throw conflict('chapter_is_free', 'This chapter is already free');
+    }
+
+    const existing = await prisma.unlock.findUnique({
+      where: { userId_chapterId: { userId: auth.id, chapterId: id } },
+    });
+
+    if (!existing) {
+      const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const adUnlocks = await prisma.unlock.count({
+        where: { userId: auth.id, method: 'AD', createdAt: { gte: since } },
+      });
+      if (adUnlocks >= CHAPTER_ACCESS.adUnlocksPerDay) {
+        throw tooManyRequests('Daily ad unlocks are used up. Try again in 24 hours.');
+      }
+
+      try {
+        await prisma.$transaction([
+          prisma.adImpression.create({
+            data: { placement: 'rewarded', storyId: chapter.storyId, userId: auth.id },
+          }),
+          prisma.unlock.create({
+            data: { userId: auth.id, chapterId: id, coinsSpent: 0, method: 'AD' },
+          }),
+        ]);
+      } catch (error) {
+        // Two taps racing each other: the first unlock row wins.
+        if (!isUniqueViolation(error)) throw error;
+      }
+    }
+
+    const wallet = await prisma.wallet.findUniqueOrThrow({ where: { userId: auth.id } });
+    return {
+      unlocked: true,
+      coinsSpent: existing?.coinsSpent ?? 0,
+      unlockedWith: existing?.method ?? 'AD',
+      freeAt: null,
+      wallet: walletView(wallet),
+    };
   });
 }
 

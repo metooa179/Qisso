@@ -7,7 +7,7 @@ Repository notes for future sessions on the Qisso monorepo.
 ```bash
 npm install
 npm run build -w @qisso/shared   # required before typechecking any client
-npm test                         # API suite, 87 tests, real Fastify + SQLite
+npm test                         # API suite, 114 tests, real Fastify + SQLite
 npm run typecheck                # all workspaces
 npm run db:push && npm run db:seed
 npm run dev:api                  # :4000
@@ -103,9 +103,21 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   because the project is not composite.
 - Tailwind only picks up classes from files it has already scanned; after adding a new component or
   utility class to a running `vite` dev server, restart it, otherwise the class silently misses.
+- Known gap: `POST /membership` activates a paid tier with no payment step, while coin packs go
+  through `/payments/orders` + webhook/verify. Membership must move behind the same order flow
+  before launch.
 - Long heredocs in one shell call can be truncated, leaving a file untouched. Verify with `grep`
   after writing large files.
 - `ALLOW_DEV_PAYMENTS` gates `POST /payments/dev-capture`; keep it off in production.
+- `@fastify/rate-limit` rewrites every 429 body into `{statusCode:429,error:'Too Many Requests'}`,
+  which the global error handler turns into a 500 `internal_error`. `buildApp` therefore registers an
+  `onSend` hook that restores the `{error:{code:'rate_limited'}}` envelope; keep it above the plugins.
+- Bulk QA against one machine trips the 600/min per-IP budget, after which *every* endpoint answers
+  429 for the rest of the window. Wait it out instead of reading those as real failures.
+- Ad-free is derived, never stored: `toPublicUser` reads `user.membership` and sets
+  `PublicUser.adFree`, so any query feeding a session response needs `include: { membership: true }`
+  (login, register, phone/social sign-in, `GET /me`, `PATCH /me`). Without it a paying member keeps
+  seeing ads.
 - Theme palettes (`:root` / `html[data-theme=...]`) must live in `apps/web/public/theme.css`, not in
   `src/styles.css`. Tailwind inlines custom properties it sees while compiling a stylesheet, which
   freezes every `rgb(var(--ink-*))` utility to whichever palette was in scope at build time — theme
@@ -120,12 +132,67 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   CTA links to. After a successful post the reader sees the gift card in place of the CTA.
 - `GET /stories/:slug/similar` powers the "you may also like" shelf (same category, then same
   language, then popularity), excluding the current story and the viewer's own drafts.
+- Two language picks, kept strictly apart. `locale` = **system language** (interface), and only
+  `SYSTEM_LANGUAGES` (hi, en) may be offered for it — those are the only two locales with real UI
+  strings. `contentLocale` = **rachana language**, the language a writer writes in and a reader
+  browses by; it accepts the 12 of `CONTENT_LANGUAGES` (hi, en + bn, gu, kn, ml, mr, or, pa, ta, te,
+  ur). `LANGUAGES` keeps Assamese and Sanskrit so old stories still render, but they are no longer
+  offered for new writing. Never render one picker from the other's list: a Marathi interface would
+  silently fall back to English on every string.
+- Both picks live in one sheet (`apps/web/src/components/LanguageSheet.tsx`): two pills for the app,
+  a two-column oval grid with the native name over the English name for the writing. Header globe and
+  Settings both call `openLanguageSheet()`, which fires `qisso:language-open`; `Layout` owns the only
+  instance. Keep the two section styles distinct — they are different questions.
+- Meera speaks every writing language. `BOT_SCRIPTS` in `apps/api/src/services/supportCopy.ts` holds
+  one block per locale (greeting, fallback, question chips, replies, action labels); `/support/chat`
+  takes `locale`, `/support/faq?locale=` serves localized topics. Replies carry `{packs}`,
+  `{maxPrice}`, `{share}` placeholders so prices come from `ECONOMY`, and the bot test asserts the
+  membership tiers still quote `MEMBERSHIP_PLANS`. Add a locale by adding a block — the request
+  schema, chip matching and the chip keymap all derive from `BOT_SCRIPTS`. The reader's writing
+  language is the default; `qisso.botLocale` remembers a deliberate pick.
 - UI language lives in `PrefsProvider`; `t()` comes from `@qisso/shared/i18n` (hi + en complete,
   other languages fall back to English). Category names and relative dates do not go through `t()`
   — they read `setLabelLocale()` from `apps/web/src/lib/format.ts`, so keep it in sync in `prefs.tsx`.
+- **English is the default** (`DEFAULT_LOCALE` in `packages/shared/src/constants.ts`, mirrored by the
+  Prisma `User.locale` / `contentLocale` defaults and the mobile screens). Hindi is a saved choice,
+  never a fallback: `readLocale()`/`readContentLocale()` in `prefs.tsx` fall back to `DEFAULT_LOCALE`.
+- `t()` takes optional `{name}` vars: `t('unlockFor', { price: 120 })`. Keep placeholders in the
+  string table, never build sentences by concatenating translated fragments.
+- The hi and en tables must carry the same key set (`apps/api/test/i18n.test.ts`). A key added to one
+  block only fails the suite.
+- Migrated to `t()` so far: Layout chrome, SupportBot, Home (Discover), Feed, Library,
+  Notifications, Profile, Wallet, Settings, Auth, Reader, StoryPage, 404. Still hard-code Hindi
+  copy: Account, Membership, Dashboard, WriterDashboard, StoryEditor, Chat, Admin, Legal,
+  GiftSheet — migrate one page per change, adding the hi and en keys together.
 - Header carries the wallet chip (`बटुआ` + balance, top row); the bottom nav ends with Profile.
+- `Layout` owns every global action (notifications, search, wallet, theme, language, avatar menu), so
+  pages must not repeat them in their own title rows. The header keeps one right-aligned control
+  cluster (`ml-auto`, `gap-1.5 sm:gap-2`, `h-8 sm:h-9` controls) so it stays true from 320 px up;
+  measure at 320/390/768/1280 after touching it. The ad-free pill is `hidden md:flex` and centres
+  itself with `mx-auto`.
 - Reader palette variables are keyed to `data-reader-theme` on `.reader-shell`, not to the app
   theme; the shell keeps an ink-token fallback so every app theme gets a paper. Surfaces inside the
   reader must tint from `currentColor` (see the ad slot) because app ink tokens are inverted there.
 - `.btn-primary` uses the accent scale (`saffron-*` → `--accent-*`), so CTAs follow the theme. Coral
   is reserved for errors, likes and destructive actions.
+- The "For you" feed is X's open-source home-mixer pipeline ported to stories: pure math lives in
+  `packages/shared/src/ranking.ts` (light rank → heavy rank → `OON_SCALE` 0.75 → author diversity
+  discount 0.5/0.25 → author cap), DB plumbing in `apps/api/src/services/ranking.ts`, route
+  `GET /feed/for-you`. The heavy ranker weights and the two post-processing factors are the real
+  values from `twitter/the-algorithm`; the engagement "predictions" are Bayesian-smoothed rates over
+  reads because Qisso has no model service. Keep tuning knobs in the exported config objects, never
+  inline, and keep the pipeline pure so `apps/api/test/ranking.test.ts` can drive it without a DB.
+  A catalogue with fewer than three authors drops the two-per-author cap, otherwise a thin seed DB
+  returns two stories.
+- Chapter access is one rule in one place: `apps/api/src/services/chapterAccess.ts` reads
+  `CHAPTER_ACCESS` from `@qisso/shared` (chapters 1-10 always free). A chapter is premium only when
+  `index > freeChapters` **and** `coinPrice > 0`; every read, list, counter and badge goes through
+  that service, so never compare an index to a literal. Locked reads return the paywall payload
+  (`locked`, `freeAt`, `nextChapterIndex`) and the free clock lives in `ChapterUnlockWait`.
+  Unlocks have three methods (`COINS`, `AD`, `WAIT`) recorded on `Unlock.method`; the rewarded-ad
+  route enforces a daily cap. Seeds pad the first demo story to `freeChapters + 2` chapters, otherwise
+  every seeded chapter is free and the paywall is untestable by hand.
+- One coin is one rupee everywhere: `ECONOMY.coinValueInPaise` is the only rate, surfaced as
+  `coinRupees()` in `apps/web/src/lib/format.ts`. Never derive a ₹ figure from a pack price — the
+  wallet once multiplied the balance by 0.825 (the 120-pack rate) while the profile row used ₹1, so
+  the same balance showed two values. Pack prices stay pack-local (`₹0.82/coin` on the card only).

@@ -1,4 +1,5 @@
-import type { Chapter, Story, User } from '@prisma/client';
+import type { Chapter, Membership, Story, User } from '@prisma/client';
+import { isFreeTierChapter } from '../services/chapterAccess.js';
 
 export interface PublicUserView {
   id: string;
@@ -6,6 +7,7 @@ export interface PublicUserView {
   displayName: string;
   role: string;
   locale: string;
+  contentLocale: string;
   avatarUrl: string | null;
   phone: string | null;
   birthDate: string | null;
@@ -13,16 +15,28 @@ export interface PublicUserView {
   verified: boolean;
   verifiedTier: string | null;
   messagePrivacy: string;
+  adFree: boolean;
   createdAt: string;
 }
 
-export function toPublicUser(user: User): PublicUserView {
+/** A paid tier only stops ads while it is both ACTIVE and unexpired. */
+export function isAdFree(membership: Membership | null | undefined): boolean {
+  return Boolean(
+    membership && membership.status === 'ACTIVE' && membership.expiresAt.getTime() > Date.now(),
+  );
+}
+
+export function toPublicUser(
+  user: User,
+  membership?: Membership | null,
+): PublicUserView {
   return {
     id: user.id,
     email: user.email,
     displayName: user.displayName,
     role: user.role,
     locale: user.locale,
+    contentLocale: user.contentLocale,
     avatarUrl: user.avatarUrl,
     phone: user.phone,
     birthDate: user.birthDate,
@@ -30,6 +44,7 @@ export function toPublicUser(user: User): PublicUserView {
     verified: user.verified,
     verifiedTier: user.verifiedTier ?? null,
     messagePrivacy: user.messagePrivacy ?? 'EVERYONE',
+    adFree: isAdFree(membership),
     createdAt: user.createdAt.toISOString(),
   };
 }
@@ -71,6 +86,7 @@ export function toStorySummary(
 }
 
 export function toChapterSummary(chapter: Chapter, isUnlocked: boolean) {
+  const isFreeTier = isFreeTierChapter(chapter.index);
   return {
     id: chapter.id,
     index: chapter.index,
@@ -78,7 +94,8 @@ export function toChapterSummary(chapter: Chapter, isUnlocked: boolean) {
     isPremium: chapter.isPremium,
     coinPrice: chapter.coinPrice,
     status: chapter.status,
-    isUnlocked: !chapter.isPremium || isUnlocked,
+    isUnlocked: isFreeTier || !chapter.isPremium || isUnlocked,
+    isFreeTier,
     wordCount: chapter.wordCount,
     publishedAt: chapter.publishedAt?.toISOString() ?? null,
   };

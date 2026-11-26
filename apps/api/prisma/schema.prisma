@@ -10,26 +10,29 @@ datasource db {
 }
 
 model User {
-  id           String    @id @default(cuid())
-  email        String    @unique
-  passwordHash String
-  displayName  String
-  role         String    @default("READER") // READER | WRITER | ADMIN
-  locale       String    @default("hi")
-  avatarUrl    String?
-  phone        String?
-  birthDate    String?
-  gender       String?
-  banned       Boolean   @default(false)
+  id             String    @id @default(cuid())
+  email          String    @unique
+  passwordHash   String
+  displayName    String
+  role           String    @default("READER") // READER | WRITER | ADMIN
+  // Interface language: hi | en only.
+  locale         String    @default("en")
+  // Rachana language: the language this account writes and reads stories in.
+  contentLocale  String    @default("en")
+  avatarUrl      String?
+  phone          String?
+  birthDate      String?
+  gender         String?
+  banned         Boolean   @default(false)
   // Blue tick: granted by admins to authors with a verified identity.
-  verified     Boolean   @default(false)
-  verifiedAt   DateTime?
+  verified       Boolean   @default(false)
+  verifiedAt     DateTime?
   // Tick colour — SILVER | GOLD | DIAMOND. Null means no tick.
-  verifiedTier String?
+  verifiedTier   String?
   // Who may open a direct message thread with this account.
-  messagePrivacy String @default("EVERYONE") // EVERYONE | FOLLOWERS | NOBODY
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  messagePrivacy String    @default("EVERYONE") // EVERYONE | FOLLOWERS | NOBODY
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   wallet        Wallet?
   kyc           Kyc?
@@ -37,13 +40,14 @@ model User {
   likes         Like[]
   ratings       Rating[]
   comments      Comment[]
-  following     Follow[]          @relation("Follower")
-  followers     Follow[]          @relation("Following")
+  following     Follow[]            @relation("Follower")
+  followers     Follow[]            @relation("Following")
   unlocks       Unlock[]
+  chapterWaits  ChapterUnlockWait[]
   coinTx        CoinTransaction[]
   orders        PaymentOrder[]
-  giftsSent     Gift[]            @relation("GiftSender")
-  giftsReceived Gift[]            @relation("GiftAuthor")
+  giftsSent     Gift[]              @relation("GiftSender")
+  giftsReceived Gift[]              @relation("GiftAuthor")
   earnings      AuthorEarning[]
   payouts       PayoutRequest[]
   reports       Report[]
@@ -161,10 +165,11 @@ model Chapter {
   updatedAt   DateTime  @updatedAt
   publishedAt DateTime?
 
-  story       Story          @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  story       Story               @relation(fields: [storyId], references: [id], onDelete: Cascade)
   premiumBody PremiumBody?
   unlocks     Unlock[]
   progress    ReadProgress[]
+  waits       ChapterUnlockWait[]
 
   @@unique([storyId, index])
   @@index([storyId, status])
@@ -186,7 +191,24 @@ model Unlock {
   userId     String
   chapterId  String
   coinsSpent Int
+  /// COINS | AD | WAIT — how the reader got past the paywall.
+  method     String   @default("COINS")
   createdAt  DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, chapterId])
+  @@index([chapterId])
+}
+
+// The free-unlock clock: a reader who opens a locked chapter starts a countdown
+// and the chapter opens on its own once CHAPTER_ACCESS.autoFreeAfterHours pass.
+model ChapterUnlockWait {
+  id        String   @id @default(cuid())
+  userId    String
+  chapterId String
+  startedAt DateTime @default(now())
 
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)

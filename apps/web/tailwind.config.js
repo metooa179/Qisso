@@ -43,6 +43,11 @@ export default {
           500: 'rgb(var(--gold-500) / <alpha-value>)',
           600: 'rgb(var(--gold-600) / <alpha-value>)',
         },
+        // Status green: live chapters, included perks, verified steps.
+        leaf: {
+          400: 'rgb(var(--leaf-400) / <alpha-value>)',
+          600: 'rgb(var(--leaf-600) / <alpha-value>)',
+        },
         night: {
           800: 'rgb(var(--night-800) / <alpha-value>)',
           900: 'rgb(var(--night-900) / <alpha-value>)',

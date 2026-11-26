@@ -11,6 +11,7 @@ interface AuthValue {
     password: string;
     displayName: string;
     locale?: string;
+    contentLocale?: string;
   }): Promise<void>;
   signOut(): Promise<void>;
   refresh(): Promise<void>;

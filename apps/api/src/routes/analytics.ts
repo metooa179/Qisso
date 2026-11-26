@@ -1,17 +1,10 @@
 import type { FastifyInstance } from 'fastify';
+import { AD_PLACEMENTS, ADS } from '@qisso/shared';
 import { prisma } from '../lib/db.js';
 import { loadUserFromRequest } from '../lib/auth.js';
 import { badRequest, notFound } from '../lib/errors.js';
 
 const DAY = 24 * 60 * 60 * 1000;
-const AD_PLACEMENTS = [
-  'list-banner',
-  'story-sidebar',
-  'chapter-end',
-  'interstitial',
-  'feed-inline',
-  'bot-inline',
-] as const;
 
 export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
   /** Public share counter. Accepts a story id or slug so the reader can call it directly. */
@@ -155,7 +148,10 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
     const body = (req.body ?? {}) as { placement?: string; storyId?: string; network?: string };
     const placement = body.placement ?? '';
     if (!AD_PLACEMENTS.includes(placement as (typeof AD_PLACEMENTS)[number])) {
-      throw badRequest('unknown_placement', 'Unknown ad placement');
+      throw badRequest(
+        'unknown_placement',
+        `Unknown ad placement. Use one of: ${AD_PLACEMENTS.join(', ')}`,
+      );
     }
     const viewer = await loadUserFromRequest(req);
 
@@ -174,6 +170,6 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
   app.get('/ads/config', async () => ({
     placements: AD_PLACEMENTS,
     adsenseClient: process.env.VITE_ADSENSE_CLIENT ?? null,
-    interstitialEvery: 3,
+    interstitialEvery: ADS.interstitialEveryNChapters,
   }));
 }

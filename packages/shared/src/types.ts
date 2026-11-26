@@ -6,6 +6,7 @@ import type {
   Role,
   StoryStatus,
   TickTier,
+  UnlockMethod,
 } from './constants.js';
 
 export interface PublicUser {
@@ -13,7 +14,10 @@ export interface PublicUser {
   email: string;
   displayName: string;
   role: Role;
+  /** Interface language (Hindi or English). */
   locale: LanguageCode;
+  /** Rachana language — what this account writes in and prefers to read. */
+  contentLocale: LanguageCode;
   avatarUrl: string | null;
   phone: string | null;
   birthDate: string | null;
@@ -24,6 +28,8 @@ export interface PublicUser {
   verifiedTier: TickTier | null;
   /** Who may open a direct message thread with this account. */
   messagePrivacy: MessagePrivacy;
+  /** True while a paid membership is active — those readers see no ads. */
+  adFree: boolean;
   createdAt: string;
 }
 
@@ -97,6 +103,8 @@ export interface ChapterSummary {
   coinPrice: number;
   status: ChapterStatus;
   isUnlocked: boolean;
+  /** True for the free opening chapters that ignore `coinPrice`. */
+  isFreeTier: boolean;
   wordCount: number;
   publishedAt: string | null;
 }
@@ -121,6 +129,15 @@ export interface ChapterContent {
   isUnlocked: boolean;
   /** True when the body is withheld because the chapter is locked. */
   locked: boolean;
+  /** First `CHAPTER_ACCESS.freeChapters` chapters are free whatever the price. */
+  isFreeTier: boolean;
+  /** How the reader got in, when they are in: coins, a rewarded ad, or the wait. */
+  unlockedWith: UnlockMethod | null;
+  /**
+   * When the chapter opens for free on its own. Present for a signed-in reader
+   * looking at a locked chapter; the clock starts on their first locked visit.
+   */
+  freeAt: string | null;
   nextChapterIndex: number | null;
   previousChapterIndex: number | null;
   storySlug: string;
@@ -339,13 +356,7 @@ export interface AuthorAnalytics {
   adPlacements: Array<{ placement: string; impressions: number }>;
 }
 
-export type AdPlacement =
-  | 'list-banner'
-  | 'story-sidebar'
-  | 'chapter-end'
-  | 'interstitial'
-  | 'feed-inline'
-  | 'bot-inline';
+export type { AdPlacement } from './constants.js';
 
 export interface AdStats {
   total: number;

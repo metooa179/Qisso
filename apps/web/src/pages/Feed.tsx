@@ -87,9 +87,11 @@ export function Feed() {
   const [draft, setDraft] = useState('');
   const [posting, setPosting] = useState(false);
   const [commentDraft, setCommentDraft] = useState<Record<string, string>>({});
-  const [media, setMedia] = useState<{ url: string; kind: 'image' | 'video'; local: string } | null>(
-    null,
-  );
+  const [media, setMedia] = useState<{
+    url: string;
+    kind: 'image' | 'video';
+    local: string;
+  } | null>(null);
   const [uploading, setUploading] = useState(false);
   const imageInput = useRef<HTMLInputElement>(null);
   const videoInput = useRef<HTMLInputElement>(null);
@@ -131,11 +133,11 @@ export function Feed() {
   async function attachFile(file: File) {
     const isVideo = file.type.startsWith('video/');
     if (!isVideo && !file.type.startsWith('image/')) {
-      setError('सिर्फ़ फ़ोटो या वीडियो चुनें');
+      setError(t('mediaOnly'));
       return;
     }
     if (file.size > (isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES)) {
-      setError(isVideo ? 'वीडियो 8 MB तक ही चलेगा' : 'फ़ोटो 5 MB तक ही चलेगी');
+      setError(isVideo ? t('videoTooBig') : t('photoTooBig'));
       return;
     }
 
@@ -199,7 +201,11 @@ export function Feed() {
       setPosts((current) =>
         current.map((post) =>
           post.id === postId
-            ? { ...post, comments: [...post.comments, comment], commentCount: post.commentCount + 1 }
+            ? {
+                ...post,
+                comments: [...post.comments, comment],
+                commentCount: post.commentCount + 1,
+              }
             : post,
         ),
       );
@@ -211,28 +217,7 @@ export function Feed() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="font-display text-2xl font-semibold text-ink-900">अपडेट</h1>
-        <div className="flex items-center gap-2">
-          <Link
-            to="/membership"
-            className="grid h-9 w-9 place-items-center rounded-full bg-gold-500/15 text-gold-400"
-            aria-label="मेंबरशिप"
-          >
-            <Icon name="diamond" size={17} />
-          </Link>
-          <Link
-            to="/settings"
-            className="grid h-9 w-9 place-items-center rounded-full bg-ink-200 text-ink-700"
-            aria-label="सेटिंग्स"
-          >
-            <Icon name="palette" size={16} />
-          </Link>
-          <Link to="/profile" aria-label="प्रोफ़ाइल">
-            <Avatar name={user?.displayName ?? 'Q'} size={34} />
-          </Link>
-        </div>
-      </div>
+      <h1 className="font-display text-2xl font-semibold text-ink-900">{t('feedTitle')}</h1>
 
       <div className="grid grid-cols-3 border-b border-ink-200">
         {TABS.map((item) => (
@@ -266,7 +251,7 @@ export function Feed() {
               onClick={() => document.getElementById('post-composer')?.focus()}
               className="contents text-left"
             >
-              <RingAvatar onAdd label="पोस्ट जोड़ें" />
+              <RingAvatar onAdd label={t('addPost')} />
             </button>
             {circleAuthors.map((post) => (
               <RingAvatar
@@ -297,7 +282,12 @@ export function Feed() {
                 {media.kind === 'image' ? (
                   <img src={media.local} alt="" className="max-h-64 w-full object-contain" />
                 ) : (
-                  <video src={media.local} controls playsInline className="max-h-64 w-full bg-black" />
+                  <video
+                    src={media.local}
+                    controls
+                    playsInline
+                    className="max-h-64 w-full bg-black"
+                  />
                 )}
                 <button
                   onClick={() => setMedia(null)}
@@ -359,7 +349,7 @@ export function Feed() {
           </div>
 
           {posts.length === 0 ? (
-            <EmptyState title="अभी कोई पोस्ट नहीं" hint="पहली पोस्ट आपकी हो सकती है।" />
+            <EmptyState title={t('noPosts')} hint={t('noPostsHint')} />
           ) : (
             posts.map((post, index) => (
               <div key={post.id} className="space-y-4">
@@ -382,7 +372,7 @@ export function Feed() {
                           await api.deletePost(post.id).catch(() => undefined);
                           setPosts((current) => current.filter((row) => row.id !== post.id));
                         }}
-                        aria-label="पोस्ट हटाएँ"
+                        aria-label={t('removePost')}
                       >
                         ✕
                       </button>
@@ -426,7 +416,10 @@ export function Feed() {
                   {post.comments.length > 0 && (
                     <ul className="mt-2 space-y-1.5">
                       {post.comments.map((comment) => (
-                        <li key={comment.id} className="flex items-start gap-2 text-[12px] text-ink-600">
+                        <li
+                          key={comment.id}
+                          className="flex items-start gap-2 text-[12px] text-ink-600"
+                        >
                           <Avatar name={comment.author.displayName} size={22} />
                           <p className="min-w-0 flex-1">
                             <span className="mr-1 font-semibold text-ink-800">
@@ -443,12 +436,15 @@ export function Feed() {
                     <input
                       value={commentDraft[post.id] ?? ''}
                       onChange={(event) =>
-                        setCommentDraft((current) => ({ ...current, [post.id]: event.target.value }))
+                        setCommentDraft((current) => ({
+                          ...current,
+                          [post.id]: event.target.value,
+                        }))
                       }
                       onKeyDown={(event) => {
                         if (event.key === 'Enter') void sendComment(post.id);
                       }}
-                      placeholder="टिप्पणी लिखें…"
+                      placeholder={t('commentPlaceholder')}
                       className="field !rounded-full !py-1.5 text-xs"
                       maxLength={600}
                     />
@@ -457,7 +453,7 @@ export function Feed() {
                       onClick={() => void sendComment(post.id)}
                       disabled={!commentDraft[post.id]?.trim()}
                     >
-                      भेजें
+                      {t('send')}
                     </button>
                   </div>
                 </article>
@@ -469,10 +465,10 @@ export function Feed() {
       ) : tab === 'works' ? (
         <div className="space-y-3">
           <Link to="/write" className="btn-primary w-full py-2.5 text-sm">
-            नई रचना लिखें
+            {t('writeNewStory')}
           </Link>
           {works.length === 0 ? (
-            <EmptyState title="अभी कोई रचना नहीं" hint="अपनी पहली कहानी लिखकर शुरू करें।" />
+            <EmptyState title={t('noWorks')} hint={t('noWorksHint')} />
           ) : (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {works.map((story) => (
@@ -481,7 +477,7 @@ export function Feed() {
                   <div className="p-3">
                     <p className="truncate text-sm font-semibold text-ink-900">{story.title}</p>
                     <p className="mt-0.5 text-[11px] text-ink-500">
-                      {story.chapterCount} भाग · {story.readCount} व्यूज
+                      {t('partsViews', { parts: story.chapterCount, views: story.readCount })}
                     </p>
                   </div>
                 </Link>
@@ -500,8 +496,8 @@ export function Feed() {
                 <Icon name="crown" size={20} />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold">सुपरफैन चैटरूम</span>
-                <span className="block text-[11px] text-white/80">आपके सब्सक्राइब्ड चैटरूम</span>
+                <span className="block text-sm font-semibold">{t('superFanRoom')}</span>
+                <span className="block text-[11px] text-white/80">{t('superfanRoomHint')}</span>
               </span>
               <Icon name="chevronRight" size={18} />
             </Link>
@@ -528,7 +524,7 @@ export function Feed() {
                   <p className="mt-0.5 truncate text-[12px] text-ink-500">
                     {room.lastMessage
                       ? `${room.kind === 'PUBLIC' ? `${room.lastMessage.authorName}: ` : ''}${room.lastMessage.body}`
-                      : room.description ?? 'नई बातचीत शुरू करें'}
+                      : (room.description ?? t('newChat'))}
                   </p>
                 </div>
                 {room.unreadCount > 0 && (
@@ -539,13 +535,10 @@ export function Feed() {
               </Link>
             ))}
             {directRooms.length === 0 && (
-              <EmptyState title="कोई बातचीत नहीं" hint="किसी लेखक की प्रोफ़ाइल से संदेश शुरू करें।" />
+              <EmptyState title={t('noChats')} hint={t('noChatsHint')} />
             )}
           </div>
-          <p className="px-1 text-[11px] text-ink-400">
-            संदेश निजी हैं — सिर्फ़ आप और सामने वाला पढ़ सकता है। प्राइवेसी सेटिंग से तय करें कि आपको कौन
-            संदेश भेज सकता है।
-          </p>
+          <p className="px-1 text-[11px] text-ink-400">{t('chatPrivacyNote')}</p>
         </div>
       )}
     </div>

@@ -43,23 +43,33 @@ export function Discover() {
     let cancelled = false;
     setLoading(true);
     setError('');
-    void api
-      .discover({
-        q: query || undefined,
-        language: language || undefined,
-        category: category || undefined,
-        sort,
-        limit: 24,
-      })
-      .then((page) => {
-        if (!cancelled) setStories(page.items);
+
+    // The For-you tab runs the ranked pipeline; any filter or search falls back
+    // to plain discovery so results stay predictable.
+    const filtered = Boolean(query || language || category);
+    const request =
+      tab === 'for-you' && !filtered
+        ? api.forYou(24).then((page) => page.items)
+        : api
+            .discover({
+              q: query || undefined,
+              language: language || undefined,
+              category: category || undefined,
+              sort,
+              limit: 24,
+            })
+            .then((page) => page.items);
+
+    void request
+      .then((items) => {
+        if (!cancelled) setStories(items);
       })
       .catch((err) => !cancelled && setError(errorMessage(err)))
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
     };
-  }, [query, language, category, sort]);
+  }, [tab, query, language, category, sort]);
 
   useEffect(() => {
     if (!user) {
@@ -81,8 +91,11 @@ export function Discover() {
   );
 
   const languageOptions = useMemo(
-    () => [{ code: '', label: 'सभी भाषाएँ' }, ...LANGUAGES.map((l) => ({ code: l.code, label: l.label }))],
-    [],
+    () => [
+      { code: '', label: t('allLanguages') },
+      ...LANGUAGES.map((l) => ({ code: l.code, label: l.label })),
+    ],
+    [t],
   );
 
   return (
@@ -118,14 +131,14 @@ export function Discover() {
           >
             <div className="relative z-10 max-w-[70%]">
               <p className="text-[10px] uppercase tracking-[0.2em] text-gold-400">
-                एक्सक्लूसिव Qisso ट्रॉफ़ी
+                {t('awardKicker')}
               </p>
               <h2 className="mt-2 font-display text-2xl font-semibold text-gold-400">
-                Qisso लेखन अवॉर्ड
+                {t('awardTitle')}
               </h2>
-              <p className="mt-1 text-xs text-gold-400/80">सीज़न 3 · आज ही भाग लें</p>
+              <p className="mt-1 text-xs text-gold-400/80">{t('awardSeason')}</p>
               <span className="mt-3 inline-flex rounded-full border border-gold-500/50 px-3 py-1 text-[11px] font-semibold text-gold-400">
-                आज ही भाग लें
+                {t('joinToday')}
               </span>
             </div>
             <span
@@ -143,7 +156,7 @@ export function Discover() {
                   <Icon name="diamond" size={16} /> {t('premiumShelf')}
                 </h2>
                 <Link to="/library" className="flex items-center gap-1 text-xs text-ink-500">
-                  और <Icon name="chevronRight" size={12} />
+                  {t('more')} <Icon name="chevronRight" size={12} />
                 </Link>
               </div>
               <div className="no-scrollbar -mx-3 flex gap-3 overflow-x-auto px-3 pb-1 sm:mx-0 sm:px-0">
@@ -169,7 +182,7 @@ export function Discover() {
 
             {loading && <Spinner />}
             {!loading && stories.length === 0 && (
-              <EmptyState title="अभी कोई कहानी प्रकाशित नहीं है" hint="पहली कहानी लिखकर शुरुआत करें।" />
+              <EmptyState title={t('emptyStories')} hint={t('emptyStoriesHint')} />
             )}
 
             <div className="space-y-2.5">
@@ -192,9 +205,9 @@ export function Discover() {
               ref={searchRef}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="कहानी, लेखक या शब्द खोजें"
+              placeholder={t('searchPlaceholder')}
               className="w-full bg-transparent text-sm text-ink-900 placeholder:text-ink-400 focus:outline-none"
-              aria-label="खोजें"
+              aria-label={t('searchLabel')}
             />
             {query && (
               <button onClick={() => setQuery('')} className="text-xs text-ink-500">
@@ -220,7 +233,7 @@ export function Discover() {
               onClick={() => setCategory('')}
               className={`chip ${category === '' ? 'chip-active' : ''}`}
             >
-              सभी श्रेणियाँ
+              {t('allCategories')}
             </button>
             {CATEGORIES.map((item) => (
               <button
@@ -234,12 +247,12 @@ export function Discover() {
           </div>
 
           <div className="flex items-center gap-2 text-xs text-ink-500">
-            क्रम:
+            {t('sortBy')}
             {(
               [
-                { id: 'recent', label: 'नई' },
-                { id: 'popular', label: 'लोकप्रिय' },
-                { id: 'rating', label: 'रेटिंग' },
+                { id: 'recent', label: t('sortRecent') },
+                { id: 'popular', label: t('sortPopular') },
+                { id: 'rating', label: t('sortRating') },
               ] as const
             ).map((option) => (
               <button
@@ -252,12 +265,14 @@ export function Discover() {
                 {option.label}
               </button>
             ))}
-            <span className="ml-auto">{compactNumber(stories.length)} कहानियाँ</span>
+            <span className="ml-auto">
+              {compactNumber(stories.length)} {t('storiesWord')}
+            </span>
           </div>
 
           {loading && <Spinner />}
           {!loading && stories.length === 0 && (
-            <EmptyState title="इस फ़िल्टर में कुछ नहीं मिला" hint="भाषा या श्रेणी बदलकर देखें।" />
+            <EmptyState title={t('emptyFilter')} hint={t('emptyFilterHint')} />
           )}
 
           <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-5">
@@ -276,10 +291,10 @@ export function Discover() {
           >
             <Cover story={continueStory.story} size="sm" className="w-8" />
             <div className="min-w-0 flex-1">
-              <p className="text-[11px] text-ink-500">अगला भाग पढ़ना जारी रखें</p>
+              <p className="text-[11px] text-ink-500">{t('resumeReading')}</p>
               <p className="truncate text-sm font-semibold text-ink-900">{continueStory.story.title}</p>
             </div>
-            <span className="text-xs font-semibold text-saffron-600">पढ़िए</span>
+            <span className="text-xs font-semibold text-saffron-600">{t('readNow')}</span>
           </Link>
         </div>
       )}

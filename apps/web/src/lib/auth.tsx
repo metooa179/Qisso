@@ -20,6 +20,7 @@ interface AuthState {
     displayName: string;
     role: 'READER' | 'WRITER';
     locale?: string;
+    contentLocale?: string;
   }) => Promise<void>;
   signOut: () => void;
   refresh: () => Promise<void>;

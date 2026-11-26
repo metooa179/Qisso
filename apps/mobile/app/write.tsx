@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { CATEGORIES, LANGUAGES, type StorySummary } from '@qisso/shared';
+import { CATEGORIES, DEFAULT_LOCALE, LANGUAGES, type StorySummary } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
 import { categoryLabel, relativeDate } from '../src/format';
@@ -15,7 +15,12 @@ export default function WriteScreen() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState({ title: '', description: '', language: 'hi', category: 'drama' });
+  const [form, setForm] = useState<{ title: string; description: string; language: string; category: string }>({
+    title: '',
+    description: '',
+    language: DEFAULT_LOCALE,
+    category: 'drama',
+  });
   const [chapterFor, setChapterFor] = useState<string | null>(null);
   const [chapter, setChapter] = useState({ title: '', body: '', coinPrice: '0' });
 
@@ -53,7 +58,7 @@ export default function WriteScreen() {
     setBusy(true);
     try {
       await api.createStory({ ...form });
-      setForm({ title: '', description: '', language: 'hi', category: 'drama' });
+      setForm({ title: '', description: '', language: DEFAULT_LOCALE, category: 'drama' });
       setCreating(false);
       await load();
       Alert.alert('कहानी बन गई', 'अब अध्याय जोड़ें।');

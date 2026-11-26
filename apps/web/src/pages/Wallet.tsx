@@ -1,39 +1,46 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { CoinPackView, CoinTransactionView, WalletSnapshot } from '@qisso/shared';
-import { Icon } from '../components/Icon';
+import type {
+  CoinPackView,
+  CoinTransactionView,
+  StringKey,
+  WalletSnapshot,
+} from '@qisso/shared';
+import { Icon, type IconName } from '../components/Icon';
 import { Alert, EmptyState, Spinner } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { rupees } from '../lib/format';
+import { coinRupees, rupees } from '../lib/format';
+import { usePrefs } from '../lib/prefs';
 import { CheckoutCancelled, openCheckout } from '../lib/razorpay';
 
-const TYPE_LABEL: Record<string, string> = {
-  PURCHASE: 'कॉइन ख़रीदे',
-  UNLOCK: 'भाग अनलॉक',
-  GIFT: 'लेखक को भेंट',
-  REFUND: 'रिफ़ंड',
-  ADJUSTMENT: 'समायोजन',
-  EARNING: 'लेखक कमाई',
-  PAYOUT: 'निकासी',
+const TYPE_LABEL: Record<string, StringKey> = {
+  PURCHASE: 'wTxPurchase',
+  UNLOCK: 'wTxUnlock',
+  GIFT: 'wTxGift',
+  REFUND: 'wTxRefund',
+  ADJUSTMENT: 'wTxAdjust',
+  EARNING: 'wTxEarning',
+  PAYOUT: 'wTxPayout',
 };
 
 const FILTERS = [
-  { id: 'all', label: 'सभी' },
-  { id: 'PURCHASE', label: 'खरीद' },
-  { id: 'UNLOCK', label: 'अनलॉक' },
-  { id: 'GIFT', label: 'भेंट' },
-  { id: 'REFUND', label: 'रिफ़ंड' },
-] as const;
+  { id: 'all', label: 'wFilterAll' },
+  { id: 'PURCHASE', label: 'wFilterPurchase' },
+  { id: 'UNLOCK', label: 'wFilterUnlock' },
+  { id: 'GIFT', label: 'wFilterGift' },
+  { id: 'REFUND', label: 'wFilterRefund' },
+] as const satisfies readonly { id: string; label: StringKey }[];
 
 const METHODS = [
-  { id: 'upi', label: 'UPI · GPay, PhonePe, Paytm', note: 'तुरंत सत्यापित', icon: 'coin' as const },
-  { id: 'card', label: 'कार्ड · Visa, Mastercard, RuPay', note: '3D Secure', icon: 'shield' as const },
-  { id: 'netbanking', label: 'नेट बैंकिंग · 58 बैंक', note: '1–2 मिनट', icon: 'chart' as const },
-];
+  { id: 'upi', label: 'wMUPI', note: 'wMVerifyInstant', icon: 'coin' as const },
+  { id: 'card', label: 'wMCard', note: 'wM3D', icon: 'shield' as const },
+  { id: 'netbanking', label: 'wMNetbanking', note: 'wNetbankingNote', icon: 'chart' as const },
+] satisfies readonly { id: string; label: StringKey; note: StringKey; icon: IconName }[];
 
 export function Wallet() {
   const { user, refresh } = useAuth();
+  const { t, locale } = usePrefs();
   const [wallet, setWallet] = useState<WalletSnapshot | null>(null);
   const [packs, setPacks] = useState<CoinPackView[]>([]);
   const [ledger, setLedger] = useState<CoinTransactionView[]>([]);
@@ -69,7 +76,9 @@ export function Wallet() {
       // No live Razorpay key configured: credit locally so the flow stays testable.
       if (order.providerOrderId.startsWith('order_local_')) {
         await api.devCapture(order.orderId);
-        setNotice(`${order.coins} कॉइन जुड़ गए · ${rupees(order.amountInPaise)} का भुगतान सफल।`);
+        setNotice(
+          t('wPackCredit', { coins: order.coins, amount: rupees(order.amountInPaise) }),
+        );
         await load();
         await refresh();
         return;
@@ -79,7 +88,7 @@ export function Wallet() {
         key: order.keyId,
         amount: order.amountInPaise,
         order_id: order.providerOrderId,
-        description: `${order.coins} कॉइन · ${rupees(order.amountInPaise)}`,
+        description: `${order.coins} ${t('wCoin')} · ${rupees(order.amountInPaise)}`,
         prefill: { name: user.displayName, email: user.email },
         notes: { packId, userId: user.id },
         theme: { color: '#ff5f63' },
@@ -91,14 +100,14 @@ export function Wallet() {
         signature: payment.razorpay_signature,
       });
       setNotice(
-        `${verified.coins} कॉइन जुड़ गए · ${rupees(order.amountInPaise)} का भुगतान Razorpay से सत्यापित।`,
+        t('wPackVerified', { coins: verified.coins, amount: rupees(order.amountInPaise) }),
       );
       await load();
       await refresh();
     } catch (err) {
       setNotice(
         err instanceof CheckoutCancelled
-          ? 'भुगतान रद्द किया गया। कॉइन नहीं जुड़े।'
+          ? t('wCancelled')
           : errorMessage(err),
       );
     } finally {
@@ -126,11 +135,11 @@ export function Wallet() {
   if (!user) {
     return (
       <EmptyState
-        title="भुगतान देखने के लिए साइन इन करें"
-        hint="कॉइन, भुगतान इतिहास और लेखक कमाई आपके खाते से जुड़ी है।"
+        title={t('wSignIn')}
+        hint={t('wSignInHint')}
         action={
           <Link to="/login" className="btn-primary mt-2">
-            साइन इन
+            {t('signIn')}
           </Link>
         }
       />
@@ -139,25 +148,27 @@ export function Wallet() {
   if (error) return <Alert>{error}</Alert>;
   if (!wallet) return <Spinner />;
 
-  const coinValue = Math.round(wallet.coinBalance * 0.825);
+  const coinValue = coinRupees(wallet.coinBalance);
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="font-display text-xl font-semibold text-ink-900">भुगतान</h1>
+        <h1 className="font-display text-xl font-semibold text-ink-900">{t('wPayments')}</h1>
         <span className="badge-live">
-          <Icon name="shield" size={11} /> Razorpay सुरक्षित
+          <Icon name="shield" size={11} /> {t('wSignedInTip')}
         </span>
       </div>
 
       <section className="relative overflow-hidden rounded-2xl border border-gold-500/30 bg-gradient-to-br from-[#241a0a] via-[#2c2010] to-[#131013] p-5">
         <div className="flex items-start justify-between">
           <div>
-            <p className="text-[11px] uppercase tracking-[0.18em] text-gold-400/80">कॉइन बैलेंस</p>
+            <p className="text-[11px] uppercase tracking-[0.18em] text-gold-400/80">
+              {t('wCoinBalance')}
+            </p>
             <p className="mt-1 font-display text-4xl font-semibold text-gold-400">
               {wallet.coinBalance.toLocaleString('en-IN')}
             </p>
-            <p className="mt-1 text-xs text-gold-400/70">≈ ₹{coinValue} मूल्य</p>
+            <p className="mt-1 text-xs text-gold-400/70">{t('wValueApprox', { value: coinValue })}</p>
           </div>
           <span className="grid h-11 w-11 place-items-center rounded-full bg-gold-500/15 text-gold-400">
             <Icon name="diamond" size={22} />
@@ -167,15 +178,15 @@ export function Wallet() {
         <div className="mt-4 grid grid-cols-3 gap-2 border-t border-gold-500/20 pt-3 text-center">
           <div>
             <p className="text-sm font-semibold text-white">{wallet.lifetimePurchased}</p>
-            <p className="text-[10px] text-gold-400/70">कुल खरीदे</p>
+            <p className="text-[10px] text-gold-400/70">{t('wTotalBought')}</p>
           </div>
           <div>
             <p className="text-sm font-semibold text-white">{wallet.lifetimeSpent}</p>
-            <p className="text-[10px] text-gold-400/70">कुल खर्च</p>
+            <p className="text-[10px] text-gold-400/70">{t('wTotalSpent')}</p>
           </div>
           <div>
             <p className="text-sm font-semibold text-white">{wallet.lifetimeEarned}</p>
-            <p className="text-[10px] text-gold-400/70">लेखक कमाई</p>
+            <p className="text-[10px] text-gold-400/70">{t('myEarnings')}</p>
           </div>
         </div>
       </section>
@@ -184,12 +195,12 @@ export function Wallet() {
 
       <section className="card p-4">
         <div className="flex items-center justify-between">
-          <h2 className="font-display text-base font-semibold text-ink-900">कॉइन पैक</h2>
-          <span className="text-[11px] text-ink-500">UPI · कार्ड · नेट बैंकिंग</span>
+          <h2 className="font-display text-base font-semibold text-ink-900">{t('wCoinPacks')}</h2>
+          <span className="text-[11px] text-ink-500">{t('wPayMethods')}</span>
         </div>
         <p className="mt-1 flex items-center gap-1.5 text-[11px] text-ink-500">
           <Icon name="shield" size={12} className="text-emerald-400" />
-          Razorpay से सुरक्षित भुगतान · PCI-DSS · तुरंत कॉइन
+          {t('wSecureLine')}
         </p>
         <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
           {packs.map((pack) => {
@@ -207,16 +218,16 @@ export function Wallet() {
               >
                 {popular && (
                   <span className="absolute -top-2 left-2 rounded-full bg-gold-500 px-2 py-0.5 text-[9px] font-bold text-night-950">
-                    सबसे लोकप्रिय
+                    {t('wMostPopular')}
                   </span>
                 )}
                 <p className="font-display text-lg font-semibold text-ink-900">{pack.coins}</p>
-                <p className="text-[10px] text-ink-500">कॉइन</p>
+                <p className="text-[10px] text-ink-500">{t('wCoin')}</p>
                 <p className="mt-2 text-sm font-semibold text-ink-800">{rupees(pack.priceInPaise)}</p>
                 <p className="whitespace-nowrap text-[10px] text-ink-500">
-                  ₹{(pack.priceInPaise / 100 / pack.coins).toFixed(2)}/कॉइन
+                  {t('wPerCoin', { price: (pack.priceInPaise / 100 / pack.coins).toFixed(2) })}
                 </p>
-                {busyPack === pack.id && <p className="mt-1 text-[10px] text-saffron-600">प्रोसेसिंग…</p>}
+                {busyPack === pack.id && <p className="mt-1 text-[10px] text-saffron-600">{t('wProcessing')}</p>}
               </button>
             );
           })}
@@ -229,20 +240,20 @@ export function Wallet() {
             <Icon name="diamond" size={16} />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-ink-900">Qisso प्रीमियम</p>
-            <p className="text-[11px] text-ink-500">विज्ञापन-मुक्त पठन, नए भाग पहले</p>
+            <p className="text-sm font-semibold text-ink-900">{t('wPremiumTitle')}</p>
+            <p className="text-[11px] text-ink-500">{t('wPremiumHint')}</p>
           </div>
           <button
-            onClick={() => setNotice('प्रीमियम सदस्यता अगले रिलीज़ में चालू होगी।')}
+            onClick={() => setNotice(t('wPremiumSoon'))}
             className="btn-gold px-3 py-1.5 text-xs"
           >
-            ₹99/माह
+            {t('wPerMonth')}
           </button>
         </div>
       </section>
 
       <section className="card p-4">
-        <h2 className="font-display text-base font-semibold text-ink-900">भुगतान के तरीके</h2>
+        <h2 className="font-display text-base font-semibold text-ink-900">{t('wPayTerms')}</h2>
         <div className="mt-2 space-y-1">
           {METHODS.map((option) => (
             <button
@@ -254,8 +265,8 @@ export function Wallet() {
                 <Icon name={option.icon} size={15} />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm text-ink-800">{option.label}</span>
-                <span className="block text-[11px] text-ink-500">{option.note}</span>
+                <span className="block truncate text-sm text-ink-800">{t(option.label)}</span>
+                <span className="block text-[11px] text-ink-500">{t(option.note)}</span>
               </span>
               <span
                 className={`grid h-5 w-5 place-items-center rounded-full border ${
@@ -271,15 +282,15 @@ export function Wallet() {
 
       {spendByDay.rows.length > 0 && (
         <section className="card p-4">
-          <h2 className="font-display text-base font-semibold text-ink-900">खर्च का रुझान</h2>
-          <p className="text-[11px] text-ink-500">पिछले दिनों में खर्च हुए कॉइन</p>
+          <h2 className="font-display text-base font-semibold text-ink-900">{t('wSpendTrend')}</h2>
+          <p className="text-[11px] text-ink-500">{t('wSpendTrendHint')}</p>
           <div className="mt-3 flex h-24 items-end gap-2">
             {spendByDay.rows.map(([day, coins]) => (
               <div key={day} className="flex flex-1 flex-col items-center gap-1">
                 <div
                   className="w-full rounded-t bg-gradient-to-t from-saffron-500/40 to-saffron-500"
                   style={{ height: `${Math.max(6, (coins / spendByDay.max) * 80)}px` }}
-                  title={`${coins} कॉइन`}
+                  title={`${coins} ${t('wCoin')}`}
                 />
                 <span className="text-[9px] text-ink-500">{day.slice(5)}</span>
               </div>
@@ -290,8 +301,8 @@ export function Wallet() {
 
       <section className="card overflow-hidden">
         <div className="flex items-center justify-between px-4 pt-4">
-          <h2 className="font-display text-base font-semibold text-ink-900">भुगतान गतिविधि</h2>
-          <span className="text-[11px] text-ink-500">{ledger.length} लेन-देन</span>
+          <h2 className="font-display text-base font-semibold text-ink-900">{t('wActivity')}</h2>
+          <span className="text-[11px] text-ink-500">{ledger.length === 1 ? t('wTxCountOne') : t('wTxCount', { count: ledger.length })}</span>
         </div>
 
         <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto px-4">
@@ -301,14 +312,14 @@ export function Wallet() {
               onClick={() => setFilter(option.id)}
               className={`chip ${filter === option.id ? 'chip-active' : ''}`}
             >
-              {option.label}
+              {t(option.label)}
             </button>
           ))}
         </div>
 
         <ul className="mt-2 divide-y divide-ink-200">
           {visibleLedger.length === 0 && (
-            <li className="px-4 py-8 text-center text-sm text-ink-500">अभी कोई लेन-देन नहीं है।</li>
+            <li className="px-4 py-8 text-center text-sm text-ink-500">{t('wNoTx')}</li>
           )}
           {visibleLedger.map((row) => (
             <li key={row.id} className="flex items-center gap-3 px-4 py-3">
@@ -321,10 +332,10 @@ export function Wallet() {
               </span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm text-ink-800">
-                  {TYPE_LABEL[row.type] ?? row.type}
+                  {TYPE_LABEL[row.type] ? t(TYPE_LABEL[row.type]!) : row.type}
                 </p>
                 <p className="text-[11px] text-ink-500">
-                  {new Date(row.createdAt).toLocaleString('hi-IN', {
+                  {new Date(row.createdAt).toLocaleString(locale === 'hi' ? 'hi-IN' : 'en-IN', {
                     day: '2-digit',
                     month: 'short',
                     hour: '2-digit',
@@ -341,7 +352,9 @@ export function Wallet() {
                   {row.delta > 0 ? '+' : ''}
                   {row.delta}
                 </p>
-                <p className="text-[10px] text-ink-500">बैलेंस {row.balanceAfter}</p>
+                <p className="text-[10px] text-ink-500">
+                  {t('wBalanceAfter', { balance: row.balanceAfter })}
+                </p>
               </div>
             </li>
           ))}
@@ -353,7 +366,7 @@ export function Wallet() {
         className="card flex items-center gap-3 p-4 text-sm text-ink-700 hover:bg-ink-200/40"
       >
         <Icon name="chart" size={16} className="text-saffron-600" />
-        <span className="flex-1">लेखक कमाई, KYC और निकासी देखें</span>
+        <span className="flex-1">{t('wWriterLink')}</span>
         <Icon name="chevronRight" size={14} className="text-ink-500" />
       </Link>
     </div>

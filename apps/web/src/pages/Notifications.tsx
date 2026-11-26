@@ -5,6 +5,7 @@ import { Icon, type IconName } from '../components/Icon';
 import { EmptyState, Spinner } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
 import { formatWhen } from '../lib/time';
+import { usePrefs } from '../lib/prefs';
 
 const ICONS: Record<string, IconName> = {
   POST_LIKE: 'heart',
@@ -16,6 +17,7 @@ const ICONS: Record<string, IconName> = {
 };
 
 export function Notifications() {
+  const { t } = usePrefs();
   const [items, setItems] = useState<NotificationView[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -54,12 +56,14 @@ export function Notifications() {
     <div className="mx-auto max-w-2xl space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <p className="eyebrow">सूचनाएँ</p>
-          <h1 className="mt-1 font-display text-2xl font-semibold text-ink-900">नोटिफ़िकेशन</h1>
+          <p className="eyebrow">{t('notificationsEyebrow')}</p>
+          <h1 className="mt-1 font-display text-2xl font-semibold text-ink-900">
+            {t('notificationsTitle')}
+          </h1>
         </div>
         {unread > 0 && (
           <button onClick={() => void markAll()} className="btn-quiet px-3 py-1.5 text-xs">
-            सभी पढ़ा हुआ करें ({unread})
+            {t('markAllRead')} ({unread})
           </button>
         )}
       </div>
@@ -67,7 +71,7 @@ export function Notifications() {
       {error && <p className="text-sm text-coral-400">{error}</p>}
 
       {items.length === 0 ? (
-        <EmptyState title="कोई सूचना नहीं" hint="पसंद, टिप्पणी और संदेश यहाँ दिखेंगे।" />
+        <EmptyState title={t('notificationsEmpty')} hint={t('notificationsEmptyHint')} />
       ) : (
         <div className="card divide-y divide-ink-200">
           {items.map((item) => {

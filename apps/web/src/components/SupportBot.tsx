@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { SupportAction, SupportReply } from '@qisso/shared';
+import { BOT_LANGUAGES, type BotLocale, type SupportAction, type SupportReply } from '@qisso/shared';
 import { api, errorMessage } from '../lib/api';
+import { usePrefs } from '../lib/prefs';
 import { AdSlot } from './AdSlot';
 import { Icon } from './Icon';
 
@@ -13,12 +14,9 @@ interface ChatMessage {
   suggestions?: string[];
 }
 
-const OPENING: ChatMessage = {
-  id: 0,
-  from: 'bot',
-  text: 'नमस्ते! मैं मीरा हूँ — Qisso की सहायक। कॉइन, प्रीमियम अध्याय, मेंबरशिप, प्राइवेसी या अकाउंट, कुछ भी पूछिए।',
-  suggestions: ['कॉइन कैसे खरीदें?', 'मेंबरशिप में क्या मिलता है?', 'संदेशों की प्राइवेसी कैसे बदलें?'],
-};
+const BOT_LOCALE_KEY = 'qisso.botLocale';
+
+const opening = (text: string): ChatMessage => ({ id: 0, from: 'bot', text });
 
 /** Meera's portrait: a small hand-drawn girl so the helper has a face, no asset fetch. */
 export function MeeraAvatar({ size = 36 }: { size?: number }) {
@@ -29,7 +27,7 @@ export function MeeraAvatar({ size = 36 }: { size?: number }) {
       viewBox="0 0 48 48"
       className="shrink-0"
       role="img"
-      aria-label="मीरा"
+      aria-label="Meera"
     >
       <defs>
         <linearGradient id="meera-bg" x1="0" y1="0" x2="1" y2="1">
@@ -63,13 +61,52 @@ export function MeeraAvatar({ size = 36 }: { size?: number }) {
   );
 }
 
+function readBotLocale(fallback: BotLocale): BotLocale {
+  const stored = localStorage.getItem(BOT_LOCALE_KEY);
+  return BOT_LANGUAGES.some((language) => language.code === stored)
+    ? (stored as BotLocale)
+    : fallback;
+}
+
 export function SupportBot() {
+  const { contentLocale, t } = usePrefs();
   const [open, setOpen] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([OPENING]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [opening(t('botOpening'))]);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
+  const [langMenu, setLangMenu] = useState(false);
+  // Meera opens in the reader's writing language until they pick one for her.
+  const [botLocale, setBotLocale] = useState<BotLocale>(() => readBotLocale(contentLocale));
   const nextId = useRef(1);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const greet = useCallback(async (locale: BotLocale) => {
+    try {
+      const reply = await api.supportChat('hello', locale);
+      setMessages([
+        { id: 0, from: 'bot', text: reply.reply, suggestions: reply.suggestions },
+      ]);
+    } catch {
+      setMessages([opening(t('botOpening'))]);
+    }
+  }, [t]);
+
+  // Until the reader picks a language for Meera herself, she follows the writing language.
+  useEffect(() => {
+    if (localStorage.getItem(BOT_LOCALE_KEY)) return;
+    setBotLocale(contentLocale);
+  }, [contentLocale]);
+
+  useEffect(() => {
+    if (!open) return;
+    void greet(botLocale);
+  }, [open, botLocale, greet]);
+
+  function pickBotLocale(locale: BotLocale) {
+    localStorage.setItem(BOT_LOCALE_KEY, locale);
+    setBotLocale(locale);
+    setLangMenu(false);
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -89,7 +126,7 @@ export function SupportBot() {
     setMessages((current) => [...current, { id: nextId.current++, from: 'me', text: trimmed }]);
     setBusy(true);
     try {
-      const reply: SupportReply = await api.supportChat(trimmed);
+      const reply: SupportReply = await api.supportChat(trimmed, botLocale);
       setMessages((current) => [
         ...current,
         {
@@ -116,36 +153,78 @@ export function SupportBot() {
         <button
           onClick={() => setOpen(true)}
           className="fixed bottom-20 right-4 z-40 flex items-center gap-2 rounded-full bg-saffron-500 px-3 py-2.5 pr-4 text-sm font-semibold text-night-950 shadow-lift transition hover:bg-saffron-400"
-          aria-label="मीरा से पूछें"
+          aria-label={t('botOpen')}
         >
           <MeeraAvatar size={26} />
-          मीरा
+          {t('botName')}
         </button>
       )}
 
       {open && (
-        <div className="fixed inset-x-0 bottom-16 z-40 mx-auto flex w-[min(420px,calc(100%-1.5rem))] animate-fade-up flex-col overflow-hidden rounded-3xl border border-ink-300 bg-ink-100 shadow-lift">
-          <div className="flex items-center gap-2 border-b border-ink-200 bg-ink-200/70 px-4 py-3">
+        <div
+          role="dialog"
+          aria-modal="false"
+          aria-label={t('botName')}
+          className="fixed inset-x-0 bottom-16 z-40 mx-auto flex max-h-[calc(100dvh-5.5rem)] w-[min(420px,calc(100%-1.5rem))] animate-fade-up flex-col overflow-hidden rounded-3xl border border-ink-300 bg-ink-100 shadow-lift"
+        >
+          <div className="flex shrink-0 items-center gap-2 border-b border-ink-200 bg-ink-200/70 px-4 py-3">
             <MeeraAvatar size={34} />
             <div className="min-w-0 flex-1">
               <p className="flex items-center gap-1.5 text-sm font-semibold text-ink-900">
-                मीरा
+                {t('botName')}
                 <span className="rounded-full bg-leaf-400/20 px-1.5 py-0.5 text-[9px] font-medium text-leaf-600">
-                  ऑनलाइन
+                  {t('botOnline')}
                 </span>
               </p>
-              <p className="text-[11px] text-ink-500">Qisso सहायक · तुरंत जवाब 24×7</p>
+              <p className="truncate text-[11px] text-ink-500">{t('botTagline')}</p>
             </div>
+            <button
+              onClick={() => setLangMenu((value) => !value)}
+              className="flex h-7 items-center gap-1 rounded-full bg-ink-300/60 px-2 text-[11px] font-semibold text-ink-700"
+              aria-label={t('botLanguage')}
+              aria-expanded={langMenu}
+            >
+              <Icon name="globe" size={12} />
+              {BOT_LANGUAGES.find((language) => language.code === botLocale)?.label ?? botLocale}
+            </button>
             <button
               onClick={() => setOpen(false)}
               className="rounded-full px-2 py-1 text-ink-500 hover:bg-ink-300/60"
-              aria-label="बंद करें"
+              aria-label={t('close')}
             >
               ✕
             </button>
           </div>
 
-          <div ref={scrollRef} className="max-h-[52vh] space-y-3 overflow-y-auto px-3 py-3">
+          {langMenu && (
+            <div className="shrink-0 border-b border-ink-200 bg-ink-100 px-3 py-2">
+              <p className="pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-ink-400">
+                {t('botLanguageHint')}
+              </p>
+              <div className="grid max-h-40 grid-cols-2 gap-1.5 overflow-y-auto">
+                {BOT_LANGUAGES.map((language) => {
+                  const active = language.code === botLocale;
+                  return (
+                    <button
+                      key={language.code}
+                      onClick={() => pickBotLocale(language.code)}
+                      aria-pressed={active}
+                      className={`flex items-center justify-between gap-1 rounded-full border px-2.5 py-1 text-[11px] ${
+                        active
+                          ? 'border-saffron-500 bg-saffron-500/20 text-ink-900'
+                          : 'border-ink-300 text-ink-600 hover:border-saffron-400'
+                      }`}
+                    >
+                      <span className="truncate">{language.label}</span>
+                      <span className="text-[9px] text-ink-500">{language.code.toUpperCase()}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
             {messages.map((message, index) => (
               <div key={message.id} className="space-y-3">
                 <div className={`flex ${message.from === 'me' ? 'justify-end' : 'justify-start'}`}>
@@ -204,7 +283,7 @@ export function SupportBot() {
               <div className="flex items-center gap-2">
                 <MeeraAvatar size={22} />
                 <div className="rounded-2xl bg-ink-200 px-3.5 py-2.5 text-[13px] text-ink-500">
-                  मीरा लिख रही है…
+                  {t('botTyping')}
                 </div>
               </div>
             )}
@@ -215,20 +294,20 @@ export function SupportBot() {
               event.preventDefault();
               void send(draft);
             }}
-            className="flex items-center gap-2 border-t border-ink-200 px-3 py-2.5"
+            className="flex shrink-0 items-center gap-2 border-t border-ink-200 px-3 py-2.5"
           >
             <input
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
-              placeholder="मीरा से पूछें…"
-              className="field !rounded-full !py-2 text-[13px]"
-              aria-label="मीरा को संदेश"
+              placeholder={langMenu ? '' : t('botPlaceholder')}
+              className="field min-w-0 flex-1 !rounded-full !py-2 text-[13px]"
+              aria-label={t('botMessageLabel')}
             />
             <button
               type="submit"
               disabled={busy || draft.trim().length === 0}
               className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-coral-500 text-white disabled:opacity-40"
-              aria-label="भेजें"
+              aria-label={t('botSend')}
             >
               <Icon name="send" size={16} />
             </button>

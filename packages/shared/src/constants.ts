@@ -24,6 +24,62 @@ export const LANGUAGES = [
 export type LanguageCode = (typeof LANGUAGES)[number]['code'];
 export const LANGUAGE_CODES = LANGUAGES.map((l) => l.code) as LanguageCode[];
 
+/**
+ * Interface languages. Only these two have translated UI strings, so the
+ * "system language" picker must never offer the rest — a reader who wants
+ * Marathi picks it as their *writing* language, not as the interface.
+ */
+export const SYSTEM_LANGUAGES = [
+  { code: 'hi', label: 'हिन्दी', english: 'Hindi' },
+  { code: 'en', label: 'English', english: 'English' },
+] as const;
+
+export type SystemLocale = (typeof SYSTEM_LANGUAGES)[number]['code'];
+export const SYSTEM_LOCALES = SYSTEM_LANGUAGES.map((l) => l.code) as SystemLocale[];
+
+/** Qisso opens in English; a reader who wants Hindi switches once and it sticks. */
+export const DEFAULT_LOCALE = 'en' as const;
+
+/**
+ * Rachana language: what a story is written in and what a reader browses by.
+ * Hindi, English and ten more — Assamese and Sanskrit stay in `LANGUAGES` so old
+ * stories still render, but they are not offered for new writing.
+ */
+export const CONTENT_LANGUAGE_CODES = [
+  'hi',
+  'en',
+  'bn',
+  'gu',
+  'kn',
+  'ml',
+  'mr',
+  'or',
+  'pa',
+  'ta',
+  'te',
+  'ur',
+] as const;
+
+export type ContentLocale = (typeof CONTENT_LANGUAGE_CODES)[number];
+
+const LANGUAGE_BY_CODE = Object.fromEntries(
+  LANGUAGES.map((language) => [language.code, language]),
+) as Record<LanguageCode, (typeof LANGUAGES)[number]>;
+
+export const CONTENT_LANGUAGES = CONTENT_LANGUAGE_CODES.map((code) => ({
+  ...LANGUAGE_BY_CODE[code],
+  code,
+}));
+
+export function isContentLocale(value: string | null | undefined): value is ContentLocale {
+  return Boolean(value && (CONTENT_LANGUAGE_CODES as readonly string[]).includes(value));
+}
+
+/** The bot speaks every writing language, so it reuses this list. */
+export const BOT_LANGUAGES = CONTENT_LANGUAGES;
+export type BotLocale = ContentLocale;
+export const BOT_LOCALES = CONTENT_LANGUAGES.map((l) => l.code) as BotLocale[];
+
 export const CATEGORIES = [
   { slug: 'romance', label: 'रोमांस', english: 'Romance' },
   { slug: 'thriller', label: 'रोमांच', english: 'Thriller' },
@@ -100,6 +156,18 @@ export function findGiftSticker(id: string): GiftSticker | undefined {
   return GIFT_STICKERS.find((sticker) => sticker.id === id);
 }
 
+/** Every place an ad can be mounted. The API only records impressions for these. */
+export const AD_PLACEMENTS = [
+  'list-banner',
+  'story-sidebar',
+  'chapter-end',
+  'interstitial',
+  'feed-inline',
+  'bot-inline',
+  'rewarded',
+] as const;
+export type AdPlacement = (typeof AD_PLACEMENTS)[number];
+
 /** Ad frequency rules from the PRD, applied identically on every platform. */
 export const ADS = {
   bannerAtChapterEnd: true,
@@ -107,6 +175,22 @@ export const ADS = {
   interstitialEveryNChapters: 3,
   interstitialMinGapMs: 3 * 60 * 1000,
 } as const;
+
+/**
+ * Chapter access rules. The first ten chapters of a story are always free, even
+ * if the writer attached a price. After that a chapter is unlocked with coins,
+ * with a rewarded ad, or automatically once the reader has waited out
+ * `autoFreeAfterHours` from their first locked visit.
+ */
+export const CHAPTER_ACCESS = {
+  freeChapters: 10,
+  autoFreeAfterHours: 24,
+  /** How many chapters one reader may open with ads per rolling day. */
+  adUnlocksPerDay: 10,
+} as const;
+
+export const UNLOCK_METHODS = ['COINS', 'AD', 'WAIT'] as const;
+export type UnlockMethod = (typeof UNLOCK_METHODS)[number];
 
 /**
  * Verified badge tiers. The tick colour is the reader's proof of which

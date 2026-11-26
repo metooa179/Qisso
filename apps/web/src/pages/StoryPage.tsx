@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import type { StoryDetail, StorySummary, StringKey } from '@qisso/shared';
+import { CHAPTER_ACCESS, type StoryDetail, type StorySummary, type StringKey } from '@qisso/shared';
 import { Alert, Avatar, Spinner } from '../components/UI';
 import { AdSlot } from '../components/AdSlot';
 import { Cover } from '../components/Cover';
@@ -113,7 +113,7 @@ export function StoryPage() {
       }
       const { shareCount } = await api.shareStory(story.id, channel);
       setStory((current) => (current ? { ...current, shareCount } : current));
-      setNotice('लिंक साझा हो गया — धन्यवाद!');
+      setNotice(t('linkShared'));
     } catch {
       /* the reader dismissed the share sheet */
     }
@@ -305,6 +305,10 @@ export function StoryPage() {
           ))}
         </div>
 
+        <p className="border-t border-ink-200 px-4 py-2 text-[11px] text-ink-500">
+          {t('freeTierNote', { count: CHAPTER_ACCESS.freeChapters })}
+        </p>
+
         <ul className="divide-y divide-ink-200 border-t border-ink-200">
           {activeChapters.map((chapter) => (
             <li key={chapter.id}>
@@ -316,7 +320,11 @@ export function StoryPage() {
                   <p className="min-w-0 flex-1 text-sm font-medium leading-snug text-ink-900">
                     {chapter.index}. {chapter.title}
                   </p>
-                  {chapter.isPremium && (
+                  {chapter.isFreeTier || !chapter.isPremium ? (
+                    <span className="badge-live shrink-0">{t('freeChapterBadge')}</span>
+                  ) : chapter.isUnlocked ? (
+                    <span className="badge-live shrink-0">{t('unlockedBadge')}</span>
+                  ) : (
                     <span className="badge-gold shrink-0">
                       <Icon name="lock" size={10} />
                       {chapter.coinPrice}

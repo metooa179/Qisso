@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import {
   CATEGORY_SLUGS,
+  BOT_LOCALES,
   LANGUAGE_CODES,
+  SYSTEM_LOCALES,
   MESSAGE_PRIVACY,
   ROLES,
   ECONOMY,
@@ -10,6 +12,7 @@ import {
 } from './constants.js';
 
 const language = z.enum(LANGUAGE_CODES as [string, ...string[]]);
+const systemLanguage = z.enum(SYSTEM_LOCALES as [string, ...string[]]);
 const category = z.enum(CATEGORY_SLUGS as [string, ...string[]]);
 
 export const registerSchema = z.object({
@@ -17,7 +20,10 @@ export const registerSchema = z.object({
   password: z.string().min(8).max(128),
   displayName: z.string().trim().min(2).max(60),
   role: z.enum(['READER', 'WRITER']).default('READER'),
-  locale: language.default('hi'),
+  /** Interface language — Hindi or English only. */
+  locale: systemLanguage.default('en'),
+  /** Rachana language — any of the 14 catalogue languages. */
+  contentLocale: language.default('en'),
 });
 
 export const loginSchema = z.object({
@@ -27,7 +33,8 @@ export const loginSchema = z.object({
 
 export const updateProfileSchema = z.object({
   displayName: z.string().trim().min(2).max(60).optional(),
-  locale: language.optional(),
+  locale: systemLanguage.optional(),
+  contentLocale: language.optional(),
   avatarUrl: z.string().url().max(500).nullable().optional(),
   phone: z
     .string()
@@ -137,6 +144,8 @@ export type RoleInput = (typeof ROLES)[number];
 
 export const supportChatSchema = z.object({
   message: z.string().trim().min(1).max(600),
+  /** Which language Meera should answer in. */
+  locale: z.enum(BOT_LOCALES as [string, ...string[]]).optional(),
 });
 
 export const changePasswordSchema = z.object({

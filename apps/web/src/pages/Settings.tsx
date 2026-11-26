@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CATEGORIES, LANGUAGES, isLocale } from '@qisso/shared';
+import { CATEGORIES, CONTENT_LANGUAGES, SYSTEM_LANGUAGES } from '@qisso/shared';
+import { openLanguageSheet } from '../components/LanguageSheet';
 import { Icon, type IconName } from '../components/Icon';
 import { Avatar, EmptyState } from '../components/UI';
 import { api } from '../lib/api';
@@ -28,7 +29,7 @@ function readPrefs(): Prefs {
 export function Settings() {
   const { user, signOut, refresh } = useAuth();
   const { settings, setTheme } = useReaderSettings();
-  const { theme, setTheme: setAppTheme, locale, setLocale, t } = usePrefs();
+  const { theme, setTheme: setAppTheme, locale, contentLocale, t } = usePrefs();
   const navigate = useNavigate();
   const [prefs, setPrefs] = useState<Prefs>(readPrefs);
   const [notice, setNotice] = useState('');
@@ -40,10 +41,10 @@ export function Settings() {
   if (!user) {
     return (
       <EmptyState
-        title="सेटिंग्स के लिए साइन इन करें"
+        title={t('settingsSignIn')}
         action={
           <Link to="/login" className="btn-primary mt-2">
-            साइन इन
+            {t('signIn')}
           </Link>
         }
       />
@@ -56,7 +57,7 @@ export function Settings() {
     const url = `${window.location.origin}/signup?ref=${user?.id.slice(0, 6) ?? ''}`;
     try {
       await navigator.clipboard.writeText(url);
-      setNotice('आमंत्रण लिंक कॉपी हो गया — दोस्तों को भेजें।');
+      setNotice(t('inviteCopied'));
     } catch {
       setNotice(url);
     }
@@ -73,10 +74,12 @@ export function Settings() {
       hint: t(THEMES.find((option) => option.id === theme)?.label ?? 'dark'),
     },
     {
-      label: t('language'),
+      label: t('appLanguage'),
       icon: 'globe',
-      onClick: () => document.getElementById('languages')?.scrollIntoView({ behavior: 'smooth' }),
-      hint: LANGUAGES.find((language) => language.code === locale)?.label ?? locale,
+      onClick: openLanguageSheet,
+      hint: `${SYSTEM_LANGUAGES.find((language) => language.code === locale)?.label ?? locale} · ${
+        CONTENT_LANGUAGES.find((language) => language.code === contentLocale)?.label ?? contentLocale
+      }`,
     },
     {
       label: t('readingTheme'),
@@ -100,7 +103,7 @@ export function Settings() {
   return (
     <div className="mx-auto max-w-2xl">
       <header className="-mx-3 flex items-center gap-2 px-3 pb-1 sm:-mx-5 sm:px-5">
-        <button onClick={() => navigate(-1)} className="btn-quiet -ml-2 px-2" aria-label="वापस">
+        <button onClick={() => navigate(-1)} className="btn-quiet -ml-2 px-2" aria-label={t('back')}>
           <Icon name="arrowLeft" size={18} />
         </button>
         <h1 className="font-display text-lg font-semibold text-ink-900">{t('settings')}</h1>
@@ -167,32 +170,41 @@ export function Settings() {
         </div>
       </section>
 
-      <section id="languages" className="card mt-4 p-4">
-        <h2 className="text-sm font-semibold text-ink-900">{t('language')}</h2>
-        <p className="text-[11px] text-ink-500">
-          {LANGUAGES.length} · {t('languageHint')}
-        </p>
-        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {LANGUAGES.map((language) => {
-            const active = locale === language.code;
-            return (
-              <button
-                key={language.code}
-                onClick={() => {
-                  if (isLocale(language.code)) setLocale(language.code);
-                }}
-                className={`rounded-xl border px-3 py-2 text-left transition ${
-                  active
-                    ? 'border-saffron-500 bg-saffron-500/10'
-                    : 'border-ink-300 bg-ink-200/40 hover:border-saffron-400'
-                }`}
-                aria-pressed={active}
-              >
-                <span className="block truncate text-sm text-ink-800">{language.label}</span>
-                <span className="block text-[10px] text-ink-500">{language.english}</span>
-              </button>
-            );
-          })}
+      <section id="app-language" className="card mt-4 p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-ink-900">{t('appLanguage')}</h2>
+            <p className="text-[11px] text-ink-500">{t('systemLanguageHint')}</p>
+          </div>
+          <button onClick={openLanguageSheet} className="btn-quiet shrink-0 text-xs">
+            {t('change')}
+          </button>
+        </div>
+        <div className="mt-3 space-y-2">
+          <button
+            onClick={(event) => {
+              event.stopPropagation();
+              openLanguageSheet();
+            }}
+            className="flex w-full items-center justify-between gap-3 rounded-xl border border-ink-300 bg-ink-200/40 px-3 py-2 text-left"
+          >
+            <span className="text-sm text-ink-700">{t('systemLanguage')}</span>
+            <span className="flex items-center gap-1.5 text-sm font-semibold text-ink-900">
+              {SYSTEM_LANGUAGES.find((language) => language.code === locale)?.label ?? locale}
+              <Icon name="chevronRight" size={14} className="text-ink-400" />
+            </span>
+          </button>
+          <button
+            onClick={openLanguageSheet}
+            className="flex w-full items-center justify-between gap-3 rounded-xl border border-ink-300 bg-ink-200/40 px-3 py-2 text-left"
+          >
+            <span className="text-sm text-ink-700">{t('contentLanguage')}</span>
+            <span className="flex items-center gap-1.5 text-sm font-semibold text-ink-900">
+              {CONTENT_LANGUAGES.find((language) => language.code === contentLocale)?.label ??
+                contentLocale}
+              <Icon name="chevronRight" size={14} className="text-ink-400" />
+            </span>
+          </button>
         </div>
       </section>
 
@@ -233,8 +245,8 @@ export function Settings() {
       </section>
 
       <section id="prefs" className="card mt-4 p-4">
-        <h2 className="text-sm font-semibold text-ink-900">पसंदीदा श्रेणियाँ</h2>
-        <p className="text-[11px] text-ink-500">इन श्रेणियों की कहानियाँ होम पर पहले दिखेंगी।</p>
+        <h2 className="text-sm font-semibold text-ink-900">{t('favouriteCategories')}</h2>
+        <p className="text-[11px] text-ink-500">{t('categoriesHint')}</p>
         <div className="mt-3 flex flex-wrap gap-2">
           {CATEGORIES.map((category) => {
             const active = prefs.categories.includes(category.slug);
@@ -266,11 +278,11 @@ export function Settings() {
           }}
           className="row w-full text-left text-sm text-coral-400"
         >
-          साइन आउट
+          {t('signOut')}
           <Icon name="chevronRight" size={14} />
         </button>
         <Link to="/account" className="row text-sm text-coral-400">
-          अकाउंट डिलीट/डीएक्टिवेट करें
+          {t('deleteAccount')}
           <Icon name="chevronRight" size={14} />
         </Link>
       </section>

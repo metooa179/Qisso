@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { CATEGORIES, ECONOMY, LANGUAGES, type StoryDetail } from '@qisso/shared';
+import {
+  CATEGORIES,
+  CHAPTER_ACCESS,
+  CONTENT_LANGUAGES,
+  ECONOMY,
+  type StoryDetail,
+} from '@qisso/shared';
 import { Icon } from '../components/Icon';
 import { Alert, Button, Field, Spinner, TextArea } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { usePrefs } from '../lib/prefs';
 
 interface ChapterRow {
   id: string;
@@ -19,17 +26,20 @@ export function StoryEditor() {
   const isNew = storyId === 'new';
   const navigate = useNavigate();
   const { user, loading: authLoading, refresh } = useAuth();
+  const { contentLocale } = usePrefs();
 
   const [meta, setMeta] = useState({
     title: '',
     description: '',
-    language: 'hi',
+    // New stories start in the writer's rachana language, not always Hindi.
+    language: contentLocale,
     category: 'drama',
     coverUrl: '',
   });
   const [story, setStory] = useState<StoryDetail | null>(null);
   const [chapters, setChapters] = useState<ChapterRow[]>([]);
   const [draft, setDraft] = useState({ title: '', body: '', coinPrice: '0' });
+  const nextChapterIndex = chapters.reduce((max, chapter) => Math.max(max, chapter.index), 0) + 1;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -75,7 +85,7 @@ export function StoryEditor() {
     setMeta({
       title: detail.title,
       description: detail.description,
-      language: detail.language,
+      language: detail.language as typeof meta.language,
       category: detail.category,
       coverUrl: detail.coverUrl ?? '',
     });
@@ -214,9 +224,11 @@ export function StoryEditor() {
               <select
                 className="field"
                 value={meta.language}
-                onChange={(event) => setMeta({ ...meta, language: event.target.value })}
+                onChange={(event) =>
+                  setMeta({ ...meta, language: event.target.value as typeof meta.language })
+                }
               >
-                {LANGUAGES.map((language) => (
+                {CONTENT_LANGUAGES.map((language) => (
                   <option key={language.code} value={language.code}>
                     {language.label}
                   </option>
@@ -263,7 +275,16 @@ export function StoryEditor() {
             </Link>
           )}
           {story?.status !== 'PUBLISHED' && (
-            <Button variant="accent" onClick={publishStory} disabled={busy || chapters.length === 0}>
+            <Button
+              variant="accent"
+              onClick={publishStory}
+              disabled={busy || !chapters.some((chapter) => chapter.status === 'PUBLISHED')}
+              title={
+                chapters.length === 0
+                  ? 'पहले एक अध्याय जोड़ें, फिर उसे प्रकाशित करें।'
+                  : 'अध्याय की “प्रकाशित” पर टैप करें, फिर कहानी प्रकाशित करें।'
+              }
+            >
               कहानी प्रकाशित करें
             </Button>
           )}
@@ -292,9 +313,11 @@ export function StoryEditor() {
               <select
                 className="field"
                 value={meta.language}
-                onChange={(event) => setMeta({ ...meta, language: event.target.value })}
+                onChange={(event) =>
+                  setMeta({ ...meta, language: event.target.value as typeof meta.language })
+                }
               >
-                {LANGUAGES.map((language) => (
+                {CONTENT_LANGUAGES.map((language) => (
                   <option key={language.code} value={language.code}>
                     {language.label}
                   </option>
@@ -407,7 +430,9 @@ export function StoryEditor() {
                   </span>
                   <span className="min-w-0 flex-1 truncate">{chapter.title}</span>
                   <span className="text-xs text-ink-400">
-                    {chapter.coinPrice > 0 ? `${chapter.coinPrice} कॉइन` : 'मुफ़्त'}
+                    {chapter.coinPrice > 0 && chapter.index > CHAPTER_ACCESS.freeChapters
+                      ? `${chapter.coinPrice} कॉइन`
+                      : 'मुफ़्त'}
                   </span>
                   {chapter.status === 'PUBLISHED' ? (
                     <span className="rounded-full bg-leaf-400/20 px-2 py-0.5 text-[10px] text-leaf-600">
@@ -447,17 +472,27 @@ export function StoryEditor() {
               required
               minLength={20}
             />
-            <Field
-              label={`कॉइन कीमत (0 = मुफ़्त, अधिकतम ${ECONOMY.maxChapterPrice})`}
-              type="number"
-              min={0}
-              max={ECONOMY.maxChapterPrice}
-              value={draft.coinPrice}
-              onChange={(event) => setDraft({ ...draft, coinPrice: event.target.value })}
-            />
-            <p className="text-xs text-ink-400">
-              प्रीमियम अध्याय का पाठ पाठक को तब तक नहीं भेजा जाता जब तक कॉइन से अनलॉक न हो।
-            </p>
+            {nextChapterIndex <= CHAPTER_ACCESS.freeChapters ? (
+              <p className="rounded-xl border border-ink-200 bg-ink-100 px-3 py-2 text-xs text-ink-500">
+                भाग {nextChapterIndex} पहले {CHAPTER_ACCESS.freeChapters} भागों में आता है, इसलिए यह
+                मुफ़्त रहेगा। कीमत भाग {CHAPTER_ACCESS.freeChapters + 1} से लगाई जा सकती है।
+              </p>
+            ) : (
+              <>
+                <Field
+                  label={`कॉइन कीमत (0 = मुफ़्त, अधिकतम ${ECONOMY.maxChapterPrice})`}
+                  type="number"
+                  min={0}
+                  max={ECONOMY.maxChapterPrice}
+                  value={draft.coinPrice}
+                  onChange={(event) => setDraft({ ...draft, coinPrice: event.target.value })}
+                />
+                <p className="text-xs text-ink-400">
+                  प्रीमियम अध्याय कॉइन, विज्ञापन या {CHAPTER_ACCESS.autoFreeAfterHours} घंटे बाद
+                  अपने आप खुलता है।
+                </p>
+              </>
+            )}
             <Button type="submit" className="w-full" disabled={busy}>
               अध्याय जोड़ें
             </Button>
