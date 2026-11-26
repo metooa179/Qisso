@@ -1,5 +1,7 @@
 import type { FastifyInstance } from 'fastify';
+import { pushTokenSchema } from '@qisso/shared';
 import { prisma } from '../lib/db.js';
+import { parse } from '../lib/http.js';
 
 export async function notificationRoutes(app: FastifyInstance): Promise<void> {
   app.get('/notifications', async (req) => {
@@ -37,5 +39,24 @@ export async function notificationRoutes(app: FastifyInstance): Promise<void> {
       data: { readAt: new Date() },
     });
     return { updated: result.count };
+  });
+
+  /** Devices register here so the inbox can reach a locked phone (Expo push). */
+  app.post('/notifications/push-token', async (req) => {
+    const auth = await app.authenticate(req);
+    const input = parse(pushTokenSchema, req.body);
+    const row = await prisma.pushToken.upsert({
+      where: { token: input.token },
+      create: { userId: auth.id, token: input.token, platform: input.platform },
+      update: { userId: auth.id, platform: input.platform, lastSeenAt: new Date() },
+    });
+    return { registered: true, id: row.id, platform: row.platform };
+  });
+
+  app.delete('/notifications/push-token', async (req) => {
+    const auth = await app.authenticate(req);
+    const input = parse(pushTokenSchema.partial({ platform: true }), req.body);
+    await prisma.pushToken.deleteMany({ where: { userId: auth.id, token: input.token } });
+    return { removed: true };
   });
 }

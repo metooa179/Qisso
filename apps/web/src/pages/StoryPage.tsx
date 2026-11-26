@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { CHAPTER_ACCESS, type StoryDetail, type StorySummary, type StringKey } from '@qisso/shared';
+import {
+  CONTENT_LANGUAGES,
+  CHAPTER_ACCESS,
+  type StoryDetail,
+  type StorySummary,
+  type StoryTranslationsView,
+  type StringKey,
+} from '@qisso/shared';
 import { Alert, Avatar, Spinner } from '../components/UI';
 import { AdSlot } from '../components/AdSlot';
 import { Cover } from '../components/Cover';
@@ -34,12 +41,25 @@ export function StoryPage() {
   const [expanded, setExpanded] = useState(false);
   const [giftOpen, setGiftOpen] = useState(false);
   const [suggestions, setSuggestions] = useState<StorySummary[]>([]);
+  const [translations, setTranslations] = useState<StoryTranslationsView | null>(null);
+  const [translation, setTranslation] = useState('');
+  const [translating, setTranslating] = useState(false);
+
+  const loadTranslations = useCallback(async (storyId: string) => {
+    try {
+      setTranslations(await api.storyTranslations(storyId));
+    } catch {
+      // A missing translation table is not worth an error banner.
+      setTranslations(null);
+    }
+  }, []);
 
   const load = useCallback(async () => {
     setError('');
     try {
       const detail = await api.getStory(slug);
       setStory(detail);
+      void loadTranslations(detail.id);
       const published = detail.chapters.filter((chapter) => chapter.publishedAt);
       const firstUnread = published.find((chapter) => !chapter.isUnlocked && chapter.isPremium);
       const target = firstUnread ?? published[0];
@@ -47,7 +67,7 @@ export function StoryPage() {
     } catch (err) {
       setError(errorMessage(err));
     }
-  }, [slug]);
+  }, [slug, loadTranslations]);
 
   useEffect(() => {
     void load();
@@ -75,7 +95,7 @@ export function StoryPage() {
       groups.push(story.chapters.slice(start, start + SEASON_SIZE));
     }
     return groups;
-  }, [story, t]);
+  }, [story]);
 
   const activeChapters = seasons[season] ?? [];
   const firstChapter = activeChapters[0];
@@ -88,7 +108,7 @@ export function StoryPage() {
       story.chapterCount > story.freeChapterCount ? t('tagPremium') : t('tagFree'),
       t('tagOriginal'),
     ];
-  }, [story]);
+  }, [story, t]);
 
   async function toggleLibrary() {
     if (!story) return;
@@ -151,9 +171,40 @@ export function StoryPage() {
   const totalWords = story.chapters.reduce((sum, chapter) => sum + chapter.wordCount, 0);
 
   const isAuthor = Boolean(user && story.author.id === user.id);
+
+  const pickedTranslation =
+    translations?.story.find((row) => row.locale === translation) ?? null;
   const hasReviewed = story.myRating !== null || story.myReviewed;
   const canGift = Boolean(user && !isAuthor && hasReviewed);
   const needsReview = Boolean(user && !isAuthor && !hasReviewed);
+
+  /** Machine-translates the story copy into the reader's second language. */
+  async function requestTranslation() {
+    if (!story) return;
+    const target =
+      window.prompt(
+        `किस भाषा में अनुवाद चाहिए? (${CONTENT_LANGUAGES.filter((l) => l.code !== story.language)
+          .map((l) => l.code)
+          .slice(0, 6)
+          .join(', ')} …)`,
+        'en',
+      ) ?? '';
+    if (!target.trim()) return;
+    setTranslating(true);
+    setError('');
+    setNotice('');
+    try {
+      await api.translateStory(story.id, { locale: target.trim() });
+      const fresh = await api.storyTranslations(story.id);
+      setTranslations(fresh);
+      setTranslation(target.trim());
+      setNotice('अनुवाद तैयार है।');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setTranslating(false);
+    }
+  }
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 pb-24">
@@ -250,10 +301,41 @@ export function StoryPage() {
       </section>
 
       <section className="card p-4 sm:p-5">
-        <h2 className="font-display text-base font-semibold text-ink-900">{t('summary')}</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="font-display text-base font-semibold text-ink-900">{t('summary')}</h2>
+          {translations && translations.story.length > 0 && (
+            <select
+              className="field ml-auto w-auto py-1 text-xs"
+              value={translation}
+              onChange={(e) => setTranslation(e.target.value)}
+              aria-label="अनुवाद की भाषा"
+            >
+              <option value="">{languageLabel(story.language)} (मूल)</option>
+              {translations.story.map((row) => (
+                <option key={row.locale} value={row.locale}>
+                  {languageLabel(row.locale)}
+                </option>
+              ))}
+            </select>
+          )}
+          {isAuthor && (
+            <button
+              onClick={() => void requestTranslation()}
+              disabled={translating}
+              className="btn-quiet px-2 py-1 text-[11px]"
+            >
+              <Icon name="globe" size={13} /> अनुवाद जोड़ें
+            </button>
+          )}
+        </div>
         <p className={`mt-2 text-sm leading-relaxed text-ink-700 ${expanded ? '' : 'line-clamp-3'}`}>
-          {story.description}
+          {pickedTranslation ? pickedTranslation.description : story.description}
         </p>
+        {pickedTranslation && (
+          <p className="mt-1 text-[10px] text-ink-500">
+            मशीनी अनुवाद · {pickedTranslation.provider} · {t('summary')}
+          </p>
+        )}
         <button
           onClick={() => setExpanded((open) => !open)}
           className="mt-1 text-xs font-semibold text-saffron-600"
@@ -368,7 +450,12 @@ export function StoryPage() {
             {story.author.displayName}
             {story.author.verified && <VerifiedBadge size={13} tier={(story.author as { verifiedTier?: 'SILVER' | 'GOLD' | 'DIAMOND' | null }).verifiedTier ?? 'SILVER'} />}
           </p>
-          <p className="text-[11px] text-ink-500">
+          <p className="flex flex-wrap items-center gap-1 text-[11px] text-ink-500">
+            {story.author.writerBadge && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-gold-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-gold-500">
+                <Icon name="crown" size={10} /> {t('writerBatch')}
+              </span>
+            )}
             {story.author.verified ? `${t('verified')} · ` : ''}
             {t('followForUpdates')}
           </p>
@@ -415,7 +502,7 @@ export function StoryPage() {
         </section>
       )}
 
-      <AdSlot placement="story-sidebar" storyId={story.id} />
+      {!story.author.writerBadge && <AdSlot placement="story-sidebar" storyId={story.id} />}
 
       {notice && <Alert tone="info">{notice}</Alert>}
 

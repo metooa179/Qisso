@@ -26,6 +26,17 @@ npm run db:push -w @qisso/api     # or: prisma migrate deploy
 node apps/api/dist/server.js
 ```
 
+### One-command self-hosting (Docker Compose)
+
+```bash
+cp apps/api/.env.example .env      # then set JWT_SECRET, DATA_ENCRYPTION_KEY, PAN_HASH_PEPPER
+docker compose up -d --build       # db (Postgres 16) + api + web on :8080
+```
+
+The API image ships with the SQLite schema and flips the Prisma provider to `postgresql`
+at boot when `DB_PROVIDER=postgresql`, so the same image runs locally and in production.
+`/api/*` is proxied by nginx to the API container, which keeps CORS simple.
+
 ### Moving to Postgres
 
 1. Change `provider` in `apps/api/prisma/schema.prisma` to `postgresql`.
@@ -49,8 +60,14 @@ the app uses client-side routing, rewrite unknown paths to `index.html`.
 ```bash
 cd apps/mobile
 npx expo start                    # development
-eas build -p ios / -p android     # production binaries
+npx eas build -p ios --profile preview      # see apps/mobile/eas.json
+npx eas build -p android --profile production
+npx eas submit -p ios                       # store upload
 ```
+
+Push needed `expo-notifications`; the device token is registered on sign-in and removed
+on sign-out (`apps/mobile/src/push.ts`). Notifications require a development or store
+build — the Expo Go client hands out no push token.
 
 Set `expo.extra.apiUrl` in `app.json` to the public API URL before building. `expo-secure-store`
 holds the JWT on device; no token is ever written to AsyncStorage.

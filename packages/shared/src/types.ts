@@ -30,7 +30,19 @@ export interface PublicUser {
   messagePrivacy: MessagePrivacy;
   /** True while a paid membership is active — those readers see no ads. */
   adFree: boolean;
+  /** False until the confirmation link is opened; gates nothing, warns in the UI. */
+  emailVerified: boolean;
   createdAt: string;
+}
+
+/**
+ * Where a writer stands against the लेखक batch bars. Sent with profiles and
+ * story pages so the badge and the progress hint never disagree.
+ */
+export interface WriterStanding {
+  followers: number;
+  views: number;
+  writerBadge: boolean;
 }
 
 export interface AuthorSummary extends PublicUser {
@@ -54,6 +66,8 @@ export interface MyProfileView {
   weekReads: number;
   coinBalance: number;
   lifetimeEarned: number;
+  /** लेखक batch standing: 250 followers and 2,000 views earn the badge. */
+  writerStanding: WriterStanding;
   /** Coins readers have sent as support stickers. */
   supportCoins: number;
   membership: {
@@ -90,7 +104,9 @@ export interface StorySummary {
   readCount: number;
   shareCount: number;
   commentCount: number;
-  author: Pick<PublicUser, 'id' | 'displayName' | 'avatarUrl' | 'verified'>;
+  author: Pick<PublicUser, 'id' | 'displayName' | 'avatarUrl' | 'verified'> & {
+    writerBadge?: boolean;
+  };
   publishedAt: string | null;
   updatedAt: string;
 }
@@ -134,6 +150,11 @@ export interface ChapterContent {
   /** How the reader got in, when they are in: coins, a rewarded ad, or the wait. */
   unlockedWith: UnlockMethod | null;
   /**
+   * Unlock paths this chapter offers. Stories by a लेखक-batch writer leave out
+   * `AD`, so the paywall must render the buttons from this list, not from taste.
+   */
+  unlockMethods: UnlockMethod[];
+  /**
    * When the chapter opens for free on its own. Present for a signed-in reader
    * looking at a locked chapter; the clock starts on their first locked visit.
    */
@@ -142,7 +163,9 @@ export interface ChapterContent {
   previousChapterIndex: number | null;
   storySlug: string;
   storyTitle: string;
-  author: Pick<PublicUser, 'id' | 'displayName' | 'avatarUrl' | 'verified'>;
+  author: Pick<PublicUser, 'id' | 'displayName' | 'avatarUrl' | 'verified'> & {
+    writerBadge?: boolean;
+  };
 }
 
 export interface WalletSnapshot {
@@ -209,15 +232,57 @@ export interface EarningsSummary {
   pendingPayoutCoins: number;
   paidOutCoins: number;
   kycStatus: KycView['status'];
+  /** Coins needed before the monthly withdrawal runs. */
+  minPayoutCoins: number;
+  /** Next automatic withdrawal date (the 30th, or the last day of a short month). */
+  nextPayoutAt: string;
+  /** True once bank details are saved, which the automatic payout needs. */
+  bankOnFile: boolean;
   recent: EarningView[];
+}
+
+export interface PayoutAccountView {
+  bankAccountMasked: string;
+  ifsc: string;
+  accountHolderName: string;
+  updatedAt: string;
 }
 
 export interface PayoutView {
   id: string;
+  /** Gross amount in coins (= rupees) before TDS. */
   coins: number;
+  grossCoins: number;
+  /** Withheld under section 194J. */
+  tdsCoins: number;
+  /** What actually reached the bank account. */
+  netCoins: number;
   status: 'REQUESTED' | 'PROCESSING' | 'PAID' | 'REJECTED';
+  /** MANUAL when the writer asked, AUTO when the monthly settlement ran. */
+  mode: 'MANUAL' | 'AUTO';
   bankAccountMasked: string | null;
+  utr: string | null;
+  failureReason: string | null;
   createdAt: string;
+}
+
+/** Machine translations published for a story, as the reader sees them. */
+export interface StoryTranslationsView {
+  providerConfigured: boolean;
+  story: {
+    storyId: string;
+    locale: string;
+    title: string;
+    description: string;
+    provider: string;
+  }[];
+  chapters: {
+    chapterId: string;
+    locale: string;
+    title: string;
+    body: string;
+    provider: string;
+  }[];
 }
 
 export interface Paginated<T> {
@@ -306,13 +371,53 @@ export interface AdminPaymentRow {
 export interface AdminPayoutRow {
   id: string;
   coins: number;
+  grossCoins: number;
+  tdsCoins: number;
+  netCoins: number;
   status: string;
+  mode: string;
   bankAccountMasked: string;
   ifsc: string;
   accountHolderName: string;
+  utr: string | null;
+  failureReason: string | null;
   createdAt: string;
   processedAt: string | null;
   author: { id: string; displayName: string; email: string };
+}
+
+export interface AdminKycRow {
+  id: string;
+  userId: string;
+  panLast4: string;
+  status: 'PENDING' | 'VERIFIED' | 'REJECTED';
+  attempts: number;
+  digilockerVerified: boolean;
+  reviewNote: string | null;
+  createdAt: string;
+  user: { id: string; displayName: string; email: string; createdAt: string };
+}
+
+export interface AdminModerationRow {
+  id: string;
+  slug: string;
+  title: string;
+  language: string;
+  category: string;
+  chapterCount: number;
+  author: { id: string; displayName: string; email: string };
+  chapters: { id: string; index: number; title: string }[];
+  updatedAt: string;
+}
+
+/** Where the writer stands for TDS in the running financial year. */
+export interface TdsSummary {
+  financialYear: string;
+  section: string;
+  rate: number;
+  thresholdCoins: number;
+  paidThisYearCoins: number;
+  panOnFile: boolean;
 }
 
 export interface AdminReportRow {
@@ -456,7 +561,10 @@ export interface MembershipView {
 
 export interface PhoneAuthChallenge {
   phone: string;
-  /** Present outside production so the demo OTP can be shown in the UI. */
+  /** True when a real SMS gateway accepted the message. */
+  sent: boolean;
+  provider: 'msg91' | 'twilio' | 'none';
+  /** Present outside production so the code can be shown in the UI. */
   devCode: string | null;
   expiresInSeconds: number;
 }

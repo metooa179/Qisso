@@ -26,6 +26,8 @@ interface AuthState {
   refresh: () => Promise<void>;
   /** Adopt a session the caller already obtained (phone OTP, Google, Facebook). */
   adoptSession: (session: AuthSession) => void;
+  /** Swap the stored token after the server rotated it (password change). */
+  replaceToken: (token: string) => void;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -68,14 +70,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(session.user);
   }, []);
 
+  const replaceToken = useCallback((token: string) => {
+    localStorage.setItem(TOKEN_KEY, token);
+  }, []);
+
   const signOut = useCallback(() => {
     localStorage.removeItem(TOKEN_KEY);
     setUser(null);
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, signIn, signUp, signOut, refresh, adoptSession }),
-    [user, loading, signIn, signUp, signOut, refresh, adoptSession],
+    () => ({ user, loading, signIn, signUp, signOut, refresh, adoptSession, replaceToken }),
+    [user, loading, signIn, signUp, signOut, refresh, adoptSession, replaceToken],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

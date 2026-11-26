@@ -1,11 +1,32 @@
 import { buildApp } from './app.js';
 import { config } from './config.js';
 import { prisma } from './lib/db.js';
+import { runScheduledPayouts } from './services/payouts.js';
 
 const app = await buildApp();
 
+/** Monthly settlement. It only pays on the 30th (or the last day of a short month). */
+async function settle(): Promise<void> {
+  try {
+    const result = await runScheduledPayouts();
+    if (result.paid.length > 0) {
+      app.log.info(
+        `Settlement ${result.period}: ${result.paid.length} payout(s), ` +
+          `${result.paid.reduce((sum, row) => sum + row.net, 0)} coins net`,
+      );
+    }
+  } catch (error) {
+    app.log.error(error, 'monthly settlement failed');
+  }
+}
+
+void settle();
+const settlementTimer = setInterval(() => void settle(), 6 * 60 * 60 * 1000);
+settlementTimer.unref();
+
 async function shutdown(signal: string): Promise<void> {
   app.log.info(`${signal} received, shutting down`);
+  clearInterval(settlementTimer);
   await app.close();
   await prisma.$disconnect();
   process.exit(0);

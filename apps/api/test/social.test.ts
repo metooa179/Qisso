@@ -288,42 +288,74 @@ describe('auth methods', () => {
       payload: { phone: '9876543210' },
     });
     expect(challenge.statusCode).toBe(200);
-    expect((challenge.json() as { devCode: string }).devCode).toBe('123456');
+    const challengeBody = challenge.json() as { devCode: string | null; sent: boolean };
+    // No gateway in development, so the code is handed back instead of texted.
+    expect(challengeBody.sent).toBe(false);
+    expect(challengeBody.devCode).toMatch(/^\d{6}$/);
 
     const first = await app.inject({
       method: 'POST',
       url: '/auth/phone/verify',
-      payload: { phone: '9876543210', code: '123456' },
+      payload: { phone: '9876543210', code: challengeBody.devCode },
     });
     expect(first.statusCode).toBe(200);
     const session = first.json() as { token: string; user: { id: string; phone: string } };
     expect(session.user.phone).toBe('9876543210');
 
+    // A code is single use: replaying it must fail.
+    const replay = await app.inject({
+      method: 'POST',
+      url: '/auth/phone/verify',
+      payload: { phone: '9876543210', code: challengeBody.devCode },
+    });
+    expect(replay.statusCode).toBe(401);
+
+    const secondChallenge = await app.inject({
+      method: 'POST',
+      url: '/auth/phone/request',
+      payload: { phone: '9876543210' },
+    });
+    const secondCode = (secondChallenge.json() as { devCode: string }).devCode;
     const second = await app.inject({
       method: 'POST',
       url: '/auth/phone/verify',
-      payload: { phone: '9876543210', code: '123456' },
+      payload: { phone: '9876543210', code: secondCode },
     });
     expect((second.json() as { user: { id: string } }).user.id).toBe(session.user.id);
 
+    const thirdChallenge = await app.inject({
+      method: 'POST',
+      url: '/auth/phone/request',
+      payload: { phone: '9876543210' },
+    });
+    const thirdCode = (thirdChallenge.json() as { devCode: string }).devCode;
     const wrong = await app.inject({
       method: 'POST',
       url: '/auth/phone/verify',
-      payload: { phone: '9876543210', code: '000000' },
+      payload: { phone: '9876543210', code: thirdCode === '000000' ? '111111' : '000000' },
     });
     expect(wrong.statusCode).toBe(401);
   });
 
-  it('creates a Google account on first social sign-in', async () => {
+  it('refuses a social sign-in that carries no authorization code', async () => {
     const response = await app.inject({
       method: 'POST',
       url: '/auth/social',
       payload: { provider: 'google' },
     });
-    expect(response.statusCode).toBe(200);
-    const session = response.json() as { token: string; user: { email: string } };
-    expect(session.user.email).toBe('google.demo@google.qisso.app');
-    expect(session.token).toBeTruthy();
+    // Demo shortcuts are compiled out of the test/production path, so a bare
+    // provider name can no longer mint a session.
+    expect(response.statusCode).toBe(403);
+    expect(response.json().error.code).toBe('forbidden');
+  });
+
+  it('refuses the demo email shortcut without a code as well', async () => {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/auth/social',
+      payload: { provider: 'google', email: 'someone@gmail.com' },
+    });
+    expect(response.statusCode).toBe(403);
   });
 });
 

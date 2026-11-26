@@ -8,6 +8,7 @@ import { Icon } from '../components/Icon';
 import { Alert, Avatar, Spinner } from '../components/UI';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { api, errorMessage } from '../lib/api';
+import { cacheChapter, cachedChapter } from '../lib/offline';
 import { useAuth } from '../lib/auth';
 import { compactNumber, formatDuration } from '../lib/format';
 import { usePrefs } from '../lib/prefs';
@@ -32,6 +33,7 @@ export function Reader() {
   const { settings, setTheme, setFontSize } = useReaderSettings();
 
   const [chapter, setChapter] = useState<ChapterContent | null>(null);
+  const [offlineCopy, setOfflineCopy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -49,12 +51,18 @@ export function Reader() {
   const [adOpen, setAdOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const reloadedFor = useRef<string | null>(null);
+  const progressSent = useRef<{ chapterId: string | null; percent: number }>({
+    chapterId: null,
+    percent: 0,
+  });
+  const progressTimer = useRef<number | null>(null);
 
   const load = useCallback(async () => {
     setError('');
     try {
       const content = await api.getChapter(storyId, chapterIndex);
       setChapter(content);
+      if (!content.locked) cacheChapter(storyId, chapterIndex, content);
       setRating(0);
       setRatingSaved(false);
       setShowReviews(false);
@@ -63,7 +71,14 @@ export function Reader() {
         .then((page) => setReviews(page.items.slice(0, 3)))
         .catch(() => setReviews([]));
     } catch (err) {
-      setError(errorMessage(err));
+      // No network: read the copy this device saved the last time it was here.
+      const cached = cachedChapter(storyId, chapterIndex);
+      if (cached) {
+        setChapter(cached.content);
+        setOfflineCopy(true);
+      } else {
+        setError(errorMessage(err));
+      }
     }
   }, [storyId, chapterIndex]);
 
@@ -83,12 +98,61 @@ export function Reader() {
     setChaptersRead((count) => count + 1);
   }, [chapterIndex]);
 
+  /** Reading position, throttled: one request per 5% or per chapter change. */
   useEffect(() => {
+    if (!chapter || chapter.locked) return;
+    const chapterId = chapter.id;
+
+    function flush(percent: number) {
+      const last = progressSent.current;
+      if (last.chapterId === chapterId && Math.abs(percent - last.percent) < 5) return;
+      progressSent.current = { chapterId, percent };
+      void api.saveProgress(storyId, { chapterId, percent }).catch(() => {
+        // Offline: the next scroll retries; the local cache still has the text.
+      });
+    }
+
+    function onScroll() {
+      const doc = document.documentElement;
+      const scrollable = doc.scrollHeight - window.innerHeight;
+      const percent =
+        scrollable <= 0
+          ? 100
+          : Math.min(100, Math.max(1, Math.round((window.scrollY / scrollable) * 100)));
+      if (progressTimer.current) window.clearTimeout(progressTimer.current);
+      progressTimer.current = window.setTimeout(() => flush(percent), 2500);
+    }
+
+    flush(1);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (progressTimer.current) window.clearTimeout(progressTimer.current);
+    };
+  }, [chapter, storyId]);
+
+  // Coming back online should replace the cached chapter with the live one.
+  useEffect(() => {
+    function onOnline() {
+      if (offlineCopy) {
+        setOfflineCopy(false);
+        void load();
+      }
+    }
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [offlineCopy, load]);
+
+  // A लेखक-batch writer's stories carry no ads at all, interstitials included.
+  const adsAllowed = chapter ? !chapter.author.writerBadge : true;
+
+  useEffect(() => {
+    if (!adsAllowed) return;
     if (chapter && !chapter.locked && shouldShowInterstitial(chaptersRead)) {
       setInterstitial(true);
       markInterstitialShown();
     }
-  }, [chapter, chaptersRead]);
+  }, [chapter, chaptersRead, adsAllowed]);
 
   useEffect(() => {
     if (!chapter?.locked || !chapter.freeAt) return;
@@ -279,6 +343,12 @@ export function Reader() {
         </div>
 
         {error && <Alert>{error}</Alert>}
+        {offlineCopy && (
+          <Alert tone="info">
+            ऑफ़लाइन कॉपी दिख रही है — इस डिवाइस में सहेजा गया पाठ। इंटरनेट लौटने पर ताज़ा संस्करण
+            खुद आ जाएगा।
+          </Alert>
+        )}
         {!chapter && !error && <Spinner />}
 
         {chapter && (
@@ -302,13 +372,20 @@ export function Reader() {
                   <button className="btn-primary" onClick={unlock} disabled={busy}>
                     {t('unlockFor', { price: chapter.coinPrice })}
                   </button>
-                  <button className="btn-ghost" onClick={unlockWithAd} disabled={busy}>
-                    {t('unlockWithAd')}
-                  </button>
-                  <Link to="/wallet" className="btn-ghost">
+                  {chapter.unlockMethods.includes('AD') && (
+                    <button className="btn-ghost" onClick={unlockWithAd} disabled={busy}>
+                      {t('unlockWithAd')}
+                    </button>
+                  )}
+                  <Link to="/coins" className="btn-ghost">
                     {t('buyCoins')}
                   </Link>
                 </div>
+                {!chapter.unlockMethods.includes('AD') && (
+                  <p className="mt-3 text-xs" style={{ color: 'var(--reader-muted)' }}>
+                    {t('adOffForWriter')}
+                  </p>
+                )}
                 <p className="mt-4 text-xs" style={{ color: 'var(--reader-muted)' }}>
                   {chapter.freeAt
                     ? t('waitRunning', {
@@ -527,9 +604,11 @@ export function Reader() {
                   </button>
                 </div>
 
-                <div className="pt-2">
-                  <AdSlot placement="chapter-end" storyId={storyId} className="!bg-transparent" />
-                </div>
+                {adsAllowed && (
+                  <div className="pt-2">
+                    <AdSlot placement="chapter-end" storyId={storyId} className="!bg-transparent" />
+                  </div>
+                )}
 
                 <nav
                   className="flex items-center justify-between gap-3 border-t pt-5"
@@ -568,7 +647,9 @@ export function Reader() {
         )}
       </div>
 
-      {interstitial && <InterstitialAd onClose={() => setInterstitial(false)} />}
+      {interstitial && adsAllowed && (
+        <InterstitialAd onClose={() => setInterstitial(false)} />
+      )}
       {adOpen && (
         <RewardedAdModal
           onReward={() => {

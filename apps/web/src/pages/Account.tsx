@@ -15,7 +15,7 @@ const GENDERS: Array<{ id: Gender; label: string }> = [
 ];
 
 export function Account() {
-  const { user, loading, refresh } = useAuth();
+  const { user, loading, refresh, replaceToken, signOut } = useAuth();
   const navigate = useNavigate();
 
   const [firstName, setFirstName] = useState('');
@@ -30,6 +30,9 @@ export function Account() {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [verifyLink, setVerifyLink] = useState('');
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteConfirm, setDeleteConfirm] = useState('');
 
   useEffect(() => {
     if (!user) return;
@@ -87,10 +90,79 @@ export function Account() {
     setError('');
     setNotice('');
     try {
-      await api.changePassword(currentPassword, newPassword);
+      const result = await api.changePassword(currentPassword, newPassword);
+      // Other devices were signed out; this one carries on with the new token.
+      replaceToken(result.token);
       setCurrentPassword('');
       setNewPassword('');
-      setNotice('पासवर्ड बदल गया।');
+      setNotice('पासवर्ड बदल गया। बाकी डिवाइस साइन आउट हो गए।');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendVerification() {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api.requestEmailVerification();
+      if (result.devLink) {
+        setVerifyLink(result.devLink);
+        setNotice('मेल सर्वर सेट नहीं है — नीचे दिए लिंक से सत्यापित करें।');
+      } else {
+        setNotice('सत्यापन लिंक आपके ईमेल पर भेज दिया गया।');
+      }
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function signOutEverywhere() {
+    setBusy(true);
+    setError('');
+    try {
+      await api.logoutEverywhere();
+      signOut();
+      navigate('/login');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function downloadData() {
+    setBusy(true);
+    setError('');
+    try {
+      const data = await api.exportMyData();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `qisso-data-${user?.id ?? 'export'}.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      setNotice('डेटा डाउनलोड हो गया।');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteAccount() {
+    setBusy(true);
+    setError('');
+    try {
+      await api.deleteAccount({ password: deletePassword, confirm: 'DELETE' });
+      signOut();
+      navigate('/login');
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -214,6 +286,37 @@ export function Account() {
           ईमेल बदलने के लिए सहायता टीम से संपर्क करें — पहचान सत्यापन ज़रूरी है।
         </p>
 
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-ink-200 px-3 py-2.5">
+          <span className={user.emailVerified ? 'text-emerald-600' : 'text-coral-400'}>
+            <Icon name={user.emailVerified ? 'check' : 'alert'} size={16} />
+          </span>
+          <p className="text-xs text-ink-700">
+            {user.emailVerified ? 'ईमेल सत्यापित है।' : 'ईमेल अभी सत्यापित नहीं है।'}
+          </p>
+          {!user.emailVerified && (
+            <button
+              onClick={() => void sendVerification()}
+              disabled={busy}
+              className="btn-quiet ml-auto px-2 py-1 text-xs"
+            >
+              सत्यापन लिंक भेजें
+            </button>
+          )}
+        </div>
+        {verifyLink && (
+          <a href={verifyLink} className="block break-all text-[11px] text-saffron-600 underline">
+            {verifyLink}
+          </a>
+        )}
+
+        <button
+          onClick={() => void signOutEverywhere()}
+          disabled={busy}
+          className="btn-quiet w-full py-2 text-xs"
+        >
+          सभी डिवाइस से साइन आउट करें
+        </button>
+
         <div className="border-t border-ink-200 pt-3">
           <h3 className="text-sm font-semibold text-ink-900">पासवर्ड बदलें</h3>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -242,15 +345,49 @@ export function Account() {
         </div>
       </section>
 
-      <section className="card p-4">
-        <h2 className="text-sm font-semibold text-coral-400">अकाउंट डिलीट/डीएक्टिवेट करें</h2>
-        <div className="mt-2 flex items-start gap-2 text-[11px] text-ink-500">
+      <section className="card space-y-3 p-4">
+        <h2 className="text-sm font-semibold text-ink-900">आपका डेटा (DPDP)</h2>
+        <p className="text-[11px] text-ink-500">
+          आपके अकाउंट, रचनाओं, टिप्पणियों और कमाई की पूरी कॉपी JSON फ़ाइल में डाउनलोड करें।
+        </p>
+        <button
+          onClick={() => void downloadData()}
+          disabled={busy}
+          className="btn-quiet w-full py-2 text-xs"
+        >
+          <Icon name="download" size={14} /> मेरा डेटा डाउनलोड करें
+        </button>
+      </section>
+
+      <section className="card space-y-3 p-4">
+        <h2 className="text-sm font-semibold text-coral-400">अकाउंट डिलीट करें</h2>
+        <div className="flex items-start gap-2 text-[11px] text-ink-500">
           <Icon name="trash" size={16} className="mt-0.5 shrink-0 text-coral-400" />
           <p>
-            एक बार अकाउंट डिलीट हो जाने के बाद, आप इस अकाउंट को पुनः ओपन नहीं कर पाएँगे। बचे हुए कॉइन
-            और प्रकाशित रचनाएँ भी हट जाएँगी। सहायता टीम से संपर्क करें।
+            डिलीट करने पर ईमेल, फ़ोन और बैंक विवरण तुरंत हट जाते हैं और साइन इन बंद हो जाता है।
+            भुगतान और टैक्स रिकॉर्ड कानूनी कारणों से सुरक्षित रहते हैं।
           </p>
         </div>
+        <input
+          type="password"
+          className="field"
+          value={deletePassword}
+          onChange={(e) => setDeletePassword(e.target.value)}
+          placeholder="पासवर्ड"
+        />
+        <input
+          className="field"
+          value={deleteConfirm}
+          onChange={(e) => setDeleteConfirm(e.target.value.toUpperCase())}
+          placeholder="पुष्टि के लिए DELETE लिखें"
+        />
+        <button
+          onClick={() => void deleteAccount()}
+          disabled={busy || deletePassword.length < 8 || deleteConfirm !== 'DELETE'}
+          className="w-full rounded-xl border border-coral-500/50 py-2 text-xs font-semibold text-coral-400 disabled:opacity-40"
+        >
+          अकाउंट हमेशा के लिए डिलीट करें
+        </button>
       </section>
     </div>
   );

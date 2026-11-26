@@ -6,7 +6,6 @@ import { encodeCursor, parse } from '../lib/http.js';
 import { toStorySummary, ratingAverage } from '../lib/serialize.js';
 import { debitCoins, recordAuthorEarning } from '../services/coins.js';
 import { storyInclude } from '../services/stories.js';
-import { isUniqueViolation } from './chapters.js';
 
 const commentAuthor = { id: true, displayName: true, avatarUrl: true } as const;
 
@@ -219,8 +218,9 @@ export async function engagementRoutes(app: FastifyInstance): Promise<void> {
   app.post('/stories/:id/progress', async (req) => {
     const auth = await app.authenticate(req);
     const { id } = req.params as { id: string };
-    const { chapterId } = req.body as { chapterId?: string };
+    const { chapterId, percent } = req.body as { chapterId?: string; percent?: number };
     if (!chapterId) throw badRequest('chapter_required', 'chapterId is required');
+    const safePercent = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
 
     const chapter = await prisma.chapter.findFirst({
       where: { id: chapterId, storyId: id, status: 'PUBLISHED' },
@@ -229,10 +229,10 @@ export async function engagementRoutes(app: FastifyInstance): Promise<void> {
 
     await prisma.readProgress.upsert({
       where: { userId_storyId: { userId: auth.id, storyId: id } },
-      create: { userId: auth.id, storyId: id, chapterId },
-      update: { chapterId },
+      create: { userId: auth.id, storyId: id, chapterId, percent: safePercent },
+      update: { chapterId, percent: safePercent },
     });
-    return { saved: true };
+    return { saved: true, percent: safePercent };
   });
 
   app.get('/me/library', async (req) => {

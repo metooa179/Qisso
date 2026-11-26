@@ -6,6 +6,18 @@ function env(name: string, fallback?: string): string {
   return value;
 }
 
+/** Blank and whitespace-only values count as "not configured". */
+function optional(name: string): string | undefined {
+  const value = process.env[name]?.trim();
+  return value ? value : undefined;
+}
+
+function flag(name: string, fallback: boolean): boolean {
+  const value = process.env[name]?.trim().toLowerCase();
+  if (value === undefined || value === '') return fallback;
+  return value === 'true' || value === '1' || value === 'yes';
+}
+
 const nodeEnv = process.env.NODE_ENV ?? 'development';
 const isProduction = nodeEnv === 'production';
 const isTest = nodeEnv === 'test';
@@ -21,13 +33,19 @@ function secret(name: string, devDefault: string): string {
   return devDefault;
 }
 
+const databaseUrl = env('DATABASE_URL', 'file:./dev.db');
+
 export const config = {
   nodeEnv,
   isProduction,
   isTest,
+  /** Postgres behaves differently from SQLite in a few places (case-insensitive search). */
+  isPostgres: /^postgres(ql)?:/.test(databaseUrl),
   port: Number(process.env.PORT ?? 4000),
   host: process.env.HOST ?? '0.0.0.0',
   corsOrigin: process.env.CORS_ORIGIN ?? '*',
+  /** Base URL used in mail links (verify, reset) and OAuth redirects. */
+  appUrl: process.env.APP_URL ?? 'http://localhost:12000',
   jwtSecret: secret('JWT_SECRET', 'dev-only-jwt-secret-change-me'),
   jwtTtlSeconds: Number(process.env.JWT_TTL_SECONDS ?? 60 * 60 * 24 * 30),
   /** 32-byte key, hex or any 32+ char string; hashed to exactly 32 bytes below. */
@@ -39,13 +57,87 @@ export const config = {
     webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET ?? 'rzp_webhook_secret_dev',
   },
   /** Enables /payments/dev-capture so the coin flow can be tested without Razorpay. */
-  allowDevPayments: process.env.ALLOW_DEV_PAYMENTS === 'true' || isTest,
+  allowDevPayments: flag('ALLOW_DEV_PAYMENTS', false) || isTest,
+  /** Demo social/OTP shortcuts. Never on in production. */
+  allowDemoAuth: !isProduction && flag('ALLOW_DEMO_AUTH', !isTest),
   adminEmails: (process.env.ADMIN_EMAILS ?? '')
     .split(',')
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean),
-  /** Simulated KYC verifier; a real Cashfree call replaces this. */
-  kycAutoVerify: process.env.KYC_AUTO_VERIFY !== 'false',
+  /**
+   * Simulated KYC verifier. Production always goes to manual review, and even in
+   * development this only skips the queue when explicitly asked.
+   */
+  kycAutoVerify: !isProduction && flag('KYC_AUTO_VERIFY', false),
+  oauth: {
+    google: {
+      clientId: optional('GOOGLE_CLIENT_ID'),
+      clientSecret: optional('GOOGLE_CLIENT_SECRET'),
+      redirectUri: optional('GOOGLE_REDIRECT_URI'),
+    },
+    facebook: {
+      appId: optional('FACEBOOK_APP_ID'),
+      appSecret: optional('FACEBOOK_APP_SECRET'),
+      redirectUri: optional('FACEBOOK_REDIRECT_URI'),
+    },
+  },
+  sms: {
+    provider: (optional('SMS_PROVIDER') ?? 'none').toLowerCase() as 'msg91' | 'twilio' | 'none',
+    msg91: {
+      authKey: optional('MSG91_AUTH_KEY'),
+      senderId: optional('MSG91_SENDER_ID'),
+      templateId: optional('MSG91_TEMPLATE_ID'),
+    },
+    twilio: {
+      accountSid: optional('TWILIO_ACCOUNT_SID'),
+      authToken: optional('TWILIO_AUTH_TOKEN'),
+      from: optional('TWILIO_FROM'),
+    },
+  },
+  mail: {
+    provider: (optional('MAIL_PROVIDER') ?? 'log').toLowerCase() as 'resend' | 'log',
+    resendApiKey: optional('RESEND_API_KEY'),
+    from: optional('MAIL_FROM') ?? 'Qisso <no-reply@qisso.app>',
+  },
+  payouts: {
+    /** RazorpayX is the rail that actually moves money to a bank account. */
+    razorpayx: {
+      keyId: optional('RAZORPAYX_KEY_ID') ?? optional('RAZORPAY_KEY_ID') ?? 'rzp_test_dev',
+      keySecret:
+        optional('RAZORPAYX_KEY_SECRET') ?? optional('RAZORPAY_KEY_SECRET') ?? 'rzp_test_secret_dev',
+      accountNumber: optional('RAZORPAYX_ACCOUNT_NUMBER'),
+    },
+    tds: {
+      section: '194J',
+      /** 10% on professional fees, withheld once the year crosses the limit. */
+      rate: Number(process.env.TDS_RATE ?? 0.1),
+      thresholdPaise: Number(process.env.TDS_THRESHOLD_PAISE ?? 3_000_000),
+      enabled: flag('TDS_ENABLED', true),
+    },
+  },
+  push: {
+    expoAccessToken: optional('EXPO_ACCESS_TOKEN'),
+  },
+  moderation: {
+    /** New stories wait for an admin before they go live. */
+    requireReview: flag('MODERATION_REQUIRE_REVIEW', false),
+  },
+  translate: {
+    provider: (optional('TRANSLATE_PROVIDER') ?? 'none').toLowerCase() as
+      | 'bhashini'
+      | 'google'
+      | 'none',
+    bhashini: {
+      userId: optional('BHASHINI_USER_ID'),
+      apiKey: optional('BHASHINI_API_KEY'),
+      pipelineId: optional('BHASHINI_PIPELINE_ID'),
+    },
+    googleApiKey: optional('GOOGLE_TRANSLATE_API_KEY'),
+  },
+  observability: {
+    sentryDsn: optional('SENTRY_DSN'),
+    alertWebhookUrl: optional('ALERT_WEBHOOK_URL'),
+  },
   logLevel: process.env.LOG_LEVEL ?? (isTest ? 'silent' : 'info'),
-  databaseUrl: env('DATABASE_URL', 'file:./dev.db'),
+  databaseUrl,
 };

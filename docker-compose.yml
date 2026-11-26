@@ -1,0 +1,57 @@
+# Self-hosted Qisso: Postgres + API + web (nginx). Copy .env.example values into
+# .env first; the API reads the same names it uses in development.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-qisso}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-qisso}
+      POSTGRES_DB: ${POSTGRES_DB:-qisso}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-qisso}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      HOST: 0.0.0.0
+      DB_PROVIDER: postgresql
+      DATABASE_URL: postgresql://${POSTGRES_USER:-qisso}:${POSTGRES_PASSWORD:-qisso}@db:5432/${POSTGRES_DB:-qisso}?schema=public
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?set DATA_ENCRYPTION_KEY in .env}
+      PAN_HASH_PEPPER: ${PAN_HASH_PEPPER:?set PAN_HASH_PEPPER in .env}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
+      ALLOW_DEV_PAYMENTS: ${ALLOW_DEV_PAYMENTS:-false}
+      KYC_AUTO_VERIFY: ${KYC_AUTO_VERIFY:-false}
+      MODERATION_REQUIRE_REVIEW: ${MODERATION_REQUIRE_REVIEW:-true}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+    ports:
+      - '4000:4000'
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - '8080:80'
+
+volumes:
+  db-data:

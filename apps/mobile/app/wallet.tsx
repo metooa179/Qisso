@@ -1,30 +1,39 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import type { CoinPackView, WalletSnapshot } from '@qisso/shared';
+import type { EarningsSummary, PayoutView } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
+import { coinRupees } from '../src/format';
 import { Button, Card, Empty, ErrorNote, Loading } from '../src/ui';
 import { colors, radius, space, type } from '../src/theme';
 
-export default function WalletScreen() {
+/** Earnings are rupees and are withdrawn on the 30th; coins live on `/coins`. */
+export default function EarningsScreen() {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
-  const [wallet, setWallet] = useState<WalletSnapshot | null>(null);
-  const [packs, setPacks] = useState<CoinPackView[]>([]);
+  const [earnings, setEarnings] = useState<EarningsSummary | null>(null);
+  const [payouts, setPayouts] = useState<PayoutView[]>([]);
   const [error, setError] = useState('');
-  const [busyPack, setBusyPack] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const isWriter = user?.role === 'WRITER' || user?.role === 'ADMIN';
 
   const load = useCallback(async () => {
-    if (!user) return;
+    if (!user || !isWriter) {
+      setLoading(false);
+      return;
+    }
     try {
-      const [snapshot, packList] = await Promise.all([api.wallet(), api.coinPacks()]);
-      setWallet(snapshot);
-      setPacks(packList);
+      const [summary, payoutRows] = await Promise.all([api.earnings(), api.payouts()]);
+      setEarnings(summary);
+      setPayouts(payoutRows);
     } catch (err) {
       setError(errorMessage(err));
+    } finally {
+      setLoading(false);
     }
-  }, [user]);
+  }, [user, isWriter]);
 
   useFocusEffect(
     useCallback(() => {
@@ -32,87 +41,118 @@ export default function WalletScreen() {
     }, [load]),
   );
 
-  useEffect(() => {
-    if (!authLoading && !user) setError('');
-  }, [authLoading, user]);
-
-  async function buy(pack: CoinPackView) {
-    setBusyPack(pack.id);
-    try {
-      const order = await api.createOrder(pack.id);
-      await api.devCapture(order.orderId);
-      await load();
-      Alert.alert('कॉइन जुड़ गए', `${pack.coins} कॉइन आपके बटुए में जुड़ गए।`);
-    } catch (err) {
-      Alert.alert('ख़रीद नहीं हो सकी', errorMessage(err));
-    } finally {
-      setBusyPack(null);
-    }
-  }
-
-  if (authLoading) return <Loading />;
+  if (authLoading || loading) return <Loading />;
 
   if (!user) {
     return (
       <View style={styles.center}>
-        <Empty title="बटुए के लिए साइन इन करें" hint="कॉइन से प्रीमियम अध्याय खोलें।" />
+        <Empty title="कमाई के लिए साइन इन करें" hint="कमाई और निकासी आपके खाते से जुड़ी है।" />
         <Button label="साइन इन" onPress={() => router.push('/login')} />
       </View>
     );
   }
 
-  if (!wallet) return <Loading />;
+  if (!isWriter || !earnings) {
+    return (
+      <View style={styles.center}>
+        <Empty title="अभी कोई कमाई नहीं" hint="कहानी लिखकर कमाई शुरू करें।" />
+        <Button label="लेखक डेस्क" onPress={() => router.push('/write')} />
+      </View>
+    );
+  }
+
+  const nextPayout = new Date(earnings.nextPayoutAt);
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       {error ? <ErrorNote message={error} /> : null}
 
       <View style={styles.balance}>
-        <Text style={styles.balanceLabel}>उपलब्ध</Text>
-        <Text style={styles.balanceValue}>{wallet.coinBalance}</Text>
-        <Text style={styles.balanceUnit}>कॉइन</Text>
+        <Text style={styles.balanceLabel}>निकालने योग्य</Text>
+        <Text style={styles.balanceValue}>{coinRupees(earnings.availableCoins)}</Text>
+        <Text style={styles.balanceUnit}>
+          अगली निकासी · {nextPayout.toLocaleDateString('hi-IN', { day: 'numeric', month: 'short' })}
+        </Text>
       </View>
 
       <View style={styles.grid}>
         <Card style={styles.stat}>
-          <Text style={type.caption}>अब तक ख़रीदे</Text>
-          <Text style={styles.statValue}>{wallet.lifetimePurchased}</Text>
+          <Text style={type.caption}>अब तक कमाई</Text>
+          <Text style={styles.statValue}>{coinRupees(earnings.totalAuthorCoins)}</Text>
         </Card>
         <Card style={styles.stat}>
-          <Text style={type.caption}>अब तक खर्च</Text>
-          <Text style={styles.statValue}>{wallet.lifetimeSpent}</Text>
+          <Text style={type.caption}>निकाल लिया</Text>
+          <Text style={styles.statValue}>{coinRupees(earnings.paidOutCoins)}</Text>
         </Card>
         <Card style={styles.stat}>
-          <Text style={type.caption}>लेखक कमाई</Text>
-          <Text style={styles.statValue}>{wallet.lifetimeEarned}</Text>
+          <Text style={type.caption}>प्रक्रिया में</Text>
+          <Text style={styles.statValue}>{coinRupees(earnings.pendingPayoutCoins)}</Text>
         </Card>
         <Card style={styles.stat}>
-          <Text style={type.caption}>निकासी लंबित</Text>
-          <Text style={styles.statValue}>{wallet.pendingPayoutCoins}</Text>
+          <Text style={type.caption}>KYC</Text>
+          <Text style={styles.statValue}>{earnings.kycStatus}</Text>
         </Card>
       </View>
 
-      <Text style={styles.section}>कॉइन पैक</Text>
-      <View style={{ gap: space(2) }}>
-        {packs.map((pack) => (
-          <Card key={pack.id} style={styles.pack}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.packCoins}>{pack.coins} कॉइन</Text>
-              <Text style={type.caption}>{pack.label} · ₹{(pack.priceInPaise / 100).toFixed(0)}</Text>
-            </View>
-            <Button
-              label="ख़रीदें"
-              variant="accent"
-              onPress={() => buy(pack)}
-              busy={busyPack === pack.id}
-            />
-          </Card>
-        ))}
-      </View>
+      <Card style={{ gap: space(1) }}>
+        <Text style={type.title}>₹{earnings.minPayoutCoins} से ऊपर, 30 तारीख़ को अपने आप</Text>
+        <Text style={type.caption}>
+          ₹{earnings.minPayoutCoins} या ज़्यादा कमाई होने पर Qisso हर महीने की 30 तारीख़ को अपने आप
+          निकासी कर देता है। बाकी रकम अगले महीने के लिए बनी रहती है।
+        </Text>
+        <Text style={type.caption}>
+          {earnings.bankOnFile ? 'बैंक जानकारी सुरक्षित है' : 'निकासी के लिए बैंक जानकारी जोड़ें'}
+        </Text>
+      </Card>
 
-      <Text style={type.caption}>
-        भुगतान Razorpay से होते हैं। डेवलपमेंट में ऑर्डर तुरंत कैप्चर होता है, प्रोडक्शन में वेबहुक से।
-      </Text>
+      <Text style={styles.section}>निकासी का इतिहास</Text>
+      {payouts.length === 0 ? (
+        <Text style={type.caption}>अभी कोई निकासी नहीं हुई।</Text>
+      ) : (
+        <View style={{ gap: space(2) }}>
+          {payouts.map((row) => (
+            <Card key={row.id} style={styles.row}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rowValue}>{coinRupees(row.coins)}</Text>
+                <Text style={type.caption}>
+                  {new Date(row.createdAt).toLocaleDateString('hi-IN', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })}
+                  {' · '}
+                  {row.mode === 'AUTO' ? 'अपने आप' : 'अनुरोध पर'}
+                </Text>
+              </View>
+              <Text style={type.caption}>{row.status}</Text>
+            </Card>
+          ))}
+        </View>
+      )}
+
+      <Text style={styles.section}>हाल की कमाई</Text>
+      {earnings.recent.length === 0 ? (
+        <Text style={type.caption}>अभी कोई कमाई दर्ज नहीं हुई।</Text>
+      ) : (
+        <View style={{ gap: space(2) }}>
+          {earnings.recent.map((row) => (
+            <Card key={row.id} style={styles.row}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rowValue}>{row.source === 'GIFT' ? 'भेंट' : 'अध्याय अनलॉक'}</Text>
+                <Text style={type.caption}>
+                  {new Date(row.createdAt).toLocaleDateString('hi-IN', {
+                    day: '2-digit',
+                    month: 'short',
+                  })}
+                </Text>
+              </View>
+              <Text style={styles.rowValue}>+{coinRupees(row.authorCoins)}</Text>
+            </Card>
+          ))}
+        </View>
+      )}
+
+      <Button label="कॉइन देखें" variant="ghost" onPress={() => router.push('/coins')} />
     </ScrollView>
   );
 }
@@ -134,6 +174,6 @@ const styles = StyleSheet.create({
   stat: { flexBasis: '47%', flexGrow: 1, gap: space(1), padding: space(3) },
   statValue: { fontSize: 20, fontWeight: '700', color: colors.ink },
   section: { ...type.title, marginTop: space(2) },
-  pack: { flexDirection: 'row', alignItems: 'center', gap: space(3) },
-  packCoins: { fontSize: 16, fontWeight: '700', color: colors.ink },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space(3) },
+  rowValue: { fontSize: 15, fontWeight: '700', color: colors.ink },
 });

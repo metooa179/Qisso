@@ -71,7 +71,8 @@ export default function DiscoverScreen() {
                   { href: '/write', label: 'लिखें' },
                   { href: '/feed', label: 'अपडेट' },
                   { href: '/library', label: 'लाइब्रेरी' },
-                  { href: '/wallet', label: 'बटुआ' },
+                  { href: '/coins', label: 'कॉइन' },
+                  { href: '/wallet', label: 'कमाई' },
                 ].map((action) => (
                   <Pressable key={action.href} onPress={() => router.push(action.href)} style={styles.action}>
                     <Text style={styles.actionText}>{action.label}</Text>

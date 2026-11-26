@@ -16,6 +16,8 @@ export interface PublicUserView {
   verifiedTier: string | null;
   messagePrivacy: string;
   adFree: boolean;
+  /** False until the confirmation link is opened. */
+  emailVerified: boolean;
   createdAt: string;
 }
 
@@ -45,6 +47,7 @@ export function toPublicUser(
     verifiedTier: user.verifiedTier ?? null,
     messagePrivacy: user.messagePrivacy ?? 'EVERYONE',
     adFree: isAdFree(membership),
+    emailVerified: Boolean(user.emailVerifiedAt),
     createdAt: user.createdAt.toISOString(),
   };
 }
@@ -55,7 +58,10 @@ export function ratingAverage(story: Pick<Story, 'ratingSum' | 'ratingCount'>): 
 }
 
 export function toStorySummary(
-  story: Story & { author: Pick<User, 'id' | 'displayName' | 'avatarUrl' | 'verified'> },
+  story: Story & {
+    author: Pick<User, 'id' | 'displayName' | 'avatarUrl' | 'verified'>;
+    authorWriterBadge?: boolean;
+  },
 ) {
   return {
     id: story.id,
@@ -79,6 +85,7 @@ export function toStorySummary(
       displayName: story.author.displayName,
       avatarUrl: story.author.avatarUrl,
       verified: story.author.verified,
+      writerBadge: story.authorWriterBadge ?? false,
     },
     publishedAt: story.publishedAt?.toISOString() ?? null,
     updatedAt: story.updatedAt.toISOString(),

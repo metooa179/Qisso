@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { EarningsSummary, KycView, StorySummary } from '@qisso/shared';
+import type { EarningsSummary, KycView, StorySummary, TdsSummary } from '@qisso/shared';
 import { Alert, Button, EmptyState, Field, Spinner, Stat } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { categoryLabel, languageLabel, relativeDate } from '../lib/format';
+import { categoryLabel, coinRupees, languageLabel, relativeDate } from '../lib/format';
 
 export function WriterDashboard() {
   const { user, loading: authLoading } = useAuth();
@@ -19,18 +19,21 @@ export function WriterDashboard() {
 
   const [pan, setPan] = useState('');
   const [payout, setPayout] = useState({ coins: '', bankAccount: '', ifsc: '', accountHolderName: '' });
+  const [tds, setTds] = useState<TdsSummary | null>(null);
 
   const isWriter = user?.role === 'WRITER' || user?.role === 'ADMIN';
 
   const load = useCallback(async () => {
-    const [storyList, earningsSummary, kycState] = await Promise.all([
+    const [storyList, earningsSummary, kycState, tdsSummary] = await Promise.all([
       api.myStories(),
       isWriter ? api.earnings() : Promise.resolve(null),
       isWriter ? api.kyc() : Promise.resolve(null),
+      isWriter ? api.earningsTds().catch(() => null) : Promise.resolve(null),
     ]);
     setStories(storyList);
     setEarnings(earningsSummary);
     setKyc(kycState);
+    setTds(tdsSummary);
   }, [isWriter]);
 
   useEffect(() => {
@@ -81,7 +84,7 @@ export function WriterDashboard() {
         ifsc: payout.ifsc.toUpperCase(),
         accountHolderName: payout.accountHolderName,
       });
-      setNotice(`${result.coins} कॉइन की निकासी दर्ज हुई (${result.status}).`);
+      setNotice(`${coinRupees(result.coins)} की निकासी दर्ज हुई (${result.status}).`);
       setPayout({ coins: '', bankAccount: '', ifsc: '', accountHolderName: '' });
       await load();
     } catch (err) {
@@ -108,8 +111,8 @@ export function WriterDashboard() {
       <section className="grid gap-3 sm:grid-cols-4">
         <Stat label="कहानियाँ" value={stories.length} />
         <Stat label="प्रकाशित" value={stories.length - drafts.length} />
-        <Stat label="कुल कमाई" value={`${earnings?.totalAuthorCoins ?? 0} कॉइन`} />
-        <Stat label="निकाल सकते हैं" value={`${earnings?.availableCoins ?? 0} कॉइन`} />
+        <Stat label="कुल कमाई" value={coinRupees(earnings?.totalAuthorCoins ?? 0)} />
+        <Stat label="निकाल सकते हैं" value={coinRupees(earnings?.availableCoins ?? 0)} />
       </section>
 
       {stories.length === 0 ? (
@@ -185,15 +188,32 @@ export function WriterDashboard() {
               ))}
               {(earnings?.recent.length ?? 0) === 0 && (
                 <p className="text-xs text-ink-400">अभी कोई कमाई नहीं।</p>
+              )}
+            </div>
+            {tds && (
+              <div className="rounded-xl border border-ink-100 bg-ink-50/60 px-3 py-2 text-[11px] text-ink-600">
+                <p className="font-semibold text-ink-800">
+                  TDS {tds.financialYear} · धारा {tds.section}
+                </p>
+                <p className="mt-1">
+                  इस वित्त वर्ष अब तक {coinRupees(tds.paidThisYearCoins)} का भुगतान हुआ। ₹
+                  {tds.thresholdCoins.toLocaleString('en-IN')} पार होने पर{' '}
+                  {Math.round(tds.rate * 100)}% TDS कटेगा
+                  {tds.panOnFile ? '।' : ' (PAN सत्यापित नहीं — दर दोगुनी)।'}
+                </p>
+              </div>
             )}
           </div>
-        </div>
 
         <div className="card space-y-4 p-5">
           <div>
             <h2 className="text-lg font-semibold">KYC और निकासी</h2>
             <p className="text-xs text-ink-400">
               निकासी के लिए PAN सत्यापन ज़रूरी है। PAN एन्क्रिप्ट होकर सुरक्षित रहता है।
+            </p>
+            <p className="mt-2 rounded-xl bg-gold-500/10 px-3 py-2 text-xs text-ink-700">
+              ₹{earnings?.minPayoutCoins ?? 100} से ऊपर कमाई होने पर Qisso हर महीने की 30 तारीख़ को
+              अपने आप निकासी कर देता है। नीचे बैंक जानकारी सहेजें, फिर 30 तारीख़ का इंतज़ार करें।
             </p>
           </div>
 
@@ -228,7 +248,7 @@ export function WriterDashboard() {
 
           <div className="grid grid-cols-2 gap-2">
             <Field
-              label="कॉइन"
+              label="निकासी रकम (कॉइन)"
               type="number"
               value={payout.coins}
               onChange={(event) => setPayout({ ...payout, coins: event.target.value })}

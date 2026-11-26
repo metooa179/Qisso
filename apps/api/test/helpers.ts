@@ -29,6 +29,7 @@ export async function resetDb(): Promise<void> {
   await prisma.gift.deleteMany();
   await prisma.authorEarning.deleteMany();
   await prisma.payoutRequest.deleteMany();
+  await prisma.payoutAccount.deleteMany();
   await prisma.kyc.deleteMany();
   await prisma.readProgress.deleteMany();
   await prisma.report.deleteMany();

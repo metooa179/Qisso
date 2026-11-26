@@ -17,14 +17,22 @@
     },
     "android": {
       "package": "app.qisso.reader",
-      "adaptiveIcon": { "backgroundColor": "#1b1611" }
+      "adaptiveIcon": {
+        "backgroundColor": "#1b1611"
+      }
     },
     "web": {
       "bundler": "metro",
       "output": "single"
     },
-    "plugins": ["expo-router", "expo-secure-store"],
-    "experiments": { "typedRoutes": true },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-notifications"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
     "extra": {
       "apiUrl": "http://localhost:4000"
     }

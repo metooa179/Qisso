@@ -1,25 +1,38 @@
 import type { FastifyInstance } from 'fastify';
 import {
   changePasswordSchema,
+  deleteAccountSchema,
+  emailTokenSchema,
+  forgotPasswordSchema,
   loginSchema,
   phoneRequestSchema,
   phoneVerifySchema,
   privacySchema,
   registerSchema,
+  resetPasswordSchema,
   socialAuthSchema,
   updateProfileSchema,
 } from '@qisso/shared';
 import { config } from '../config.js';
-import { hashPassword, randomId, signToken, verifyPassword } from '../lib/crypto.js';
+import { hashPassword, randomId, safeEqual, signToken, verifyPassword } from '../lib/crypto.js';
 import { prisma } from '../lib/db.js';
-import { conflict, forbidden, notFound, unauthorized } from '../lib/errors.js';
+import { forbidden, conflict, notFound, tooManyRequests, unauthorized } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
+import { captureError } from '../lib/observability.js';
 import { toPublicUser } from '../lib/serialize.js';
+import { hashToken, numericCode, opaqueToken } from '../lib/tokens.js';
+import { sendPasswordResetMail, sendVerificationMail } from '../services/mail.js';
+import { exchangeFacebookCode, exchangeGoogleCode, type OAuthProfile } from '../services/oauth.js';
+import { sendOtp } from '../services/sms.js';
 
 /** Brute-force guard for the auth endpoints; tests lift it so a suite can register freely. */
 const authLimit = (max: number) => ({ max: config.isTest ? 10_000 : max, timeWindow: '1 minute' });
 
 const DEMO_OTP = '123456';
+const OTP_TTL_MS = 5 * 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const VERIFY_TTL_MS = 24 * 60 * 60 * 1000;
+const RESET_TTL_MS = 30 * 60 * 1000;
 
 export async function authRoutes(app: FastifyInstance): Promise<void> {
   app.post(
@@ -46,114 +59,232 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         include: { membership: true },
       });
 
+      await issueEmailToken(user.id, email, 'VERIFY_EMAIL');
+
       reply.code(201);
       return {
-        token: signToken(user.id, user.role),
+        token: signToken(user.id, user.role, user.sessionVersion),
         user: toPublicUser(user, user.membership),
       };
     },
   );
 
-  app.post(
-    '/auth/login',
-    { config: { rateLimit: authLimit(10) } },
-    async (req) => {
-      const input = parse(loginSchema, req.body);
-      const user = await prisma.user.findUnique({
-        where: { email: input.email.toLowerCase() },
+  app.post('/auth/login', { config: { rateLimit: authLimit(10) } }, async (req) => {
+    const input = parse(loginSchema, req.body);
+    const user = await prisma.user.findUnique({
+      where: { email: input.email.toLowerCase() },
+      include: { membership: true },
+    });
+    if (!user || !verifyPassword(input.password, user.passwordHash)) {
+      throw unauthorized('Email or password is incorrect');
+    }
+    if (user.banned) throw forbidden('This account has been suspended');
+    if (user.deletedAt) throw forbidden('This account was deleted');
+    return {
+      token: signToken(user.id, user.role, user.sessionVersion),
+      user: toPublicUser(user, user.membership),
+    };
+  });
+
+  /**
+   * Sends a login code through MSG91 or Twilio. In development the code comes
+   * back in the response so the flow works without a gateway; production refuses
+   * to pretend a text went out.
+   */
+  app.post('/auth/phone/request', { config: { rateLimit: authLimit(10) } }, async (req) => {
+    const input = parse(phoneRequestSchema, req.body);
+    const code = numericCode();
+
+    await prisma.otpCode.deleteMany({ where: { phone: input.phone, consumedAt: null } });
+    await prisma.otpCode.create({
+      data: {
+        phone: input.phone,
+        codeHash: hashToken(code),
+        expiresAt: new Date(Date.now() + OTP_TTL_MS),
+      },
+    });
+
+    const delivery = await sendOtp(input.phone, code);
+    return {
+      phone: input.phone,
+      sent: delivery.sent,
+      provider: delivery.provider,
+      devCode: delivery.sent ? null : code,
+      expiresInSeconds: OTP_TTL_MS / 1000,
+    };
+  });
+
+  app.post('/auth/phone/verify', { config: { rateLimit: authLimit(20) } }, async (req) => {
+    const input = parse(phoneVerifySchema, req.body);
+    const record = await prisma.otpCode.findFirst({
+      where: { phone: input.phone, consumedAt: null },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!record) throw unauthorized('Request a fresh code');
+    if (record.expiresAt.getTime() <= Date.now()) {
+      throw unauthorized('That code has expired. Request a new one.');
+    }
+    if (record.attempts >= OTP_MAX_ATTEMPTS) {
+      throw tooManyRequests('Too many wrong codes. Request a new one in a few minutes.');
+    }
+
+    // The fixed demo code only works where no SMS gateway is configured.
+    const matches = config.allowDemoAuth
+      ? input.code === DEMO_OTP || safeEqual(hashToken(input.code), record.codeHash)
+      : safeEqual(hashToken(input.code), record.codeHash);
+    if (!matches) {
+      await prisma.otpCode.update({
+        where: { id: record.id },
+        data: { attempts: { increment: 1 } },
+      });
+      throw unauthorized('That code does not match');
+    }
+
+    await prisma.otpCode.update({ where: { id: record.id }, data: { consumedAt: new Date() } });
+
+    const email = `${input.phone}@phone.qisso.app`;
+    let user = await prisma.user.findUnique({ where: { email }, include: { membership: true } });
+    if (!user) {
+      user = await prisma.user.create({
+        data: {
+          email,
+          passwordHash: hashPassword(randomId(24)),
+          displayName: input.displayName ?? `पाठक ${input.phone.slice(-4)}`,
+          phone: input.phone,
+          // A verified phone proves reachability, so the account is usable at once.
+          emailVerifiedAt: new Date(),
+          wallet: { create: {} },
+        },
         include: { membership: true },
       });
-      if (!user || !verifyPassword(input.password, user.passwordHash)) {
-        throw unauthorized('Email or password is incorrect');
-      }
-      if (user.banned) throw forbidden('This account has been suspended');
-      return {
-        token: signToken(user.id, user.role),
-        user: toPublicUser(user, user.membership),
+    }
+    if (user.banned) throw forbidden('This account has been suspended');
+    return {
+      token: signToken(user.id, user.role, user.sessionVersion),
+      user: toPublicUser(user, user.membership),
+    };
+  });
+
+  /**
+   * Google / Facebook sign-in. The client sends the authorization code; the
+   * server exchanges it and trusts only the provider's answer. A demo shortcut
+   * exists for local work but never in production.
+   */
+  app.post('/auth/social', { config: { rateLimit: authLimit(20) } }, async (req) => {
+    const input = parse(socialAuthSchema, req.body);
+
+    let profile: OAuthProfile | null = null;
+    if (input.code) {
+      profile =
+        input.provider === 'google'
+          ? await exchangeGoogleCode(input.code, input.redirectUri)
+          : await exchangeFacebookCode(input.code, input.redirectUri);
+    } else if (config.allowDemoAuth && input.email) {
+      profile = {
+        provider: input.provider,
+        providerId: `demo-${input.provider}-${input.email}`,
+        email: input.email.toLowerCase(),
+        displayName:
+          input.displayName ?? (input.provider === 'google' ? 'Google पाठक' : 'Facebook पाठक'),
+        emailVerified: true,
       };
+    } else {
+      throw forbidden(
+        `${input.provider} sign-in needs an authorization code; this server has no demo shortcut`,
+      );
+    }
+
+    const user = await upsertSocialUser(profile);
+    return {
+      token: signToken(user.id, user.role, user.sessionVersion),
+      user: toPublicUser(user, user.membership),
+    };
+  });
+
+  app.post(
+    '/auth/email/verify/request',
+    { config: { rateLimit: authLimit(5) } },
+    async (req) => {
+      const auth = await app.authenticate(req);
+      const user = await prisma.user.findUnique({ where: { id: auth.id } });
+      if (!user) throw notFound('User not found');
+      if (user.emailVerifiedAt) return { sent: true, alreadyVerified: true };
+      const delivery = await issueEmailToken(user.id, user.email, 'VERIFY_EMAIL');
+      return {
+        sent: delivery.sent,
+        // Handy locally, never in production where the mail actually arrives.
+        devLink: delivery.sent ? null : delivery.link,
+      };
+    },
+  );
+
+  app.post(
+    '/auth/email/verify/confirm',
+    { config: { rateLimit: authLimit(10) } },
+    async (req) => {
+      const input = parse(emailTokenSchema, req.body);
+      const row = await prisma.emailToken.findUnique({
+        where: { tokenHash: hashToken(input.token) },
+      });
+      if (!row || row.kind !== 'VERIFY_EMAIL' || row.usedAt || row.expiresAt < new Date()) {
+        throw unauthorized('This confirmation link is invalid or has expired');
+      }
+      const now = new Date();
+      await prisma.$transaction([
+        prisma.emailToken.update({ where: { id: row.id }, data: { usedAt: now } }),
+        prisma.user.update({ where: { id: row.userId }, data: { emailVerifiedAt: now } }),
+      ]);
+      return { verified: true };
     },
   );
 
   /**
-   * Phone sign-in. The OTP is fixed outside production so the demo flow works
-   * without an SMS gateway; production swaps this for an MSG91/Twilio call.
+   * Always answers the same way so nobody can use this endpoint to learn which
+   * addresses have accounts.
    */
-  app.post(
-    '/auth/phone/request',
-    { config: { rateLimit: authLimit(10) } },
-    async (req) => {
-      const input = parse(phoneRequestSchema, req.body);
-      return {
-        phone: input.phone,
-        devCode: config.isProduction ? null : DEMO_OTP,
-        expiresInSeconds: 300,
-      };
-    },
-  );
+  app.post('/auth/password/forgot', { config: { rateLimit: authLimit(5) } }, async (req) => {
+    const input = parse(forgotPasswordSchema, req.body);
+    const user = await prisma.user.findUnique({ where: { email: input.email.toLowerCase() } });
+    let devLink: string | null = null;
+    if (user && !user.deletedAt) {
+      const delivery = await issueEmailToken(user.id, user.email, 'RESET_PASSWORD');
+      devLink = delivery.sent ? null : (delivery.link ?? null);
+    }
+    return { sent: true, devLink };
+  });
 
-  app.post(
-    '/auth/phone/verify',
-    { config: { rateLimit: authLimit(20) } },
-    async (req) => {
-      const input = parse(phoneVerifySchema, req.body);
-      if (!config.isProduction && input.code !== DEMO_OTP) {
-        throw unauthorized('OTP ग़लत है');
-      }
-      if (config.isProduction) {
-        throw forbidden('Phone sign-in needs the SMS gateway configured');
-      }
+  app.post('/auth/password/reset', { config: { rateLimit: authLimit(10) } }, async (req) => {
+    const input = parse(resetPasswordSchema, req.body);
+    const row = await prisma.emailToken.findUnique({
+      where: { tokenHash: hashToken(input.token) },
+    });
+    if (!row || row.kind !== 'RESET_PASSWORD' || row.usedAt || row.expiresAt < new Date()) {
+      throw unauthorized('This reset link is invalid or has expired');
+    }
+    await prisma.$transaction([
+      prisma.emailToken.update({ where: { id: row.id }, data: { usedAt: new Date() } }),
+      prisma.user.update({
+        where: { id: row.userId },
+        data: {
+          passwordHash: hashPassword(input.password),
+          // Every device signed in with the old password is logged out.
+          sessionVersion: { increment: 1 },
+          // Proving control of the mailbox also confirms it.
+          emailVerifiedAt: new Date(),
+        },
+      }),
+    ]);
+    return { updated: true };
+  });
 
-      const email = `${input.phone}@phone.qisso.app`;
-      let user = await prisma.user.findUnique({ where: { email }, include: { membership: true } });
-      if (!user) {
-        user = await prisma.user.create({
-          data: {
-            email,
-            passwordHash: hashPassword(randomId(24)),
-            displayName: input.displayName ?? `पाठक ${input.phone.slice(-4)}`,
-            phone: input.phone,
-            wallet: { create: {} },
-          },
-          include: { membership: true },
-        });
-      }
-      if (user.banned) throw forbidden('This account has been suspended');
-      return {
-        token: signToken(user.id, user.role),
-        user: toPublicUser(user, user.membership),
-      };
-    },
-  );
-
-  /** Google / Facebook demo hand-off: the real build exchanges an OAuth code. */
-  app.post(
-    '/auth/social',
-    { config: { rateLimit: authLimit(20) } },
-    async (req) => {
-      const input = parse(socialAuthSchema, req.body);
-      const email =
-        input.email?.toLowerCase() ?? `${input.provider}.demo@${input.provider}.qisso.app`;
-
-      let user = await prisma.user.findUnique({ where: { email }, include: { membership: true } });
-      if (!user) {
-        user = await prisma.user.create({
-          data: {
-            email,
-            passwordHash: hashPassword(randomId(24)),
-            displayName:
-              input.displayName ?? (input.provider === 'google' ? 'Google पाठक' : 'Facebook पाठक'),
-            wallet: { create: {} },
-          },
-          include: { membership: true },
-        });
-      }
-      if (user.banned) throw forbidden('This account has been suspended');
-      return {
-        token: signToken(user.id, user.role),
-        user: toPublicUser(user, user.membership),
-      };
-    },
-  );
+  app.post('/auth/logout-all', async (req) => {
+    const auth = await app.authenticate(req);
+    await prisma.user.update({
+      where: { id: auth.id },
+      data: { sessionVersion: { increment: 1 } },
+    });
+    return { loggedOut: true };
+  });
 
   app.patch('/me/privacy', async (req) => {
     const auth = await app.authenticate(req);
@@ -184,11 +315,13 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     if (!verifyPassword(input.currentPassword, user.passwordHash)) {
       throw unauthorized('Current password is incorrect');
     }
-    await prisma.user.update({
+    const updated = await prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash: hashPassword(input.newPassword) },
+      data: { passwordHash: hashPassword(input.newPassword), sessionVersion: { increment: 1 } },
+      include: { membership: true },
     });
-    return { updated: true };
+    // Other devices are logged out; this one keeps reading with a fresh token.
+    return { updated: true, token: signToken(updated.id, updated.role, updated.sessionVersion) };
   });
 
   app.patch('/me', async (req) => {
@@ -208,5 +341,163 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       include: { membership: true },
     });
     return toPublicUser(user, user.membership);
+  });
+
+  /** Everything Qisso holds about the caller, in one JSON file (DPDP portability). */
+  app.get('/me/export', async (req) => {
+    const auth = await app.authenticate(req);
+    const [user, stories, comments, unlocks, earnings, payouts, posts, progress, notices] =
+      await Promise.all([
+        prisma.user.findUniqueOrThrow({
+          where: { id: auth.id },
+          include: { wallet: true, kyc: true, payoutAccount: true, membership: true },
+        }),
+        prisma.story.findMany({ where: { authorId: auth.id }, include: { chapters: true } }),
+        prisma.comment.findMany({ where: { userId: auth.id } }),
+        prisma.unlock.findMany({ where: { userId: auth.id } }),
+        prisma.authorEarning.findMany({ where: { authorId: auth.id } }),
+        prisma.payoutRequest.findMany({ where: { authorId: auth.id } }),
+        prisma.post.findMany({ where: { authorId: auth.id } }),
+        prisma.readProgress.findMany({ where: { userId: auth.id } }),
+        prisma.notification.findMany({ where: { userId: auth.id }, take: 500 }),
+      ]);
+
+    return {
+      exportedAt: new Date().toISOString(),
+      account: {
+        id: user.id,
+        email: user.email,
+        displayName: user.displayName,
+        role: user.role,
+        locale: user.locale,
+        contentLocale: user.contentLocale,
+        phone: user.phone,
+        birthDate: user.birthDate,
+        gender: user.gender,
+        createdAt: user.createdAt,
+        emailVerifiedAt: user.emailVerifiedAt,
+        wallet: user.wallet,
+        membership: user.membership,
+        // PAN stays encrypted at rest; the export carries only the masked tail.
+        kyc: user.kyc ? { status: user.kyc.status, panLast4: user.kyc.panLast4 } : null,
+        payoutAccount: user.payoutAccount
+          ? {
+              bankAccountMasked: user.payoutAccount.bankAccountMasked,
+              ifsc: user.payoutAccount.ifsc,
+              accountHolderName: user.payoutAccount.accountHolderName,
+            }
+          : null,
+      },
+      stories,
+      comments,
+      unlocks,
+      earnings,
+      payouts,
+      posts,
+      progress,
+      notifications: notices,
+    };
+  });
+
+  /**
+   * Soft delete: PII is scrubbed immediately and the sign-in is dead, while the
+   * money ledger keeps its rows because payouts and TDS filings must reconcile.
+   */
+  app.post('/me/delete', async (req) => {
+    const auth = await app.authenticate(req);
+    const input = parse(deleteAccountSchema, req.body);
+    const user = await prisma.user.findUnique({ where: { id: auth.id } });
+    if (!user) throw notFound('User not found');
+    if (!verifyPassword(input.password, user.passwordHash)) {
+      throw unauthorized('Password is incorrect');
+    }
+
+    const stamp = new Date();
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: user.id },
+        data: {
+          email: `deleted-${user.id}@deleted.qisso.app`,
+          passwordHash: hashPassword(randomId(24)),
+          displayName: 'Deleted account',
+          avatarUrl: null,
+          phone: null,
+          birthDate: null,
+          gender: null,
+          banned: true,
+          deletedAt: stamp,
+          deletionRequestedAt: stamp,
+          sessionVersion: { increment: 1 },
+        },
+      }),
+      prisma.kyc.deleteMany({ where: { userId: user.id } }),
+      prisma.payoutAccount.deleteMany({ where: { authorId: user.id } }),
+      prisma.pushToken.deleteMany({ where: { userId: user.id } }),
+      prisma.emailToken.updateMany({
+        where: { userId: user.id, usedAt: null },
+        data: { usedAt: stamp },
+      }),
+    ]);
+
+    return { deleted: true };
+  });
+}
+
+/** Creates a single-use mail token and sends the matching link. */
+async function issueEmailToken(
+  userId: string,
+  email: string,
+  kind: 'VERIFY_EMAIL' | 'RESET_PASSWORD',
+) {
+  const token = opaqueToken();
+  await prisma.emailToken.create({
+    data: {
+      userId,
+      kind,
+      tokenHash: hashToken(token),
+      expiresAt: new Date(Date.now() + (kind === 'VERIFY_EMAIL' ? VERIFY_TTL_MS : RESET_TTL_MS)),
+    },
+  });
+  try {
+    return kind === 'VERIFY_EMAIL'
+      ? await sendVerificationMail(email, token)
+      : await sendPasswordResetMail(email, token);
+  } catch (error) {
+    // A mail outage must not swallow the signup; the link can be re-requested.
+    await captureError(error, { scope: 'mail', kind, userId });
+    return { sent: false, provider: 'log' as const, link: undefined };
+  }
+}
+
+async function upsertSocialUser(profile: OAuthProfile) {
+  const existing = await prisma.user.findUnique({
+    where: { email: profile.email },
+    include: { membership: true },
+  });
+  if (existing) {
+    if (existing.banned) throw forbidden('This account has been suspended');
+    return prisma.user.update({
+      where: { id: existing.id },
+      data: {
+        ...(existing.avatarUrl || !profile.avatarUrl ? {} : { avatarUrl: profile.avatarUrl }),
+        ...(profile.emailVerified && !existing.emailVerifiedAt
+          ? { emailVerifiedAt: new Date() }
+          : {}),
+      },
+      include: { membership: true },
+    });
+  }
+
+  return prisma.user.create({
+    data: {
+      email: profile.email,
+      // A provider-issued password nobody knows: the account signs in through OAuth.
+      passwordHash: hashPassword(randomId(24)),
+      displayName: profile.displayName,
+      avatarUrl: profile.avatarUrl,
+      emailVerifiedAt: profile.emailVerified ? new Date() : null,
+      wallet: { create: {} },
+    },
+    include: { membership: true },
   });
 }

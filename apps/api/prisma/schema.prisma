@@ -10,29 +10,36 @@ datasource db {
 }
 
 model User {
-  id             String    @id @default(cuid())
-  email          String    @unique
-  passwordHash   String
-  displayName    String
-  role           String    @default("READER") // READER | WRITER | ADMIN
+  id                  String    @id @default(cuid())
+  email               String    @unique
+  passwordHash        String
+  displayName         String
+  role                String    @default("READER") // READER | WRITER | ADMIN
   // Interface language: hi | en only.
-  locale         String    @default("en")
+  locale              String    @default("en")
   // Rachana language: the language this account writes and reads stories in.
-  contentLocale  String    @default("en")
-  avatarUrl      String?
-  phone          String?
-  birthDate      String?
-  gender         String?
-  banned         Boolean   @default(false)
+  contentLocale       String    @default("en")
+  avatarUrl           String?
+  phone               String?
+  birthDate           String?
+  gender              String?
+  banned              Boolean   @default(false)
+  /// Set once the address is confirmed through the mail link.
+  emailVerifiedAt     DateTime?
+  /// DPDP: soft-delete stamp. Rows stay for ledger integrity, PII is scrubbed.
+  deletedAt           DateTime?
+  deletionRequestedAt DateTime?
+  /// Bumped on password change/reset and delete: old JWTs stop working immediately.
+  sessionVersion Int       @default(0)
   // Blue tick: granted by admins to authors with a verified identity.
-  verified       Boolean   @default(false)
-  verifiedAt     DateTime?
+  verified            Boolean   @default(false)
+  verifiedAt          DateTime?
   // Tick colour — SILVER | GOLD | DIAMOND. Null means no tick.
-  verifiedTier   String?
+  verifiedTier        String?
   // Who may open a direct message thread with this account.
-  messagePrivacy String    @default("EVERYONE") // EVERYONE | FOLLOWERS | NOBODY
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  messagePrivacy      String    @default("EVERYONE") // EVERYONE | FOLLOWERS | NOBODY
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   wallet        Wallet?
   kyc           Kyc?
@@ -50,6 +57,7 @@ model User {
   giftsReceived Gift[]              @relation("GiftAuthor")
   earnings      AuthorEarning[]
   payouts       PayoutRequest[]
+  payoutAccount PayoutAccount?
   reports       Report[]
   progress      ReadProgress[]
   posts         Post[]
@@ -59,6 +67,8 @@ model User {
   chatMessages  ChatMessage[]
   notifications Notification[]
   membership    Membership?
+  emailTokens   EmailToken[]
+  pushTokens    PushToken[]
 
   @@index([role])
 }
@@ -126,6 +136,10 @@ model Story {
   category         String
   coverUrl         String?
   status           String    @default("DRAFT") // DRAFT | PUBLISHED | ARCHIVED
+  /// Pre-publish review. APPROVED publishes immediately; PENDING waits for an admin.
+  reviewStatus     String    @default("APPROVED") // APPROVED | PENDING | REJECTED
+  reviewNote       String?
+  reviewedAt       DateTime?
   readCount        Int       @default(0)
   likeCount        Int       @default(0)
   shareCount       Int       @default(0)
@@ -138,13 +152,14 @@ model Story {
   updatedAt        DateTime  @updatedAt
   publishedAt      DateTime?
 
-  author   User           @relation(fields: [authorId], references: [id], onDelete: Cascade)
-  chapters Chapter[]
-  likes    Like[]
-  ratings  Rating[]
-  comments Comment[]
-  gifts    Gift[]
-  progress ReadProgress[]
+  author       User               @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  chapters     Chapter[]
+  likes        Like[]
+  ratings      Rating[]
+  comments     Comment[]
+  gifts        Gift[]
+  progress     ReadProgress[]
+  translations StoryTranslation[]
 
   @@index([status, publishedAt])
   @@index([language, category, status])
@@ -165,11 +180,12 @@ model Chapter {
   updatedAt   DateTime  @updatedAt
   publishedAt DateTime?
 
-  story       Story               @relation(fields: [storyId], references: [id], onDelete: Cascade)
-  premiumBody PremiumBody?
-  unlocks     Unlock[]
-  progress    ReadProgress[]
-  waits       ChapterUnlockWait[]
+  story        Story               @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  premiumBody  PremiumBody?
+  unlocks      Unlock[]
+  progress     ReadProgress[]
+  waits        ChapterUnlockWait[]
+  translations ChapterTranslation[]
 
   @@unique([storyId, index])
   @@index([storyId, status])
@@ -305,19 +321,52 @@ model AuthorEarning {
   @@index([authorId, createdAt])
 }
 
+/// Bank details kept on file so the monthly settlement can pay without asking.
+model PayoutAccount {
+  id                    String   @id @default(cuid())
+  authorId              String   @unique
+  /// Display value, e.g. ****4321.
+  bankAccountMasked     String
+  /// The full account number, encrypted with DATA_ENCRYPTION_KEY, for the payout rail.
+  bankAccountCiphertext String?
+  bankAccountIv         String?
+  bankAccountAuthTag    String?
+  ifsc                  String
+  accountHolderName     String
+  updatedAt             DateTime @updatedAt
+
+  author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+}
+
 model PayoutRequest {
   id                String    @id @default(cuid())
   authorId          String
+  /// Gross amount in coins (= rupees). Kept as `coins` for older rows.
   coins             Int
+  grossCoins        Int       @default(0)
+  /// TDS withheld under section 194J once the financial year crosses the limit.
+  tdsCoins          Int       @default(0)
+  netCoins          Int       @default(0)
   status            String    @default("REQUESTED") // REQUESTED | PROCESSING | PAID | REJECTED
+  /// MANUAL when the writer asked; AUTO when the monthly settlement ran.
+  mode              String    @default("MANUAL")
+  /// Settlement month, "2026-11". Unique per author so a retry never double pays.
+  period            String?
   bankAccountMasked String
   ifsc              String
   accountHolderName String
   createdAt         DateTime  @default(now())
   processedAt       DateTime?
+  /// Which rail actually moved the money: razorpayx | manual.
+  provider          String?
+  providerRef       String?
+  /// Bank reference the author sees in their statement.
+  utr               String?
+  failureReason     String?
 
   author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
 
+  @@unique([authorId, period])
   @@index([authorId, status])
 }
 
@@ -362,10 +411,16 @@ model Kyc {
   lastAttemptAt      DateTime?
   digilockerVerified Boolean   @default(false)
   verifiedAt         DateTime?
+  /// Admin who approved or rejected a manual check.
+  reviewedBy         String?
+  reviewNote         String?
+  reviewedAt         DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status])
 }
 
 model ReadProgress {
@@ -373,6 +428,8 @@ model ReadProgress {
   userId    String
   storyId   String
   chapterId String
+  /// 0-100 within the chapter, so a resume lands where the reader stopped.
+  percent   Int      @default(0)
   updatedAt DateTime @updatedAt
 
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -515,4 +572,85 @@ model Membership {
   updatedAt    DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// One row per OTP request. The code is hashed, expires in five minutes and
+/// dies after a handful of wrong guesses, so a leaked row is worthless.
+model OtpCode {
+  id         String    @id @default(cuid())
+  phone      String
+  codeHash   String
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([phone, createdAt])
+}
+
+/// Single-use mail tokens: VERIFY_EMAIL and RESET_PASSWORD.
+model EmailToken {
+  id        String    @id @default(cuid())
+  userId    String
+  kind      String // VERIFY_EMAIL | RESET_PASSWORD
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, kind])
+}
+
+/// Expo push token per device. A user can read on several phones.
+model PushToken {
+  id         String   @id @default(cuid())
+  userId     String
+  token      String   @unique
+  platform   String   @default("android") // android | ios | web
+  lastSeenAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Machine translation of a story's copy (and optionally one chapter's text).
+/// `chapterId` is "" for the story-level row so the unique key still holds.
+/// Machine translation of a story's title and blurb.
+model StoryTranslation {
+  id          String   @id @default(cuid())
+  storyId     String
+  locale      String
+  title       String
+  description String
+  provider    String   @default("mock")
+  status      String   @default("READY") // READY | FAILED
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@unique([storyId, locale])
+  @@index([locale])
+}
+
+/// Machine translation of one chapter. Premium bodies are never stored in the clear.
+model ChapterTranslation {
+  id        String   @id @default(cuid())
+  chapterId String
+  locale    String
+  title     String
+  body      String
+  provider  String   @default("mock")
+  status    String   @default("READY") // READY | FAILED
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@unique([chapterId, locale])
+  @@index([locale])
 }

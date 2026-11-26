@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { WRITER_BADGE } from '@qisso/shared';
 import type { MyProfileView, PostView, StorySummary, SupporterView } from '@qisso/shared';
 import { Cover } from '../components/Cover';
 import { Icon, type IconName } from '../components/Icon';
@@ -205,13 +206,46 @@ export function Profile() {
         </div>
       </section>
 
+      {isWriter && profile?.writerStanding && (
+        <section
+          className={`mt-4 rounded-2xl border p-3.5 ${
+            profile.writerStanding.writerBadge
+              ? 'border-gold-500/40 bg-gold-500/10'
+              : 'border-ink-200 bg-ink-100'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <Icon name="crown" size={15} className="text-gold-500" />
+            <p className="flex-1 text-sm font-semibold text-ink-900">{t('writerBatch')}</p>
+            {profile.writerStanding.writerBadge && (
+              <span className="rounded-full bg-gold-500 px-2 py-0.5 text-[10px] font-bold text-night-950">
+                ✓
+              </span>
+            )}
+          </div>
+          <p className="mt-1.5 text-[11px] text-ink-600">
+            {profile.writerStanding.writerBadge
+              ? t('writerBatchEarned')
+              : t('writerBatchProgress', {
+                  followers: profile.writerStanding.followers,
+                  minFollowers: WRITER_BADGE.minFollowers,
+                  views: profile.writerStanding.views,
+                  minViews: WRITER_BADGE.minViews,
+                })}
+          </p>
+          {!profile.writerStanding.writerBadge && (
+            <p className="mt-1 text-[11px] text-ink-500">{t('writerBatchRule')}</p>
+          )}
+        </section>
+      )}
+
       <section className="mt-4 overflow-hidden rounded-2xl border border-ink-200 bg-ink-100">
         <MenuRow
           icon="coin"
           tint="gold"
-          label={isWriter ? t('myEarnings') : t('myWallet')}
-          value={coinRupees(isWriter ? (profile?.lifetimeEarned ?? 0) : (profile?.coinBalance ?? 0))}
-          onClick={() => navigate(isWriter ? '/write' : '/wallet')}
+          label={t('myEarnings')}
+          value={coinRupees(profile?.lifetimeEarned ?? 0)}
+          onClick={() => navigate('/wallet')}
         />
         <MenuRow
           icon="calendar"

@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ChapterContent } from '@qisso/shared';
 import { api, errorMessage } from '../../../src/api';
+import { cacheChapter, cachedChapter } from '../../../src/offline';
 import { useAuth } from '../../../src/auth';
 import { Button, ErrorNote, Loading } from '../../../src/ui';
 import { colors, radius, space } from '../../../src/theme';
@@ -27,12 +28,22 @@ export default function ReaderScreen() {
   const [adBusy, setAdBusy] = useState(false);
   const [fontSize, setFontSize] = useState(17);
   const [now, setNow] = useState(() => Date.now());
+  const [offlineCopy, setOfflineCopy] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      setChapter(await api.getChapter(String(storyId), Number(index)));
+      const content = await api.getChapter(String(storyId), Number(index));
+      setChapter(content);
+      if (!content.locked) void cacheChapter(String(storyId), Number(index), content);
     } catch (err) {
-      setError(errorMessage(err));
+      // No network: fall back to the copy this phone saved the last time.
+      const cached = await cachedChapter(String(storyId), Number(index));
+      if (cached) {
+        setChapter(cached);
+        setOfflineCopy(true);
+      } else {
+        setError(errorMessage(err));
+      }
     }
   }, [storyId, index]);
 
@@ -47,6 +58,14 @@ export default function ReaderScreen() {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [chapter?.locked, chapter?.freeAt]);
+
+  // A phone scroll has no cheap percentage; opening the chapter is the signal.
+  useEffect(() => {
+    if (!chapter || chapter.locked) return;
+    void api.saveProgress(String(storyId), { chapterId: chapter.id, percent: 1 }).catch(() => {
+      // Offline: the local shelf still has the text, and the server will catch up.
+    });
+  }, [chapter, storyId]);
 
   function goToChapter(target: number) {
     router.replace({
@@ -101,6 +120,7 @@ export default function ReaderScreen() {
         <Pressable onPress={() => router.back()} hitSlop={12}>
           <Text style={styles.topAction}>← पीछे</Text>
         </Pressable>
+        {offlineCopy && <Text style={styles.topMuted}>ऑफ़लाइन कॉपी</Text>}
         <View style={{ flexDirection: 'row', gap: space(2), alignItems: 'center' }}>
           <Pressable onPress={() => setFontSize((size) => Math.max(14, size - 1))} hitSlop={8}>
             <Text style={styles.topAction}>A−</Text>
@@ -129,12 +149,18 @@ export default function ReaderScreen() {
               onPress={unlock}
               busy={busy}
             />
-            <Button
-              label={adBusy ? 'विज्ञापन चल रहा है…' : 'विज्ञापन देखकर अनलॉक करें'}
-              variant="ghost"
-              onPress={unlockWithAd}
-              busy={adBusy}
-            />
+            {chapter.unlockMethods.includes('AD') ? (
+              <Button
+                label={adBusy ? 'विज्ञापन चल रहा है…' : 'विज्ञापन देखकर अनलॉक करें'}
+                variant="ghost"
+                onPress={unlockWithAd}
+                busy={adBusy}
+              />
+            ) : (
+              <Text style={styles.lockText}>
+                इस लेखक को लेखक बैच मिला है — कहानियाँ विज्ञापन से नहीं खुलतीं।
+              </Text>
+            )}
             <Text style={styles.lockText}>
               {chapter.freeAt
                 ? `या रुकिए — यह अध्याय ${countdown(chapter.freeAt, now)} बाद मुफ़्त खुल जाएगा।`

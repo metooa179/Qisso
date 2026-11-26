@@ -141,13 +141,23 @@ describe('admin panel api', () => {
     });
     expect(processing.json().status).toBe('PROCESSING');
 
-    const paid = await app.inject({
+    // Marking a payout paid now requires the bank reference that proves it landed.
+    const missingUtr = await app.inject({
       method: 'PATCH',
       url: `/admin/payouts/${payout.id}`,
       headers: admin,
       payload: { status: 'PAID' },
     });
+    expect(missingUtr.statusCode).toBe(409);
+
+    const paid = await app.inject({
+      method: 'POST',
+      url: `/admin/payouts/${payout.id}/pay`,
+      headers: admin,
+      payload: { utr: 'HDFC0000123456' },
+    });
     expect(paid.json().status).toBe('PAID');
+    expect(paid.json().utr).toBe('HDFC0000123456');
     const stored = await prisma.payoutRequest.findUniqueOrThrow({ where: { id: payout.id } });
     expect(stored.processedAt).not.toBeNull();
   });

@@ -2,14 +2,19 @@ import type { FastifyInstance } from 'fastify';
 import {
   createStorySchema,
   discoverQuerySchema,
+  translateStorySchema,
   updateStorySchema,
 } from '@qisso/shared';
+import { config } from '../config.js';
 import { loadUserFromRequest } from '../lib/auth.js';
 import { prisma } from '../lib/db.js';
 import { conflict, forbidden, notFound } from '../lib/errors.js';
 import { decodeCursor, encodeCursor, parse } from '../lib/http.js';
 import { toChapterSummary, toStorySummary } from '../lib/serialize.js';
+import { notify } from '../services/notify.js';
 import { forYouFeed } from '../services/ranking.js';
+import { translateConfigured, translateText } from '../services/translate.js';
+import { writerBadgesFor, writerStanding } from '../services/writerBadge.js';
 import {
   discoverStories,
   findStoryBySlugForViewer,
@@ -41,8 +46,11 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
       offset: decodeCursor(query.cursor),
       limit: query.limit,
     });
+    const badges = await writerBadgesFor(rows.map((row) => row.authorId));
     return {
-      items: rows.map(toStorySummary),
+      items: rows.map((row) =>
+        toStorySummary({ ...row, authorWriterBadge: badges.get(row.authorId) ?? false }),
+      ),
       nextCursor: hasMore ? encodeCursor(decodeCursor(query.cursor) + query.limit) : null,
     };
   });
@@ -84,8 +92,9 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     ]);
 
     const unlockedIds = new Set(unlocks.map((u) => u.chapterId));
+    const writerBadge = (await writerBadgesFor([story.authorId])).get(story.authorId) ?? false;
     return {
-      ...toStorySummary(story),
+      ...toStorySummary({ ...story, authorWriterBadge: writerBadge }),
       chapters: chapters.map((c) => toChapterSummary(c, unlockedIds.has(c.id))),
       isFollowingAuthor: Boolean(follow),
       myRating: rating?.stars ?? null,
@@ -113,10 +122,11 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     const score = (row: (typeof candidates)[number]) =>
       (row.category === story.category ? 2 : 0) + (row.language === story.language ? 1 : 0);
 
+    const badges = await writerBadgesFor(candidates.map((row) => row.authorId));
     return candidates
       .sort((a, b) => score(b) - score(a))
       .slice(0, 6)
-      .map((row) => toStorySummary(row));
+      .map((row) => toStorySummary({ ...row, authorWriterBadge: badges.get(row.authorId) ?? false }));
   });
 
   app.post('/stories', async (req, reply) => {
@@ -175,11 +185,28 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
       throw conflict('no_chapters', 'Publish at least one chapter before publishing the story');
     }
 
+    // An admin or a trusted author goes live at once; everyone else queues for review.
+    const needsReview = config.moderation.requireReview && auth.role !== 'ADMIN';
     const updated = await prisma.story.update({
       where: { id },
-      data: { status: 'PUBLISHED', publishedAt: story.publishedAt ?? new Date() },
+      data: needsReview
+        ? { status: 'DRAFT', reviewStatus: 'PENDING', publishedAt: null }
+        : {
+            status: 'PUBLISHED',
+            reviewStatus: 'APPROVED',
+            publishedAt: story.publishedAt ?? new Date(),
+          },
       include: storyInclude,
     });
+    if (needsReview) {
+      await notify({
+        userId: auth.id,
+        type: 'SYSTEM',
+        title: 'कहानी समीक्षा में भेजी गई',
+        body: 'हमारी टीम जाँच करेगी; मंज़ूरी के बाद कहानी दिखने लगेगी।',
+        href: `/story/${updated.slug}`,
+      });
+    }
     return toStorySummary(updated);
   });
 
@@ -220,6 +247,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
       storyCount,
       followerCount,
       isFollowing: Boolean(following),
+      writerBadge: (await writerStanding(id)).writerBadge,
     };
   });
 
@@ -244,4 +272,114 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     const followerCount = await prisma.follow.count({ where: { followingId: id } });
     return { following: !existing, followerCount };
   });
+
+  /** Machine translations already made for a story. Public: readers pick a language. */
+  app.get('/stories/:id/translations', async (req) => {
+    const { id } = req.params as { id: string };
+    const [storyRows, chapterRows] = await Promise.all([
+      prisma.storyTranslation.findMany({ where: { storyId: id, status: 'READY' } }),
+      prisma.chapterTranslation.findMany({
+        where: { status: 'READY', chapter: { storyId: id } },
+      }),
+    ]);
+    return {
+      providerConfigured: translateConfigured(),
+      story: storyRows.map((row) => ({
+        storyId: row.storyId,
+        locale: row.locale,
+        title: row.title,
+        description: row.description,
+        provider: row.provider,
+      })),
+      chapters: chapterRows.map((row) => ({
+        chapterId: row.chapterId,
+        locale: row.locale,
+        title: row.title,
+        body: row.body,
+        provider: row.provider,
+      })),
+    };
+  });
+
+  /**
+   * Runs machine translation for a story's copy (and one free chapter, if asked)
+   * and stores the result so a reader never waits for the provider.
+   */
+  app.post(
+    '/stories/:id/translate',
+    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+    async (req) => {
+      const auth = await app.authenticate(req);
+      const { id } = req.params as { id: string };
+      const input = parse(translateStorySchema, req.body);
+      const story = await findStoryOrThrow(id);
+      if (story.authorId !== auth.id && auth.role !== 'ADMIN') throw forbidden();
+      if (input.locale === story.language) {
+        throw conflict('same_language', 'This story is already in that language');
+      }
+
+      const chapter = input.chapterId
+        ? await prisma.chapter.findFirst({ where: { id: input.chapterId, storyId: id } })
+        : null;
+      if (input.chapterId && !chapter) throw notFound('Chapter not found');
+      if (chapter && chapter.status !== 'PUBLISHED') {
+        throw conflict('chapter_not_public', 'Only published chapters can be translated');
+      }
+
+      const title = await translateText(story.title, story.language, input.locale);
+      const description = await translateText(story.description, story.language, input.locale);
+      const storyRow = await prisma.storyTranslation.upsert({
+        where: { storyId_locale: { storyId: id, locale: input.locale } },
+        create: {
+          storyId: id,
+          locale: input.locale,
+          title: title.text,
+          description: description.text,
+          provider: title.provider,
+        },
+        update: {
+          title: title.text,
+          description: description.text,
+          provider: title.provider,
+          status: 'READY',
+        },
+      });
+
+      let chapterRow = null;
+      // Premium bodies stay encrypted; only free chapters get a plain-text translation.
+      if (chapter && !chapter.isPremium && chapter.body) {
+        const translated = await translateText(chapter.body, story.language, input.locale);
+        chapterRow = await prisma.chapterTranslation.upsert({
+          where: { chapterId_locale: { chapterId: chapter.id, locale: input.locale } },
+          create: {
+            chapterId: chapter.id,
+            locale: input.locale,
+            title: chapter.title,
+            body: translated.text,
+            provider: translated.provider,
+          },
+          update: { body: translated.text, provider: translated.provider, status: 'READY' },
+        });
+      }
+
+      return {
+        story: {
+          storyId: storyRow.storyId,
+          locale: storyRow.locale,
+          title: storyRow.title,
+          description: storyRow.description,
+          provider: storyRow.provider,
+        },
+        chapter: chapterRow
+          ? {
+              chapterId: chapterRow.chapterId,
+              locale: chapterRow.locale,
+              title: chapterRow.title,
+              body: chapterRow.body,
+              provider: chapterRow.provider,
+            }
+          : null,
+      };
+    },
+  );
 }

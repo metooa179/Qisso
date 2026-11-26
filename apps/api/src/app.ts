@@ -4,6 +4,8 @@ import rateLimit from '@fastify/rate-limit';
 import { config } from './config.js';
 import { registerAuth } from './lib/auth.js';
 import { AppError } from './lib/errors.js';
+import { prisma } from './lib/db.js';
+import { captureError } from './lib/observability.js';
 import { authRoutes } from './routes/auth.js';
 import { storyRoutes } from './routes/stories.js';
 import { chapterRoutes } from './routes/chapters.js';
@@ -60,6 +62,7 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
       return;
     }
     req.log.error({ err: error }, 'unhandled error');
+    void captureError(error, { method: req.method, url: req.url });
     reply.code(500).send({
       error: {
         code: 'internal_error',
@@ -105,7 +108,30 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
 
   registerAuth(app);
 
-  app.get('/health', async () => ({ status: 'ok', service: 'qisso-api', version: '0.1.0' }));
+  /** Liveness plus the integrations that matter, so a bad deploy fails the probe. */
+  app.get('/health', async () => {
+    let database = 'ok';
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+    } catch {
+      database = 'down';
+    }
+    const integrations = {
+      oauth: Boolean(config.oauth.google.clientId || config.oauth.facebook.appId),
+      sms: config.sms.provider !== 'none',
+      mail: config.mail.provider !== 'log' || config.isProduction,
+      payouts: Boolean(config.payouts.razorpayx.keyId && !config.payouts.razorpayx.keyId.endsWith('_dev')),
+      translation: config.translate.provider !== 'none',
+      observability: Boolean(config.observability.sentryDsn),
+    };
+    return {
+      status: database === 'ok' ? 'ok' : 'degraded',
+      service: 'qisso-api',
+      version: '0.1.0',
+      database,
+      integrations,
+    };
+  });
 
   await app.register(authRoutes);
   await app.register(storyRoutes);

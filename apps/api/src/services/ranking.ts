@@ -1,6 +1,7 @@
 import { rankForYou, type RankCandidate, type RankViewer } from '@qisso/shared';
 import { prisma } from '../lib/db.js';
 import { toStorySummary } from '../lib/serialize.js';
+import { writerBadgesFor } from './writerBadge.js';
 import { storyInclude } from './stories.js';
 
 /** Candidate pool sizes; the light ranker trims this to LIGHT_RANK_KEEP. */
@@ -129,11 +130,14 @@ export async function forYouFeed(params: {
 }): Promise<ForYouResult> {
   const viewer = await loadViewer(params.viewerId);
   const stories = await loadCandidates(viewer, params.viewerId ?? undefined);
+  const badges = await writerBadgesFor(stories.map((story) => story.authorId));
+  const summarise = (story: (typeof stories)[number]) =>
+    toStorySummary({ ...story, authorWriterBadge: badges.get(story.authorId) ?? false });
 
   if (!viewer) {
     return {
       mode: 'POPULAR',
-      items: stories.slice(0, params.limit).map(toStorySummary),
+      items: stories.slice(0, params.limit).map(summarise),
     };
   }
 
@@ -144,7 +148,7 @@ export async function forYouFeed(params: {
     mode: 'PERSONALISED',
     items: ranked.flatMap((row) => {
       const story = byId.get(row.candidate.id);
-      return story ? [toStorySummary(story)] : [];
+      return story ? [summarise(story)] : [];
     }),
   };
 }

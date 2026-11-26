@@ -1,4 +1,5 @@
 import { prisma } from '../lib/db.js';
+import { sendPush } from './push.js';
 
 export interface NotifyInput {
   userId: string;
@@ -22,6 +23,12 @@ export async function notify(input: NotifyInput): Promise<void> {
         body: input.body ?? null,
         href: input.href ?? null,
       },
+    });
+    // Same best-effort rule for the phone: the inbox row is the source of truth.
+    await sendPush([input.userId], {
+      title: input.title,
+      body: input.body ?? '',
+      data: input.href ? { href: input.href } : {},
     });
   } catch {
     /* the inbox is a nicety; the primary write already succeeded */

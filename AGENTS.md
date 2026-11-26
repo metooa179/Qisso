@@ -7,8 +7,9 @@ Repository notes for future sessions on the Qisso monorepo.
 ```bash
 npm install
 npm run build -w @qisso/shared   # required before typechecking any client
-npm test                         # API suite, 114 tests, real Fastify + SQLite
+npm test                         # API suite, 178 tests, real Fastify + SQLite
 npm run typecheck                # all workspaces
+npm run lint                     # ESLint flat config at the repo root
 npm run db:push && npm run db:seed
 npm run dev:api                  # :4000
 npm run dev:web                  # :5173
@@ -196,3 +197,40 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   `coinRupees()` in `apps/web/src/lib/format.ts`. Never derive a ₹ figure from a pack price — the
   wallet once multiplied the balance by 0.825 (the 120-pack rate) while the profile row used ₹1, so
   the same balance showed two values. Pack prices stay pack-local (`₹0.82/coin` on the card only).
+- The लेखक batch is computed, never stored: `apps/api/src/services/writerBadge.ts` counts
+  `Follow` rows and sums `Story.readCount` against `WRITER_BADGE` (250 followers, 2,000 reads).
+  Every surface that hides ads — chapter paywall, chapter-end slot, story sidebar, reader
+  interstitial — reads `author.writerBadge` or the derived `unlockMethods`, so a badged writer's
+  chapters carry no `AD` unlock and no ad slot. To test the badged UI by hand you must move real
+  counters (followers + reads) and undo them afterwards; there is no flag to flip.
+- The handbook (`docs/qisso-handbook.epub`) is generated, never hand-edited: run
+  `python3 scripts/build-handbook-epub.py` and it re-reads the endpoint list, model list,
+  LOC counts and i18n key coverage from source. Mukta (SIL OFL) is vendored in
+  `scripts/assets/` and embedded so the Devanagari text does not depend on the reader's fonts.
+
+## Hardening pass (auth, money, delivery)
+
+- Auth is four routes' worth of one idea: `services/tokens.ts` stores single-use hashed tokens
+  (`EmailToken`, `SmsChallenge`), `services/oauth.ts` verifies Google/Facebook codes,
+  `services/sms.ts` and `services/mail.ts` are providers with a `none` driver. `none` returns
+  `devCode` / `devLink` outside production so flows stay testable; inside production those
+  fields disappear, never merely hide in the UI.
+- `User.sessionVersion` is the revocation lever: password change, password reset and
+  `/auth/logout-all` bump it, and `lib/auth.ts` rejects any token whose `ver` claim is behind.
+  When adding a session-scoped feature, check the claim rather than adding a second token table.
+- TDS lives in `services/tds.ts` (`decideTds`): 10% after ₹30,000 in a financial year, 20% without a
+  verified PAN. Payouts return `{ authorId, gross, net, tds }`; a payout becomes `PAID` only with a
+  bank reference, whether `payoutTransfer.ts` moved the money or an admin typed the UTR.
+- KYC stores `panHash` (HMAC with `PAN_HASH_PEPPER`) for duplicate checks and the AES-encrypted PAN
+  for display; attempts are rate-limited in `services/kyc.ts`. Never log either column.
+- Translation (`services/translate.ts`) refuses premium chapter bodies — only titles and free
+  chapters are translated, so a paywall cannot be bypassed by switching language.
+- Push: `services/push.ts` prunes tokens Expo reports as unregistered and returns early when
+  `config.isTest`, because tests must never touch the network. Mobile registers in
+  `apps/mobile/src/push.ts` on sign-in and removes the token on sign-out.
+- Offline reading caches only unlocked chapters (`apps/web/src/lib/offline.ts`,
+  `apps/mobile/src/offline.ts`); the reader shows an explicit "offline copy" banner instead of
+  pretending the text is live.
+- Deployment is `docker-compose.yml` (Postgres + API + nginx-served web). The API image flips the
+  Prisma provider at boot from `DB_PROVIDER`, so `dist/server.js` must stay the build output —
+  `apps/api/tsconfig.build.json` emits from `src/` only, while `tsconfig.json` stays wide for tests.

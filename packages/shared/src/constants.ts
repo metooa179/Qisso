@@ -193,6 +193,55 @@ export const UNLOCK_METHODS = ['COINS', 'AD', 'WAIT'] as const;
 export type UnlockMethod = (typeof UNLOCK_METHODS)[number];
 
 /**
+ * The लेखक batch. A writer earns it once both bars are crossed: 250 followers
+ * and 2,000 reads across their stories.
+ */
+export const WRITER_BADGE = {
+  minFollowers: 250,
+  minViews: 2000,
+} as const;
+
+export function hasWriterBadge(followers: number, views: number): boolean {
+  return followers >= WRITER_BADGE.minFollowers && views >= WRITER_BADGE.minViews;
+}
+
+/**
+ * Which unlock paths a chapter offers. Stories by a badged writer carry no
+ * rewarded-ad unlock: ads would pay the writer nothing while the chapter opens
+ * for free, so those stories stay on coins and the wait.
+ */
+export function unlockMethodsFor(writerBadge: boolean): UnlockMethod[] {
+  return writerBadge ? ['COINS', 'WAIT'] : ['COINS', 'AD', 'WAIT'];
+}
+
+/**
+ * Monthly settlement. Qisso withdraws on the 30th (or the last day of a
+ * shorter month) for every writer whose available earnings reach ₹100.
+ */
+export const PAYOUT = {
+  minCoins: 100,
+  dayOfMonth: 30,
+} as const;
+
+/** The date the next automatic withdrawal runs, at 00:00 local server time. */
+export function nextPayoutDate(now: Date): Date {
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const lastDay = new Date(year, month + 1, 0).getDate();
+  const day = Math.min(PAYOUT.dayOfMonth, lastDay);
+  const thisMonth = new Date(year, month, day);
+  if (now.getDate() <= day) return thisMonth;
+  const nextLastDay = new Date(year, month + 2, 0).getDate();
+  return new Date(year, month + 1, Math.min(PAYOUT.dayOfMonth, nextLastDay));
+}
+
+/** True on the day the settlement may run; the service still pays once a month. */
+export function isPayoutDay(now: Date): boolean {
+  const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  return now.getDate() >= Math.min(PAYOUT.dayOfMonth, lastDay);
+}
+
+/**
  * Verified badge tiers. The tick colour is the reader's proof of which
  * membership the account holds; admins can also grant a tier by hand.
  */

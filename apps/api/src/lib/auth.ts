@@ -26,7 +26,8 @@ export async function loadUserFromRequest(req: FastifyRequest): Promise<AuthUser
   if (!payload) return null;
 
   const user: User | null = await prisma.user.findUnique({ where: { id: payload.sub } });
-  if (!user || user.banned) return null;
+  if (!user || user.banned || user.deletedAt) return null;
+  if ((payload.sv ?? 0) !== user.sessionVersion) return null;
   return {
     id: user.id,
     email: user.email,

@@ -1,31 +1,45 @@
+import { Suspense, lazy } from 'react';
 import { Link, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { RequireAuth } from './components/RequireAuth';
-import { EmptyState } from './components/UI';
-import { Account } from './pages/Account';
-import { Admin } from './pages/Admin';
-import { Auth } from './pages/Auth';
-import { Chat } from './pages/Chat';
-import { Dashboard } from './pages/Dashboard';
-import { Discover } from './pages/Discover';
-import { Feed } from './pages/Feed';
-import { Legal } from './pages/Legal';
-import { Library } from './pages/Library';
-import { Membership } from './pages/Membership';
-import { Notifications } from './pages/Notifications';
-import { Profile } from './pages/Profile';
-import { Reader } from './pages/Reader';
-import { Settings } from './pages/Settings';
-import { StoryEditor } from './pages/StoryEditor';
-import { StoryPage } from './pages/StoryPage';
-import { Wallet } from './pages/Wallet';
-import { WriterDashboard } from './pages/WriterDashboard';
+import { EmptyState, Spinner } from './components/UI';
 import { usePrefs } from './lib/prefs';
+
+// Each screen is its own chunk: the first paint ships the shell, not the editor
+// or the admin console.
+const Account = lazy(() => import('./pages/Account').then((m) => ({ default: m.Account })));
+const Admin = lazy(() => import('./pages/Admin').then((m) => ({ default: m.Admin })));
+const Auth = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Auth })));
+const Chat = lazy(() => import('./pages/Chat').then((m) => ({ default: m.Chat })));
+const Coins = lazy(() => import('./pages/Coins').then((m) => ({ default: m.Coins })));
+const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
+const Discover = lazy(() => import('./pages/Discover').then((m) => ({ default: m.Discover })));
+const Feed = lazy(() => import('./pages/Feed').then((m) => ({ default: m.Feed })));
+const Legal = lazy(() => import('./pages/Legal').then((m) => ({ default: m.Legal })));
+const Library = lazy(() => import('./pages/Library').then((m) => ({ default: m.Library })));
+const Membership = lazy(() =>
+  import('./pages/Membership').then((m) => ({ default: m.Membership })),
+);
+const Notifications = lazy(() =>
+  import('./pages/Notifications').then((m) => ({ default: m.Notifications })),
+);
+const Profile = lazy(() => import('./pages/Profile').then((m) => ({ default: m.Profile })));
+const Reader = lazy(() => import('./pages/Reader').then((m) => ({ default: m.Reader })));
+const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
+const StoryEditor = lazy(() =>
+  import('./pages/StoryEditor').then((m) => ({ default: m.StoryEditor })),
+);
+const StoryPage = lazy(() => import('./pages/StoryPage').then((m) => ({ default: m.StoryPage })));
+const Wallet = lazy(() => import('./pages/Wallet').then((m) => ({ default: m.Wallet })));
+const WriterDashboard = lazy(() =>
+  import('./pages/WriterDashboard').then((m) => ({ default: m.WriterDashboard })),
+);
 
 export function App() {
   const { t } = usePrefs();
   return (
-    <Routes>
+    <Suspense fallback={<Spinner />}>
+      <Routes>
       <Route path="/login" element={<Auth mode="login" />} />
       <Route path="/signup" element={<Auth mode="signup" />} />
       {/* Public: the sign-in wall links here, so they must open without a session. */}
@@ -56,6 +70,7 @@ export function App() {
         <Route path="/notifications" element={<Notifications />} />
         <Route path="/library" element={<Library />} />
         <Route path="/wallet" element={<Wallet />} />
+        <Route path="/coins" element={<Coins />} />
         <Route path="/write" element={<WriterDashboard />} />
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/write/:storyId" element={<StoryEditor />} />
@@ -78,6 +93,7 @@ export function App() {
           }
         />
       </Route>
-    </Routes>
+      </Routes>
+    </Suspense>
   );
 }

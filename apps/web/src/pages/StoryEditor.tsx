@@ -5,6 +5,7 @@ import {
   CHAPTER_ACCESS,
   CONTENT_LANGUAGES,
   ECONOMY,
+  type LanguageCode,
   type StoryDetail,
 } from '@qisso/shared';
 import { Icon } from '../components/Icon';
@@ -28,7 +29,13 @@ export function StoryEditor() {
   const { user, loading: authLoading, refresh } = useAuth();
   const { contentLocale } = usePrefs();
 
-  const [meta, setMeta] = useState({
+  const [meta, setMeta] = useState<{
+    title: string;
+    description: string;
+    language: LanguageCode;
+    category: string;
+    coverUrl: string;
+  }>({
     title: '',
     description: '',
     // New stories start in the writer's rachana language, not always Hindi.
@@ -85,7 +92,7 @@ export function StoryEditor() {
     setMeta({
       title: detail.title,
       description: detail.description,
-      language: detail.language as typeof meta.language,
+      language: detail.language,
       category: detail.category,
       coverUrl: detail.coverUrl ?? '',
     });

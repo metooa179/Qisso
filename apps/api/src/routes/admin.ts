@@ -1,7 +1,15 @@
 import type { FastifyInstance } from 'fastify';
-import { adminPayoutPatchSchema, adminStoryPatchSchema, adminUserPatchSchema } from '@qisso/shared';
+import {
+  adminPayoutPatchSchema,
+  adminStoryPatchSchema,
+  adminUserPatchSchema,
+  kycReviewSchema,
+  payoutPaySchema,
+  storyReviewSchema,
+} from '@qisso/shared';
 import { prisma } from '../lib/db.js';
-import { notFound } from '../lib/errors.js';
+import { runScheduledPayouts, executePayout, markPayoutPaid } from '../services/payouts.js';
+import { conflict, notFound } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -306,14 +314,26 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     return rows.map((payout) => ({
       id: payout.id,
       coins: payout.coins,
+      grossCoins: payout.grossCoins || payout.coins,
+      tdsCoins: payout.tdsCoins,
+      netCoins: payout.netCoins || payout.grossCoins || payout.coins,
       status: payout.status,
+      mode: payout.mode,
       bankAccountMasked: payout.bankAccountMasked,
       ifsc: payout.ifsc,
       accountHolderName: payout.accountHolderName,
+      utr: payout.utr,
+      failureReason: payout.failureReason,
       createdAt: payout.createdAt.toISOString(),
       processedAt: payout.processedAt?.toISOString() ?? null,
       author: payout.author,
     }));
+  });
+
+  /** Runs the monthly settlement now, for ops to replay a missed 30th. */
+  app.post('/admin/payouts/run', async (req) => {
+    await app.requireRole(req, ['ADMIN']);
+    return runScheduledPayouts({ force: true });
   });
 
   app.patch('/admin/payouts/:id', async (req) => {
@@ -323,13 +343,146 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const payout = await prisma.payoutRequest.findUnique({ where: { id } });
     if (!payout) throw notFound('Payout not found');
 
+    if (input.status === 'PAID' && !payout.utr) {
+      throw conflict('utr_required', 'Record the bank reference before marking a payout paid');
+    }
     const updated = await prisma.payoutRequest.update({
       where: { id },
       data: {
         status: input.status,
+        ...(input.status === 'REJECTED' ? { failureReason: input.note ?? null } : {}),
         processedAt: input.status === 'PROCESSING' ? null : new Date(),
       },
     });
     return { id: updated.id, status: updated.status };
+  });
+
+  /**
+   * Releases the money. With RazorpayX configured this moves it; otherwise the
+   * row waits for a manual UTR so nothing silently looks paid.
+   */
+  app.post('/admin/payouts/:id/pay', async (req) => {
+    await app.requireRole(req, ['ADMIN']);
+    const { id } = req.params as { id: string };
+    const input = parse(payoutPaySchema, req.body);
+    const payout = await prisma.payoutRequest.findUnique({ where: { id } });
+    if (!payout) throw notFound('Payout not found');
+    if (payout.status === 'PAID') throw conflict('already_paid', 'This payout is already settled');
+
+    if (input.utr) {
+      const updated = await markPayoutPaid(id, input.utr);
+      return { id: updated.id, status: updated.status, utr: updated.utr, provider: 'manual' };
+    }
+    return executePayout(id);
+  });
+
+  /** KYC queue: the manual check that replaced the simulated verifier. */
+  app.get('/admin/kyc', async (req) => {
+    await app.requireRole(req, ['ADMIN']);
+    const query = req.query as { status?: string };
+    const rows = await prisma.kyc.findMany({
+      where: { status: query.status ?? 'PENDING' },
+      orderBy: { createdAt: 'asc' },
+      take: 50,
+      include: {
+        user: { select: { id: true, displayName: true, email: true, createdAt: true } },
+      },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      userId: row.userId,
+      panLast4: row.panLast4,
+      status: row.status,
+      attempts: row.attempts,
+      digilockerVerified: row.digilockerVerified,
+      reviewNote: row.reviewNote,
+      createdAt: row.createdAt.toISOString(),
+      user: row.user,
+    }));
+  });
+
+  app.patch('/admin/kyc/:id', async (req) => {
+    const auth = await app.requireRole(req, ['ADMIN']);
+    const { id } = req.params as { id: string };
+    const input = parse(kycReviewSchema, req.body);
+    const kyc = await prisma.kyc.findUnique({ where: { id } });
+    if (!kyc) throw notFound('KYC not found');
+
+    const updated = await prisma.kyc.update({
+      where: { id },
+      data: {
+        status: input.status,
+        reviewNote: input.note ?? null,
+        reviewedBy: auth.id,
+        reviewedAt: new Date(),
+        verifiedAt: input.status === 'VERIFIED' ? new Date() : null,
+      },
+    });
+    await prisma.auditLog.create({
+      data: {
+        actorId: auth.id,
+        action: input.status === 'VERIFIED' ? 'KYC_APPROVED' : 'KYC_REJECTED',
+        targetType: 'USER',
+        targetId: kyc.userId,
+        metadata: JSON.stringify({ note: input.note ?? null }),
+      },
+    });
+    return { id: updated.id, status: updated.status };
+  });
+
+  /** Moderation queue: submissions waiting for a human before they go live. */
+  app.get('/admin/moderation/queue', async (req) => {
+    await app.requireRole(req, ['ADMIN']);
+    const rows = await prisma.story.findMany({
+      where: { reviewStatus: 'PENDING' },
+      orderBy: { updatedAt: 'asc' },
+      take: 50,
+      include: {
+        author: { select: { id: true, displayName: true, email: true } },
+        chapters: { select: { id: true, index: true, title: true }, orderBy: { index: 'asc' } },
+      },
+    });
+    return rows.map((story) => ({
+      id: story.id,
+      slug: story.slug,
+      title: story.title,
+      language: story.language,
+      category: story.category,
+      chapterCount: story.chapterCount,
+      author: story.author,
+      chapters: story.chapters,
+      updatedAt: story.updatedAt.toISOString(),
+    }));
+  });
+
+  app.patch('/admin/stories/:id/review', async (req) => {
+    const auth = await app.requireRole(req, ['ADMIN']);
+    const { id } = req.params as { id: string };
+    const input = parse(storyReviewSchema, req.body);
+    const story = await prisma.story.findUnique({ where: { id } });
+    if (!story) throw notFound('Story not found');
+
+    const approved = input.status === 'APPROVED';
+    const updated = await prisma.story.update({
+      where: { id },
+      data: {
+        reviewStatus: input.status,
+        reviewNote: input.note ?? null,
+        reviewedAt: new Date(),
+        // Approval is what publishes a queued story; rejection keeps it a draft.
+        status: approved ? 'PUBLISHED' : 'DRAFT',
+        ...(approved && !story.publishedAt ? { publishedAt: new Date() } : {}),
+      },
+    });
+    await prisma.auditLog.create({
+      data: {
+        actorId: auth.id,
+        action: approved ? 'STORY_APPROVED' : 'STORY_REJECTED',
+        targetType: 'STORY',
+        targetId: id,
+        metadata: JSON.stringify({ note: input.note ?? null }),
+      },
+    });
+    return { id: updated.id, status: updated.status, reviewStatus: updated.reviewStatus };
   });
 }

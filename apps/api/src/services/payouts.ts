@@ -1,0 +1,201 @@
+import { PAYOUT, isPayoutDay } from '@qisso/shared';
+import { decrypt } from '../lib/crypto.js';
+import { prisma } from '../lib/db.js';
+import { alert, captureError } from '../lib/observability.js';
+import { availableAuthorCoins } from './coins.js';
+import { payoutRailConfigured, transferToBank } from './payoutTransfer.js';
+import { decideTds } from './tds.js';
+
+/** "2026-11" — the settlement period, unique per author. */
+export function payoutPeriod(now: Date): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export interface SettlementResult {
+  period: string;
+  paid: { authorId: string; gross: number; tds: number; net: number }[];
+  skipped: { authorId: string; reason: 'no_bank' | 'below_minimum' }[];
+}
+
+/**
+ * The monthly settlement: on the 30th (or the last day of a shorter month)
+ * Qisso withdraws whatever a writer has earned above ₹100 and leaves the rest
+ * in the balance. Runs once per author per month thanks to the `period` key.
+ */
+export async function runScheduledPayouts(
+  options: { now?: Date; force?: boolean } = {},
+): Promise<SettlementResult> {
+  const now = options.now ?? new Date();
+  const period = payoutPeriod(now);
+  const result: SettlementResult = { period, paid: [], skipped: [] };
+
+  if (!options.force && !isPayoutDay(now)) return result;
+
+  const earners = await prisma.authorEarning.groupBy({ by: ['authorId'] });
+  if (earners.length === 0) return result;
+
+  const authorIds = earners.map((row) => row.authorId);
+  const accounts = await prisma.payoutAccount.findMany({ where: { authorId: { in: authorIds } } });
+  const accountByAuthor = new Map(accounts.map((account) => [account.authorId, account]));
+
+  const alreadyPaid = await prisma.payoutRequest.findMany({
+    where: { period },
+    select: { authorId: true },
+  });
+  const settled = new Set(alreadyPaid.map((row) => row.authorId));
+
+  for (const authorId of authorIds) {
+    if (settled.has(authorId)) continue;
+
+    const account = accountByAuthor.get(authorId);
+    if (!account) {
+      result.skipped.push({ authorId, reason: 'no_bank' });
+      continue;
+    }
+
+    const available = await availableAuthorCoins(authorId);
+    if (available < PAYOUT.minCoins) {
+      result.skipped.push({ authorId, reason: 'below_minimum' });
+      continue;
+    }
+
+    const tds = await decideTds(authorId, available, now);
+    try {
+      await prisma.payoutRequest.create({
+        data: {
+          authorId,
+          coins: available,
+          grossCoins: available,
+          tdsCoins: tds.tdsCoins,
+          netCoins: tds.netCoins,
+          status: 'PROCESSING',
+          mode: 'AUTO',
+          period,
+          bankAccountMasked: account.bankAccountMasked,
+          ifsc: account.ifsc,
+          accountHolderName: account.accountHolderName,
+        },
+      });
+      result.paid.push({
+        authorId,
+        gross: available,
+        tds: tds.tdsCoins,
+        net: tds.netCoins,
+      });
+    } catch (error) {
+      // The unique (authorId, period) key is the guard: a retry pays nobody twice.
+      if (typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002') {
+        continue;
+      }
+      throw error;
+    }
+  }
+
+  // With a live rail, settlement pays immediately; otherwise ops finish it by hand.
+  if (payoutRailConfigured()) {
+    for (const row of result.paid) {
+      const pending = await prisma.payoutRequest.findUnique({
+        where: { authorId_period: { authorId: row.authorId, period } },
+      });
+      if (pending) await executePayout(pending.id);
+    }
+  }
+
+  return result;
+}
+
+export interface ExecuteResult {
+  id: string;
+  status: string;
+  utr?: string | null;
+  provider: 'razorpayx' | 'manual';
+  needsManualUtr: boolean;
+}
+
+/**
+ * Releases one payout. With RazorpayX configured the money actually leaves;
+ * without it the row is marked PROCESSING and ops must supply a UTR, which keeps
+ * a dev box from pretending a transfer happened.
+ */
+export async function executePayout(payoutId: string): Promise<ExecuteResult> {
+  const payout = await prisma.payoutRequest.findUnique({ where: { id: payoutId } });
+  if (!payout) throw new Error('Payout not found');
+  if (payout.status === 'PAID') {
+    return { id: payout.id, status: payout.status, utr: payout.utr, provider: 'manual', needsManualUtr: false };
+  }
+
+  if (!payoutRailConfigured()) {
+    await prisma.payoutRequest.update({
+      where: { id: payout.id },
+      data: { status: 'PROCESSING', provider: 'manual' },
+    });
+    return {
+      id: payout.id,
+      status: 'PROCESSING',
+      provider: 'manual',
+      needsManualUtr: true,
+    };
+  }
+
+  const account = await prisma.payoutAccount.findUnique({ where: { authorId: payout.authorId } });
+  const author = await prisma.user.findUnique({ where: { id: payout.authorId } });
+  if (!account || !author) throw new Error('Payout account or author is missing');
+  if (!account.bankAccountCiphertext || !account.bankAccountIv || !account.bankAccountAuthTag) {
+    throw new Error('Bank account number is not on file; ask the author to re-enter it');
+  }
+
+  const accountNumber = decrypt({
+    ciphertext: account.bankAccountCiphertext,
+    iv: account.bankAccountIv,
+    authTag: account.bankAccountAuthTag,
+  });
+
+  try {
+    const transfer = await transferToBank({
+      authorId: payout.authorId,
+      name: account.accountHolderName,
+      email: author.email,
+      phone: author.phone,
+      accountNumber,
+      ifsc: account.ifsc,
+      amountInPaise: Math.round((payout.netCoins || payout.coins) * 100),
+      reference: `payout-${payout.id}`,
+    });
+
+    const updated = await prisma.payoutRequest.update({
+      where: { id: payout.id },
+      data: {
+        status: 'PAID',
+        provider: transfer.provider,
+        providerRef: transfer.providerRef,
+        utr: transfer.utr ?? null,
+        processedAt: new Date(),
+        failureReason: null,
+      },
+    });
+    return {
+      id: updated.id,
+      status: updated.status,
+      utr: updated.utr,
+      provider: 'razorpayx',
+      needsManualUtr: false,
+    };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'transfer failed';
+    await prisma.payoutRequest.update({
+      where: { id: payout.id },
+      data: { status: 'PROCESSING', failureReason: reason },
+    });
+    await captureError(error, { scope: 'payout', payoutId: payout.id });
+    await alert('Payout transfer failed', { payoutId: payout.id, authorId: payout.authorId, reason });
+    return { id: payout.id, status: 'PROCESSING', provider: 'razorpayx', needsManualUtr: true };
+  }
+}
+
+/** Ops closes a manual transfer once the bank reference exists. */
+export async function markPayoutPaid(payoutId: string, utr: string) {
+  return prisma.payoutRequest.update({
+    where: { id: payoutId },
+    data: { status: 'PAID', utr, provider: 'manual', processedAt: new Date() },
+  });
+}

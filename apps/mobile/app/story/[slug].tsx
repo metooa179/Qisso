@@ -162,7 +162,12 @@ export default function StoryScreen() {
       </View>
 
       <Card style={{ gap: space(1) }}>
-        <Text style={type.title}>{story.author.displayName}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(2) }}>
+          <Text style={type.title}>{story.author.displayName}</Text>
+          {story.author.writerBadge ? (
+            <Text style={styles.badge}>लेखक बैच</Text>
+          ) : null}
+        </View>
         <Text style={type.caption}>
           {story.chapterCount} अध्याय · {story.freeChapterCount} मुफ़्त · ♥ {compactNumber(story.likeCount)} ·
           👁 {compactNumber(story.readCount)}
@@ -228,6 +233,15 @@ export default function StoryScreen() {
 }
 
 const styles = StyleSheet.create({
+  badge: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.saffron,
+    backgroundColor: 'rgba(255,153,51,0.15)',
+    borderRadius: radius.sm,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
   screen: { flex: 1, backgroundColor: colors.paper },
   content: { padding: space(4), gap: space(3), paddingBottom: space(10) },
   hero: { backgroundColor: '#3f6b4a', borderRadius: radius.lg, padding: space(5), gap: space(2) },

@@ -82,6 +82,8 @@ export function safeEqual(a: string, b: string): boolean {
 interface TokenPayload {
   sub: string;
   role: string;
+  /** Session generation; a mismatch with the user row revokes the token. */
+  sv?: number;
   iat: number;
   exp: number;
 }
@@ -92,10 +94,17 @@ const b64url = (input: Buffer | string) =>
 const fromB64url = (input: string) =>
   Buffer.from(input.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
 
-export function signToken(userId: string, role: string, ttlSeconds = config.jwtTtlSeconds): string {
+export function signToken(
+  userId: string,
+  role: string,
+  sessionVersion = 0,
+  ttlSeconds = config.jwtTtlSeconds,
+): string {
   const now = Math.floor(Date.now() / 1000);
   const header = b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-  const payload = b64url(JSON.stringify({ sub: userId, role, iat: now, exp: now + ttlSeconds }));
+  const payload = b64url(
+    JSON.stringify({ sub: userId, role, sv: sessionVersion, iat: now, exp: now + ttlSeconds }),
+  );
   const signature = b64url(hmacBase64(`${header}.${payload}`, config.jwtSecret));
   return `${header}.${payload}.${signature}`;
 }

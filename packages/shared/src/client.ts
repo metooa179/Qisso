@@ -12,10 +12,13 @@ import type {
   AdminOverview,
   AdminPaymentRow,
   AdminPayoutRow,
+  AdminKycRow,
+  AdminModerationRow,
   AdminReportRow,
   AdminStoryRow,
   AdminUserRow,
   AuthSession,
+  PayoutAccountView,
   AuthorAnalytics,
   AuthorSummary,
   ChapterContent,
@@ -32,7 +35,9 @@ import type {
   StoryDetail,
   StoryGifterView,
   StorySummary,
+  StoryTranslationsView,
   SupporterView,
+  TdsSummary,
   SupportReply,
   WalletSnapshot,
 } from './types.js';
@@ -147,8 +152,91 @@ export class QissoClient {
     return this.request<AuthSession>('POST', '/auth/phone/verify', input);
   }
 
-  socialSignIn(input: { provider: 'google' | 'facebook'; email?: string; displayName?: string }) {
+  socialSignIn(input: {
+    provider: 'google' | 'facebook';
+    /** Authorization code from the provider's redirect; exchanged server-side. */
+    code?: string;
+    redirectUri?: string;
+    /** Demo shortcut, honoured only when the server allows it. */
+    email?: string;
+    displayName?: string;
+  }) {
     return this.request<AuthSession>('POST', '/auth/social', input);
+  }
+
+  requestEmailVerification() {
+    return this.request<{ sent: boolean; alreadyVerified?: boolean; devLink?: string | null }>(
+      'POST',
+      '/auth/email/verify/request',
+    );
+  }
+
+  confirmEmail(token: string) {
+    return this.request<{ verified: boolean }>('POST', '/auth/email/verify/confirm', { token });
+  }
+
+  forgotPassword(email: string) {
+    return this.request<{ sent: boolean; devLink?: string | null }>(
+      'POST',
+      '/auth/password/forgot',
+      { email },
+    );
+  }
+
+  resetPassword(input: { token: string; password: string }) {
+    return this.request<{ updated: boolean }>('POST', '/auth/password/reset', input);
+  }
+
+  /** Kills every session, including this one. */
+  logoutEverywhere() {
+    return this.request<{ loggedOut: boolean }>('POST', '/auth/logout-all');
+  }
+
+  /** DPDP portability: the whole account as a JSON document. */
+  exportMyData() {
+    return this.request<Record<string, unknown>>('GET', '/me/export');
+  }
+
+  /** DPDP erasure. `confirm` must literally read DELETE. */
+  deleteAccount(input: { password: string; confirm: 'DELETE' }) {
+    return this.request<{ deleted: boolean }>('POST', '/me/delete', input);
+  }
+
+  /** Reading position plus how far into the chapter the reader got. */
+  saveProgress(storyId: string, input: { chapterId: string; percent?: number }) {
+    return this.request<{ saved: boolean; percent: number }>(
+      'POST',
+      `/stories/${storyId}/progress`,
+      input,
+    );
+  }
+
+  registerPushToken(input: { token: string; platform: 'android' | 'ios' | 'web' }) {
+    return this.request<{ registered: boolean; id: string; platform: string }>(
+      'POST',
+      '/notifications/push-token',
+      input,
+    );
+  }
+
+  removePushToken(token: string) {
+    return this.request<{ removed: boolean }>('DELETE', '/notifications/push-token', { token });
+  }
+
+  storyTranslations(storyId: string) {
+    return this.request<StoryTranslationsView>('GET', `/stories/${storyId}/translations`);
+  }
+
+  translateStory(storyId: string, input: { locale: string; chapterId?: string }) {
+    return this.request<{
+      story: { locale: string; title: string; description: string; provider: string };
+      chapter: { chapterId: string; locale: string; title: string; body: string } | null;
+    }>('POST', `/stories/${storyId}/translate`, input);
+  }
+
+  /** What the writer's TDS position looks like for the running financial year. */
+  earningsTds() {
+    return this.request<TdsSummary>('GET', '/earnings/tds');
   }
 
   me() {
@@ -395,6 +483,18 @@ export class QissoClient {
     return this.request<PayoutView>('POST', '/payouts', input);
   }
 
+  payouts() {
+    return this.request<PayoutView[]>('GET', '/payouts');
+  }
+
+  payoutAccount() {
+    return this.request<PayoutAccountView | null>('GET', '/payout-account');
+  }
+
+  savePayoutAccount(input: { bankAccount: string; ifsc: string; accountHolderName: string }) {
+    return this.request<PayoutAccountView>('PUT', '/payout-account', input);
+  }
+
   posts(limit = 20, authorId?: string) {
     return this.request<PostView[]>(
       'GET',
@@ -494,8 +594,9 @@ export class QissoClient {
     return this.request<{ topics: Array<{ id: string; question: string }> }>('GET', '/support/faq');
   }
 
+  /** The response carries a fresh token because other sessions are revoked. */
   changePassword(currentPassword: string, newPassword: string) {
-    return this.request<{ updated: boolean }>('POST', '/me/password', {
+    return this.request<{ updated: boolean; token: string }>('POST', '/me/password', {
       currentPassword,
       newPassword,
     });
@@ -535,10 +636,48 @@ export class QissoClient {
     return this.request<AdminPayoutRow[]>('GET', '/admin/payouts', undefined, { status });
   }
 
+  adminRunSettlement() {
+    return this.request<{ paid: { authorId: string; coins: number }[]; skipped: unknown[] }>(
+      'POST',
+      '/admin/payouts/run',
+    );
+  }
+
   adminUpdatePayout(id: string, status: string) {
     return this.request<{ id: string; status: string }>('PATCH', `/admin/payouts/${id}`, {
       status,
     });
+  }
+
+  /** Releases the money; without a UTR the server asks for a manual reference. */
+  adminPayPayout(id: string, input: { utr?: string } = {}) {
+    return this.request<{
+      id: string;
+      status: string;
+      utr?: string | null;
+      provider?: string;
+      needsManualUtr?: boolean;
+    }>('POST', `/admin/payouts/${id}/pay`, input);
+  }
+
+  adminKycQueue(status = 'PENDING') {
+    return this.request<AdminKycRow[]>('GET', '/admin/kyc', undefined, { status });
+  }
+
+  adminReviewKyc(id: string, input: { status: 'VERIFIED' | 'REJECTED'; note?: string }) {
+    return this.request<{ id: string; status: string }>('PATCH', `/admin/kyc/${id}`, input);
+  }
+
+  adminModerationQueue() {
+    return this.request<AdminModerationRow[]>('GET', '/admin/moderation/queue');
+  }
+
+  adminReviewStory(id: string, input: { status: 'APPROVED' | 'REJECTED'; note?: string }) {
+    return this.request<{ id: string; status: string; reviewStatus: string }>(
+      'PATCH',
+      `/admin/stories/${id}/review`,
+      input,
+    );
   }
 
   adminReports(status = 'OPEN') {

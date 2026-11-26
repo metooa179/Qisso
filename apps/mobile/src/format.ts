@@ -1,4 +1,9 @@
-import { CATEGORIES, LANGUAGES } from '@qisso/shared';
+import { CATEGORIES, ECONOMY, LANGUAGES } from '@qisso/shared';
+
+/** Coins are minted at ₹1 each, priced by `ECONOMY.coinValueInPaise`. */
+export function coinRupees(coins: number): string {
+  return `₹${((coins * ECONOMY.coinValueInPaise) / 100).toFixed(0)}`;
+}
 
 export function languageLabel(code: string): string {
   return LANGUAGES.find((language) => language.code === code)?.label ?? code;

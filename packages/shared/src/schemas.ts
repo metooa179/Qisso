@@ -106,6 +106,16 @@ export const kycSchema = z.object({
   digilockerVerified: z.boolean().default(false),
 });
 
+export const payoutAccountSchema = z.object({
+  bankAccount: z.string().trim().min(6).max(34),
+  ifsc: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, 'invalid IFSC'),
+  accountHolderName: z.string().trim().min(2).max(120),
+});
+
 export const payoutSchema = z.object({
   coins: z.number().int().min(1).max(1_000_000),
   bankAccount: z.string().trim().min(6).max(34),
@@ -139,6 +149,7 @@ export type DiscoverQuery = z.infer<typeof discoverQuerySchema>;
 export type GiftInput = z.infer<typeof giftSchema>;
 export type KycInput = z.infer<typeof kycSchema>;
 export type PayoutInput = z.infer<typeof payoutSchema>;
+export type PayoutAccountInput = z.infer<typeof payoutAccountSchema>;
 export type ReportInput = z.infer<typeof reportSchema>;
 export type RoleInput = (typeof ROLES)[number];
 
@@ -172,8 +183,56 @@ export const phoneVerifySchema = z.object({
 
 export const socialAuthSchema = z.object({
   provider: z.enum(['google', 'facebook']),
+  /** Authorization code from the provider; the server does the token exchange. */
+  code: z.string().trim().min(8).max(4096).optional(),
+  redirectUri: z.string().url().max(500).optional(),
+  /** Demo shortcut only: ignored unless the server runs with ALLOW_DEMO_AUTH. */
   email: z.string().email().max(254).optional(),
   displayName: z.string().trim().min(2).max(60).optional(),
+});
+
+export const emailTokenSchema = z.object({
+  token: z.string().trim().min(20).max(200),
+});
+
+export const forgotPasswordSchema = z.object({
+  email: z.string().email().max(254),
+});
+
+export const resetPasswordSchema = z.object({
+  token: z.string().trim().min(20).max(200),
+  password: z.string().min(8).max(128),
+});
+
+/** DPDP: the reader types DELETE so a stray tap cannot wipe an account. */
+export const deleteAccountSchema = z.object({
+  password: z.string().min(8).max(128),
+  confirm: z.literal('DELETE'),
+});
+
+export const pushTokenSchema = z.object({
+  token: z.string().trim().min(10).max(300),
+  platform: z.enum(['android', 'ios', 'web']).default('android'),
+});
+
+export const kycReviewSchema = z.object({
+  status: z.enum(['VERIFIED', 'REJECTED']),
+  note: z.string().trim().max(280).optional(),
+});
+
+export const storyReviewSchema = z.object({
+  status: z.enum(['APPROVED', 'REJECTED']),
+  note: z.string().trim().max(280).optional(),
+});
+
+export const translateStorySchema = z.object({
+  locale: language,
+  chapterId: z.string().trim().min(1).max(60).optional(),
+});
+
+export const payoutPaySchema = z.object({
+  /** Bank reference, for manual transfers where the rail is not configured. */
+  utr: z.string().trim().min(6).max(40).optional(),
 });
 
 export const createPostSchema = z.object({

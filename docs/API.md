@@ -15,8 +15,19 @@ Errors always look like:
 | --- | --- | --- | --- |
 | POST | `/auth/register` | — | `{ email, password, displayName, role?, locale? }` → `{ token, user }` |
 | POST | `/auth/login` | — | `{ email, password }` → `{ token, user }` |
+| POST | `/auth/social` | — | `{ provider: google\|facebook, code, redirectUri }` → `{ token, user }`. Demo email shortcut only when `ALLOW_DEMO_AUTH` |
+| POST | `/auth/phone/request` | — | `{ phone }` → `{ sent, provider, devCode?, expiresInSeconds }` |
+| POST | `/auth/phone/verify` | — | `{ phone, code, displayName? }` → `{ token, user }` |
+| POST | `/auth/email/verify/request` | user | Sends a confirmation link; `devLink` when mail is not configured |
+| POST | `/auth/email/verify/confirm` | — | `{ token }` → `{ verified: true }`; single use |
+| POST | `/auth/password/forgot` | — | `{ email }`; same answer for unknown addresses |
+| POST | `/auth/password/reset` | — | `{ token, password }`; revokes every session |
+| POST | `/auth/logout-all` | user | Bumps `sessionVersion`, invalidating old tokens |
 | GET | `/me` | user | Current profile |
 | PATCH | `/me` | user | `{ displayName?, locale?, avatarUrl? }` |
+| POST | `/me/password` | user | `{ currentPassword, newPassword }` → `{ token }`; other sessions die |
+| GET | `/me/export` | user | DPDP portability: account, stories, chapters, comments, earnings as JSON |
+| POST | `/me/delete` | user | `{ password, confirm: 'DELETE' }`; scrubs identifiers, keeps tax records |
 
 ## Stories and chapters
 
@@ -45,7 +56,11 @@ Errors always look like:
 | GET | `/stories/:id/comments` | — | Paginated comments |
 | POST | `/stories/:id/comments` | user | `{ body }` |
 | POST | `/stories/:id/gift` | user | `{ coins: 5\|10\|50, message? }` |
-| POST | `/stories/:id/progress` | user | `{ chapterIndex, position? }` |
+| POST | `/stories/:id/progress` | user | `{ chapterId, percent? }` (0–100), drives "continue reading" |
+| POST | `/notifications/push-token` | user | `{ token, platform }`, upserted per device |
+| DELETE | `/notifications/push-token` | user | `{ token }`, called on sign-out |
+| GET | `/stories/:id/translations` | — | Story and free-chapter translations already produced |
+| POST | `/stories/:id/translate` | owner/admin | `{ locale, chapterId? }`; premium bodies stay untranslated |
 | GET | `/me/library` | user | Stories in progress with `lastChapter` |
 | GET | `/me/unlocks` | user | Purchased chapters |
 
@@ -67,6 +82,7 @@ Errors always look like:
 | GET | `/kyc` | writer | Status, `panLast4`, attempts remaining |
 | POST | `/kyc` | writer | `{ pan }`, encrypted at rest |
 | GET | `/earnings` | writer | Totals plus recent `EarningView` rows |
+| GET | `/earnings/tds` | writer | Financial year, threshold, paid-so-far, PAN status |
 | GET | `/payouts` | writer | Payout history |
 | POST | `/payouts` | writer | `{ coins, bankAccount, ifsc, accountHolderName }`, requires verified KYC |
 | GET | `/payouts/:id` | owner | Single payout |
@@ -79,6 +95,13 @@ Errors always look like:
 | GET | `/admin/reports` | admin | Filter by `status` |
 | PATCH | `/admin/reports/:id` | admin | `{ status, resolution? }` |
 | GET | `/admin/stats` | admin | Users, stories, coins, reports |
+| GET | `/admin/kyc` | admin | KYC queue, filtered by `status` (default `PENDING`) |
+| PATCH | `/admin/kyc/:id` | admin | `{ status: VERIFIED\|REJECTED, note? }`, writes an audit entry |
+| GET | `/admin/moderation/queue` | admin | Stories waiting for publication review |
+| PATCH | `/admin/stories/:id/review` | admin | `{ status: APPROVED\|REJECTED, note? }`; approval publishes |
+| GET | `/admin/payouts` | admin | Payout queue with gross, TDS and net amounts |
+| POST | `/admin/payouts/:id/pay` | admin | `{ utr? }`; without a rail it returns `needsManualUtr: true` |
+| POST | `/admin/payouts/run` | admin | Re-runs the monthly settlement by hand |
 
 ## Status codes
 
@@ -92,4 +115,14 @@ Errors always look like:
 | 409 | Duplicate email, already unlocked, KYC already verified |
 | 429 | Rate limit exceeded |
 
-`GET /health` returns `{ status: "ok", service: "qisso-api", version }` for uptime checks.
+`GET /health` returns `{ status: "ok", service: "qisso-api", version }` for uptime checks,
+and `503` with `database: "down"` when the Prisma probe fails.
+
+## Money rules worth stating once
+
+- Writers keep 70% of every unlock and gift; the platform keeps 30%.
+- The monthly settlement runs on the 30th and pays balances above `PAYOUT.minCoins`.
+- TDS under section 194J: 10% once a writer crosses ₹30,000 in a financial year,
+  20% when PAN is missing or unverified. `decideTds` is the single decision point.
+- A payout is only `PAID` with a bank reference (`utr`), whether the rail or a human
+  moved the money.

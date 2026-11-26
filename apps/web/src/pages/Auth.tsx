@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { LANGUAGES, SYSTEM_LANGUAGES } from '@qisso/shared';
 import { Icon } from '../components/Icon';
 import { MeeraAvatar } from '../components/SupportBot';
@@ -19,8 +19,8 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
   const { signIn, signUp, adoptSession, user } = useAuth();
   const { locale, setLocale, t } = usePrefs();
   const navigate = useNavigate();
-  const location = useLocation();
-  const next = (location.state as { next?: string } | null)?.next ?? '/';
+  // Signing in always lands on the homepage, whatever page sent the reader here.
+  const HOME = '/';
 
   const [step, setStep] = useState<Step>('welcome');
   const [mode, setMode] = useState<'login' | 'signup'>(initialMode);
@@ -35,8 +35,8 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (user) navigate(next, { replace: true });
-  }, [user, navigate, next]);
+    if (user) navigate(HOME, { replace: true });
+  }, [user, navigate]);
 
   async function guard(task: () => Promise<void>) {
     setBusy(true);
@@ -65,14 +65,14 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
     guard(async () => {
       const session = await api.verifyPhoneCode({ phone, code: otp, displayName: displayName || undefined });
       adoptSession(session);
-      navigate(next, { replace: true });
+      navigate(HOME, { replace: true });
     });
 
   const social = (provider: 'google' | 'facebook') =>
     guard(async () => {
       const session = await api.socialSignIn({ provider });
       adoptSession(session);
-      navigate(next, { replace: true });
+      navigate(HOME, { replace: true });
     });
 
   const submitEmail = (event: React.FormEvent) => {
@@ -80,7 +80,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
     void guard(async () => {
       if (mode === 'login') await signIn(email, password);
       else await signUp({ email, password, displayName, role, locale });
-      navigate(next, { replace: true });
+      navigate(HOME, { replace: true });
     });
   };
 

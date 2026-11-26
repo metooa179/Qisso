@@ -8,6 +8,7 @@ import { parse, wordCount } from '../lib/http.js';
 import { refreshStoryCounters } from '../services/stories.js';
 import { recordAuthorEarning } from '../services/coins.js';
 import { isFreeTierChapter, resolveChapterAccess } from '../services/chapterAccess.js';
+import { hasWriterBatch } from '../services/writerBadge.js';
 
 export async function chapterRoutes(app: FastifyInstance): Promise<void> {
   app.post('/stories/:storyId/chapters', async (req, reply) => {
@@ -149,9 +150,11 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
     });
     if (!chapter || chapter.status !== 'PUBLISHED') throw notFound('Chapter not found');
 
+    const authorWriterBadge = await hasWriterBatch(chapter.story.authorId);
     const access = await resolveChapterAccess(chapter, {
       viewer,
       authorId: chapter.story.authorId,
+      authorWriterBadge,
     });
     const unlocked = access.unlocked;
 
@@ -187,12 +190,13 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
       locked: !unlocked,
       isFreeTier: access.isFreeTier,
       unlockedWith: access.unlockedWith,
+      unlockMethods: access.unlockMethods,
       freeAt: access.freeAt?.toISOString() ?? null,
       nextChapterIndex: neighbours[position + 1]?.index ?? null,
       previousChapterIndex: neighbours[position - 1]?.index ?? null,
       storySlug: chapter.story.slug,
       storyTitle: chapter.story.title,
-      author: chapter.story.author,
+      author: { ...chapter.story.author, writerBadge: authorWriterBadge },
     };
   });
 
@@ -308,6 +312,13 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
     if (!chapter || chapter.status !== 'PUBLISHED') throw notFound('Chapter not found');
     if (!chapter.isPremium || isFreeTierChapter(chapter.index)) {
       throw conflict('chapter_is_free', 'This chapter is already free');
+    }
+
+    if (await hasWriterBatch(chapter.story.authorId)) {
+      throw forbidden(
+        'This writer holds the Qisso lekhak batch. Their chapters open with coins or the free wait.',
+        'ad_unlock_disabled',
+      );
     }
 
     const existing = await prisma.unlock.findUnique({

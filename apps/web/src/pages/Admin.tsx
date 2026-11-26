@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { PAYOUT } from '@qisso/shared';
+import { coinRupees } from '../lib/format';
 import { Link } from 'react-router-dom';
 import type {
   AdStats,
+  AdminKycRow,
+  AdminModerationRow,
   AdminOverview,
   AdminPaymentRow,
   AdminPayoutRow,
@@ -16,12 +20,23 @@ import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { categoryLabel, compactNumber, languageLabel, relativeDate, rupees } from '../lib/format';
 
-type Tab = 'overview' | 'payments' | 'payouts' | 'users' | 'stories' | 'reports' | 'ads';
+type Tab =
+  | 'overview'
+  | 'payments'
+  | 'payouts'
+  | 'kyc'
+  | 'moderation'
+  | 'users'
+  | 'stories'
+  | 'reports'
+  | 'ads';
 
 const TABS: Array<{ id: Tab; label: string; icon: IconName }> = [
   { id: 'overview', label: 'अवलोकन', icon: 'chart' },
   { id: 'payments', label: 'भुगतान', icon: 'coin' },
   { id: 'payouts', label: 'पेआउट', icon: 'send' },
+  { id: 'kyc', label: 'KYC', icon: 'shield' },
+  { id: 'moderation', label: 'समीक्षा', icon: 'eye' },
   { id: 'users', label: 'उपयोगकर्ता', icon: 'users' },
   { id: 'stories', label: 'कहानियाँ', icon: 'book' },
   { id: 'reports', label: 'रिपोर्ट', icon: 'alert' },
@@ -80,6 +95,8 @@ export function Admin() {
   const [stories, setStories] = useState<AdminStoryRow[]>([]);
   const [reports, setReports] = useState<AdminReportRow[]>([]);
   const [ads, setAds] = useState<AdStats | null>(null);
+  const [kycQueue, setKycQueue] = useState<AdminKycRow[]>([]);
+  const [moderationQueue, setModerationQueue] = useState<AdminModerationRow[]>([]);
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -97,6 +114,8 @@ export function Admin() {
         if (target === 'stories') setStories(await api.adminStories());
         if (target === 'reports') setReports(await api.adminReports());
         if (target === 'ads') setAds(await api.adminAds());
+        if (target === 'kyc') setKycQueue(await api.adminKycQueue());
+        if (target === 'moderation') setModerationQueue(await api.adminModerationQueue());
       } catch (err) {
         setError(errorMessage(err));
       }
@@ -146,6 +165,37 @@ export function Admin() {
     } finally {
       setBusy(false);
     }
+  }
+
+  /**
+   * Releases a payout. With a live rail the money moves; otherwise ops paste the
+   * bank reference, which is the only proof the transfer actually happened.
+   */
+  async function releasePayout(id: string) {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api.adminPayPayout(id);
+      if (result.needsManualUtr) {
+        const utr = window.prompt('बैंक ट्रांसफ़र का UTR / संदर्भ संख्या डालें');
+        if (utr && utr.trim().length >= 6) {
+          await api.adminPayPayout(id, { utr: utr.trim() });
+        }
+      }
+      await loadTab(tab);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reviewStory(id: string, status: 'APPROVED' | 'REJECTED') {
+    const note =
+      status === 'REJECTED'
+        ? (window.prompt('अस्वीकार का कारण (लेखक को दिखेगा)') ?? undefined)
+        : undefined;
+    await act(() => api.adminReviewStory(id, { status, note }));
   }
 
   return (
@@ -364,6 +414,19 @@ export function Admin() {
           <div className="px-4 pt-4">
             <h2 className="font-display text-base font-semibold text-ink-900">लेखक पेआउट</h2>
             <p className="text-[11px] text-ink-500">स्वीकृति के बाद बैंक ट्रांसफ़र 3–5 कार्यदिवस में</p>
+            <div className="mt-3 flex items-center gap-2 rounded-xl bg-ink-100 px-3 py-2">
+              <p className="flex-1 text-[11px] text-ink-600">
+                हर महीने की 30 तारीख़ को ₹{PAYOUT.minCoins} से ऊपर की कमाई अपने आप निकल जाती है।
+                छूटी हुई तारीख़ के लिए यहाँ से दोबारा चलाएँ।
+              </p>
+              <button
+                onClick={() => void act(() => api.adminRunSettlement())}
+                disabled={busy}
+                className="btn-ghost shrink-0 px-3 py-1.5 text-[11px]"
+              >
+                सेटलमेंट चलाएँ
+              </button>
+            </div>
           </div>
           <div className="mt-2 divide-y divide-ink-200">
             {payouts.length === 0 && (
@@ -379,9 +442,15 @@ export function Admin() {
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-sm font-semibold text-gold-400">{payout.coins} कॉइन</p>
+                    <p className="text-sm font-semibold text-gold-400">
+                      {coinRupees(payout.netCoins)}
+                    </p>
+                    <p className="text-[10px] text-ink-500">
+                      {coinRupees(payout.grossCoins)} में से TDS {coinRupees(payout.tdsCoins)}
+                    </p>
                     <p className="text-[10px] text-ink-500">
                       {PAYOUT_LABEL[payout.status] ?? payout.status}
+                      {payout.utr ? ` · ${payout.utr}` : ''}
                     </p>
                   </div>
                 </div>
@@ -397,7 +466,7 @@ export function Admin() {
                       </button>
                     )}
                     <button
-                      onClick={() => void act(() => api.adminUpdatePayout(payout.id, 'PAID'))}
+                      onClick={() => void releasePayout(payout.id)}
                       disabled={busy}
                       className="btn-primary px-3 py-1.5 text-[11px]"
                     >
@@ -412,6 +481,106 @@ export function Admin() {
                     </button>
                   </div>
                 )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {tab === 'kyc' && (
+        <section className="card overflow-hidden">
+          <div className="px-4 pt-4">
+            <h2 className="font-display text-base font-semibold text-ink-900">KYC समीक्षा</h2>
+            <p className="text-[11px] text-ink-500">
+              PAN का आख़िरी 4 अंक देखकर मैन्युअल सत्यापन करें। मंज़ूरी के बाद लेखक पेआउट माँग सकता है।
+            </p>
+          </div>
+          <div className="mt-2 divide-y divide-ink-200">
+            {kycQueue.length === 0 && (
+              <p className="px-4 py-8 text-center text-sm text-ink-500">कोई KYC लंबित नहीं।</p>
+            )}
+            {kycQueue.map((row) => (
+              <div key={row.id} className="px-4 py-3">
+                <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm text-ink-800">{row.user.displayName}</p>
+                    <p className="truncate text-[11px] text-ink-500">
+                      {row.user.email} · PAN ••••{row.panLast4} · कोशिश {row.attempts}
+                    </p>
+                  </div>
+                  <p className="text-[10px] text-ink-500">{relativeDate(row.createdAt)}</p>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    onClick={() =>
+                      void act(() => api.adminReviewKyc(row.id, { status: 'VERIFIED' }))
+                    }
+                    disabled={busy}
+                    className="btn-primary px-3 py-1.5 text-[11px]"
+                  >
+                    मंज़ूर करें
+                  </button>
+                  <button
+                    onClick={() => {
+                      const note = window.prompt('अस्वीकार का कारण') ?? undefined;
+                      void act(() =>
+                        api.adminReviewKyc(row.id, { status: 'REJECTED', note }),
+                      );
+                    }}
+                    disabled={busy}
+                    className="btn-quiet px-3 py-1.5 text-[11px] text-coral-400"
+                  >
+                    अस्वीकार
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {tab === 'moderation' && (
+        <section className="card overflow-hidden">
+          <div className="px-4 pt-4">
+            <h2 className="font-display text-base font-semibold text-ink-900">प्रकाशन समीक्षा</h2>
+            <p className="text-[11px] text-ink-500">
+              मंज़ूरी के बाद कहानी सार्वजनिक होती है; अस्वीकार होने पर ड्राफ़्ट रहती है।
+            </p>
+          </div>
+          <div className="mt-2 divide-y divide-ink-200">
+            {moderationQueue.length === 0 && (
+              <p className="px-4 py-8 text-center text-sm text-ink-500">कतार खाली है।</p>
+            )}
+            {moderationQueue.map((story) => (
+              <div key={story.id} className="px-4 py-3">
+                <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <Link to={`/story/${story.slug}`} className="truncate text-sm text-ink-800">
+                      {story.title}
+                    </Link>
+                    <p className="truncate text-[11px] text-ink-500">
+                      {story.author.displayName} · {languageLabel(story.language)} ·{' '}
+                      {story.chapterCount} अध्याय
+                    </p>
+                  </div>
+                  <p className="text-[10px] text-ink-500">{relativeDate(story.updatedAt)}</p>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    onClick={() => void reviewStory(story.id, 'APPROVED')}
+                    disabled={busy}
+                    className="btn-primary px-3 py-1.5 text-[11px]"
+                  >
+                    प्रकाशित करें
+                  </button>
+                  <button
+                    onClick={() => void reviewStory(story.id, 'REJECTED')}
+                    disabled={busy}
+                    className="btn-quiet px-3 py-1.5 text-[11px] text-coral-400"
+                  >
+                    अस्वीकार
+                  </button>
+                </div>
               </div>
             ))}
           </div>

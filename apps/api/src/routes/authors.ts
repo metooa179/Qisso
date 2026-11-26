@@ -1,13 +1,20 @@
 import type { FastifyInstance } from 'fastify';
-import { KYC, kycSchema, payoutSchema } from '@qisso/shared';
+import {
+  KYC,
+  PAYOUT,
+  kycSchema,
+  nextPayoutDate,
+  payoutAccountSchema,
+  payoutSchema,
+} from '@qisso/shared';
 import { config } from '../config.js';
 import { encrypt, hmacHex } from '../lib/crypto.js';
 import { prisma } from '../lib/db.js';
 import { conflict, forbidden, notFound, tooManyRequests } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
 import { availableAuthorCoins, pendingPayoutCoins } from '../services/coins.js';
-
-const MIN_PAYOUT_COINS = 100;
+import { decideTds } from '../services/tds.js';
+import { writerStanding } from '../services/writerBadge.js';
 
 export async function authorRoutes(app: FastifyInstance): Promise<void> {
   app.get('/kyc', async (req) => {
@@ -72,7 +79,7 @@ export async function authorRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/earnings', async (req) => {
     const auth = await app.requireRole(req, ['WRITER', 'ADMIN']);
-    const [aggregate, available, pending, paid, kyc, recent] = await Promise.all([
+    const [aggregate, available, pending, paid, kyc, recent, account] = await Promise.all([
       prisma.authorEarning.aggregate({ where: { authorId: auth.id }, _sum: { authorCoins: true } }),
       availableAuthorCoins(auth.id),
       pendingPayoutCoins(auth.id),
@@ -86,6 +93,7 @@ export async function authorRoutes(app: FastifyInstance): Promise<void> {
         orderBy: { createdAt: 'desc' },
         take: 20,
       }),
+      prisma.payoutAccount.findUnique({ where: { authorId: auth.id } }),
     ]);
 
     return {
@@ -94,6 +102,9 @@ export async function authorRoutes(app: FastifyInstance): Promise<void> {
       pendingPayoutCoins: pending,
       paidOutCoins: paid._sum.coins ?? 0,
       kycStatus: kyc?.status ?? 'NOT_STARTED',
+      minPayoutCoins: PAYOUT.minCoins,
+      nextPayoutAt: nextPayoutDate(new Date()).toISOString(),
+      bankOnFile: Boolean(account),
       recent: recent.map((e) => ({
         id: e.id,
         source: e.source,
@@ -102,6 +113,21 @@ export async function authorRoutes(app: FastifyInstance): Promise<void> {
         platformCoins: e.platformCoins,
         createdAt: e.createdAt.toISOString(),
       })),
+    };
+  });
+
+  /** What the writer's TDS position looks like for the running financial year. */
+  app.get('/earnings/tds', async (req) => {
+    const auth = await app.requireRole(req, ['WRITER', 'ADMIN']);
+    const kyc = await prisma.kyc.findUnique({ where: { userId: auth.id } });
+    const decision = await decideTds(auth.id, 0);
+    return {
+      financialYear: decision.financialYear,
+      section: config.payouts.tds.section,
+      rate: kyc?.status === 'VERIFIED' ? config.payouts.tds.rate : 0.2,
+      thresholdCoins: Math.round(config.payouts.tds.thresholdPaise / 100),
+      paidThisYearCoins: decision.paidThisYearCoins,
+      panOnFile: kyc?.status === 'VERIFIED',
     };
   });
 
@@ -123,8 +149,8 @@ export async function authorRoutes(app: FastifyInstance): Promise<void> {
       throw forbidden('Complete KYC before requesting a payout');
     }
 
-    if (input.coins < MIN_PAYOUT_COINS) {
-      throw conflict('payout_too_small', `Minimum payout is ${MIN_PAYOUT_COINS} coins`);
+    if (input.coins < PAYOUT.minCoins) {
+      throw conflict('payout_too_small', `Minimum payout is ${PAYOUT.minCoins} coins`);
     }
 
     const available = await availableAuthorCoins(auth.id);
@@ -132,19 +158,78 @@ export async function authorRoutes(app: FastifyInstance): Promise<void> {
       throw conflict('insufficient_earnings', `You can withdraw up to ${available} coins right now`);
     }
 
+    const encrypted = encrypt(input.bankAccount);
+    const account = {
+      bankAccountMasked: maskAccount(input.bankAccount),
+      bankAccountCiphertext: encrypted.ciphertext,
+      bankAccountIv: encrypted.iv,
+      bankAccountAuthTag: encrypted.authTag,
+      ifsc: input.ifsc,
+      accountHolderName: input.accountHolderName,
+    };
+    await prisma.payoutAccount.upsert({
+      where: { authorId: auth.id },
+      create: { authorId: auth.id, ...account },
+      update: account,
+    });
+
+    // TDS is worked out at request time so the author sees the net before it leaves.
+    const tds = await decideTds(auth.id, input.coins);
     const payout = await prisma.payoutRequest.create({
       data: {
         authorId: auth.id,
         coins: input.coins,
+        grossCoins: input.coins,
+        tdsCoins: tds.tdsCoins,
+        netCoins: tds.netCoins,
         status: 'REQUESTED',
-        bankAccountMasked: maskAccount(input.bankAccount),
-        ifsc: input.ifsc,
-        accountHolderName: input.accountHolderName,
+        mode: 'MANUAL',
+        bankAccountMasked: account.bankAccountMasked,
+        ifsc: account.ifsc,
+        accountHolderName: account.accountHolderName,
       },
     });
 
     reply.code(201);
     return toPayoutView(payout);
+  });
+
+  /** Bank details on file. The monthly settlement pays out from these. */
+  app.get('/payout-account', async (req) => {
+    const auth = await app.requireRole(req, ['WRITER', 'ADMIN']);
+    const account = await prisma.payoutAccount.findUnique({ where: { authorId: auth.id } });
+    if (!account) return null;
+    return {
+      bankAccountMasked: account.bankAccountMasked,
+      ifsc: account.ifsc,
+      accountHolderName: account.accountHolderName,
+      updatedAt: account.updatedAt.toISOString(),
+    };
+  });
+
+  app.put('/payout-account', async (req) => {
+    const auth = await app.requireRole(req, ['WRITER', 'ADMIN']);
+    const input = parse(payoutAccountSchema, req.body);
+    const encrypted = encrypt(input.bankAccount);
+    const data = {
+      bankAccountMasked: maskAccount(input.bankAccount),
+      bankAccountCiphertext: encrypted.ciphertext,
+      bankAccountIv: encrypted.iv,
+      bankAccountAuthTag: encrypted.authTag,
+      ifsc: input.ifsc,
+      accountHolderName: input.accountHolderName,
+    };
+    const account = await prisma.payoutAccount.upsert({
+      where: { authorId: auth.id },
+      create: { authorId: auth.id, ...data },
+      update: data,
+    });
+    return {
+      bankAccountMasked: account.bankAccountMasked,
+      ifsc: account.ifsc,
+      accountHolderName: account.accountHolderName,
+      updatedAt: account.updatedAt.toISOString(),
+    };
   });
 
   app.get('/payouts/:id', async (req) => {
@@ -187,6 +272,7 @@ export async function authorRoutes(app: FastifyInstance): Promise<void> {
       prisma.membership.findUnique({ where: { userId: auth.id } }),
       prisma.gift.aggregate({ where: { authorId: auth.id }, _sum: { coins: true } }),
     ]);
+    const standing = await writerStanding(auth.id);
 
     const daysRemaining = membership
       ? Math.max(0, Math.ceil((membership.expiresAt.getTime() - Date.now()) / 86_400_000))
@@ -203,6 +289,7 @@ export async function authorRoutes(app: FastifyInstance): Promise<void> {
       weekReads,
       coinBalance: wallet?.coinBalance ?? 0,
       lifetimeEarned: wallet?.lifetimeEarned ?? 0,
+      writerStanding: standing,
       supportCoins: gifts._sum.coins ?? 0,
       membership: membership
         ? {
@@ -273,15 +360,29 @@ function toKycView(
 function toPayoutView(payout: {
   id: string;
   coins: number;
+  grossCoins?: number;
+  tdsCoins?: number;
+  netCoins?: number;
   status: string;
+  mode?: string;
   bankAccountMasked: string;
+  utr?: string | null;
+  failureReason?: string | null;
   createdAt: Date;
 }) {
+  const gross = payout.grossCoins || payout.coins;
+  const tds = payout.tdsCoins ?? 0;
   return {
     id: payout.id,
     coins: payout.coins,
+    grossCoins: gross,
+    tdsCoins: tds,
+    netCoins: payout.netCoins || gross - tds,
     status: payout.status,
+    mode: payout.mode === 'AUTO' ? ('AUTO' as const) : ('MANUAL' as const),
     bankAccountMasked: payout.bankAccountMasked,
+    utr: payout.utr ?? null,
+    failureReason: payout.failureReason ?? null,
     createdAt: payout.createdAt.toISOString(),
   };
 }

@@ -137,12 +137,11 @@ export function Layout() {
             </Link>
 
             <Link
-              to="/wallet"
+              to="/coins"
               className="flex h-8 shrink-0 items-center gap-1 rounded-full border border-gold-500/40 bg-gold-500/10 px-2 text-xs font-semibold text-gold-400 transition hover:bg-gold-500/20 sm:h-9 sm:gap-1.5 sm:px-2.5"
-              aria-label={t('wallet')}
+              aria-label={t('coinsTitle')}
             >
               <Icon name="coin" size={14} className="shrink-0 text-gold-400" />
-              <span className="hidden sm:inline">{t('wallet')}</span>
               {coins !== null && <span className="tabular-nums">{coins}</span>}
             </Link>
 
