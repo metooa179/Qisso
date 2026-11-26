@@ -55,6 +55,25 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     };
   });
 
+  /** The curated shelf: admins pin stories by rank, readers see them in that order. */
+  app.get('/stories/featured', async (req) => {
+    const query = req.query as { language?: string };
+    const rows = await prisma.story.findMany({
+      where: {
+        status: 'PUBLISHED',
+        featuredRank: { not: null },
+        ...(query.language ? { language: query.language } : {}),
+      },
+      orderBy: { featuredRank: 'asc' },
+      take: 10,
+      include: { author: { select: { id: true, displayName: true, avatarUrl: true, verified: true } } },
+    });
+    const badges = await writerBadgesFor(rows.map((row) => row.authorId));
+    return rows.map((row) =>
+      toStorySummary({ ...row, authorWriterBadge: badges.get(row.authorId) ?? false }),
+    );
+  });
+
   app.get('/stories/:slug', async (req) => {
     const { slug } = req.params as { slug: string };
     const viewer = await loadUserFromRequest(req);

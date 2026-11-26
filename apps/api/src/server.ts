@@ -2,6 +2,7 @@ import { buildApp } from './app.js';
 import { config } from './config.js';
 import { prisma } from './lib/db.js';
 import { runScheduledPayouts } from './services/payouts.js';
+import { publishScheduledStories } from './services/publishSweep.js';
 
 const app = await buildApp();
 
@@ -20,13 +21,27 @@ async function settle(): Promise<void> {
   }
 }
 
+/** Scheduled releases are checked often; a story going live late is a support ticket. */
+async function sweep(): Promise<void> {
+  try {
+    const published = await publishScheduledStories();
+    if (published > 0) app.log.info(`Published ${published} scheduled story(ies)`);
+  } catch (error) {
+    app.log.error(error, 'scheduled publish sweep failed');
+  }
+}
+
 void settle();
+void sweep();
 const settlementTimer = setInterval(() => void settle(), 6 * 60 * 60 * 1000);
+const sweepTimer = setInterval(() => void sweep(), 5 * 60 * 1000);
 settlementTimer.unref();
+sweepTimer.unref();
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info(`${signal} received, shutting down`);
   clearInterval(settlementTimer);
+  clearInterval(sweepTimer);
   await app.close();
   await prisma.$disconnect();
   process.exit(0);

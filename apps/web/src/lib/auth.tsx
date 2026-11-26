@@ -13,7 +13,8 @@ import { api, TOKEN_KEY } from './api';
 interface AuthState {
   user: PublicUser | null;
   loading: boolean;
-  signIn: (email: string, password: string) => Promise<void>;
+  /** `code` is the 6-digit authenticator code when the account has 2FA on. */
+  signIn: (email: string, password: string, code?: string) => Promise<void>;
   signUp: (input: {
     email: string;
     password: string;
@@ -53,8 +54,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refresh().finally(() => setLoading(false));
   }, [refresh]);
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    const session = await api.login({ email, password });
+  const signIn = useCallback(async (email: string, password: string, code?: string) => {
+    const session = await api.login({ email, password, code });
     localStorage.setItem(TOKEN_KEY, session.token);
     setUser(session.user);
   }, []);

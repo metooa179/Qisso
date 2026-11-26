@@ -17,6 +17,17 @@ function authHeader(): string {
   return `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
 }
 
+async function get<T>(path: string): Promise<T> {
+  const response = await fetch(`https://api.razorpay.com/v1${path}`, {
+    headers: { Authorization: authHeader() },
+  });
+  const payload = (await response.json().catch(() => ({}))) as T & { error?: { description?: string } };
+  if (!response.ok) {
+    throw new Error(`RazorpayX ${path} failed: ${payload.error?.description ?? response.status}`);
+  }
+  return payload;
+}
+
 async function post<T>(path: string, body: unknown, idempotencyKey?: string): Promise<T> {
   const headers: Record<string, string> = {
     Authorization: authHeader(),
@@ -88,4 +99,21 @@ export async function transferToBank(params: {
   );
 
   return { provider: 'razorpayx', providerRef: payout.id, utr: payout.utr, status: payout.status };
+}
+
+export interface RailStatus {
+  status: string;
+  utr?: string;
+  failureReason?: string;
+}
+
+/** Reads the rail's own view of a payout so ops stop guessing from the bank SMS. */
+export async function payoutStatus(providerRef: string): Promise<RailStatus> {
+  if (!payoutRailConfigured()) {
+    throw new Error('Payout rail is not configured: set RAZORPAYX_KEY_ID/SECRET/ACCOUNT_NUMBER');
+  }
+  const payout = await get<{ status: string; utr?: string; failure_reason?: string }>(
+    `/payouts/${providerRef}`,
+  );
+  return { status: payout.status, utr: payout.utr, failureReason: payout.failure_reason };
 }

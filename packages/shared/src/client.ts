@@ -17,6 +17,15 @@ import type {
   AdminReportRow,
   AdminStoryRow,
   AdminUserRow,
+  AdminUserDetail,
+  AdminAuditRow,
+  AdminCommentRow,
+  AdminChatRow,
+  AdminWriterRow,
+  AdminSettlementRow,
+  AdminBroadcastRow,
+  AdminSystemView,
+  AdminPaymentDetail,
   AuthSession,
   PayoutAccountView,
   AuthorAnalytics,
@@ -140,8 +149,21 @@ export class QissoClient {
     return this.request<AuthSession>('POST', '/auth/register', input);
   }
 
-  login(input: { email: string; password: string }) {
+  login(input: { email: string; password: string; code?: string }) {
     return this.request<AuthSession>('POST', '/auth/login', input);
+  }
+
+  /** Starts TOTP enrolment; the returned secret is shown exactly once. */
+  twoFactorSetup() {
+    return this.request<{ secret: string; otpauthUrl: string }>('POST', '/auth/2fa/setup');
+  }
+
+  twoFactorEnable(code: string) {
+    return this.request<{ twoFactorEnabled: boolean }>('POST', '/auth/2fa/enable', { code });
+  }
+
+  twoFactorDisable(input: { password: string; code: string }) {
+    return this.request<{ twoFactorEnabled: boolean }>('POST', '/auth/2fa/disable', input);
   }
 
   requestPhoneCode(phone: string) {
@@ -610,12 +632,148 @@ export class QissoClient {
     return this.request<AdminUserRow[]>('GET', '/admin/users', undefined, query);
   }
 
-  adminUpdateUser(id: string, input: { banned?: boolean; role?: string }) {
-    return this.request<{ id: string; banned: boolean; role: string }>(
-      'PATCH',
-      `/admin/users/${id}`,
+  adminUpdateUser(
+    id: string,
+    input: {
+      banned?: boolean;
+      banReason?: string;
+      bannedUntil?: string | null;
+      role?: string;
+      verified?: boolean;
+      verifiedTier?: string | null;
+    },
+  ) {
+    return this.request<{
+      id: string;
+      banned: boolean;
+      banReason: string | null;
+      bannedUntil: string | null;
+      role: string;
+      verified: boolean;
+    }>('PATCH', `/admin/users/${id}`, input);
+  }
+
+  /** One account, everything about it: wallet, KYC, devices, ledger, history. */
+  adminUser(id: string) {
+    return this.request<AdminUserDetail>('GET', `/admin/users/${id}`);
+  }
+
+  adminAdjustCoins(id: string, input: { delta: number; reason: string }) {
+    return this.request<{ id: string; coinBalance: number; delta: number }>(
+      'POST',
+      `/admin/users/${id}/coins`,
       input,
     );
+  }
+
+  adminAudit(query: { action?: string; targetType?: string; limit?: number } = {}) {
+    return this.request<AdminAuditRow[]>('GET', '/admin/audit', undefined, query);
+  }
+
+  adminWriters(limit = 20) {
+    return this.request<AdminWriterRow[]>('GET', '/admin/writers', undefined, { limit });
+  }
+
+  adminComments(query: { q?: string; hidden?: boolean; limit?: number } = {}) {
+    return this.request<AdminCommentRow[]>('GET', '/admin/comments', undefined, query);
+  }
+
+  adminHideComment(id: string, hidden: boolean) {
+    return this.request<{ id: string; hidden: boolean }>('PATCH', `/admin/comments/${id}`, {
+      hidden,
+    });
+  }
+
+  adminChatMessages(query: { q?: string; roomId?: string } = {}) {
+    return this.request<AdminChatRow[]>('GET', '/admin/chat/messages', undefined, query);
+  }
+
+  adminPayment(id: string) {
+    return this.request<AdminPaymentDetail>('GET', `/admin/payments/${id}`);
+  }
+
+  adminRefundPayment(id: string, reason: string) {
+    return this.request<{
+      id: string;
+      status: string;
+      coinsClawedBack: number;
+      shortfallCoins: number;
+      coinBalance: number;
+      refundId: string | null;
+    }>('POST', `/admin/payments/${id}/refund`, { reason });
+  }
+
+  adminPayoutStatus(id: string) {
+    return this.request<{
+      id: string;
+      status: string;
+      utr: string | null;
+      provider: string;
+      railStatus?: string;
+      synced: boolean;
+      note?: string;
+    }>('GET', `/admin/payouts/${id}/status`);
+  }
+
+  adminSettlements(limit = 30) {
+    return this.request<AdminSettlementRow[]>('GET', '/admin/settlements', undefined, { limit });
+  }
+
+  /** CSV exports need the raw body, not JSON, so they bypass `request`. */
+  async adminExport(kind: 'payouts' | 'tds', period?: string): Promise<string> {
+    const token = await this.options.getToken?.();
+    const response = await this.fetchImpl(
+      `${this.baseUrl}/admin/exports/${kind}.csv${toQuery({ period })}`,
+      { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+    );
+    if (!response.ok) throw new ApiError(response.status, 'export_failed', 'Export failed');
+    return response.text();
+  }
+
+  adminScheduleStory(id: string, input: { publishAt?: string | null; featuredRank?: number | null }) {
+    return this.request<{ id: string; publishAt: string | null; featuredRank: number | null }>(
+      'PATCH',
+      `/admin/stories/${id}/schedule`,
+      input,
+    );
+  }
+
+  adminBulkStories(input: { ids: string[]; status: string }) {
+    return this.request<{ updated: number; ids: string[]; status: string }>(
+      'POST',
+      '/admin/stories/bulk',
+      input,
+    );
+  }
+
+  adminSetChapterStatus(id: string, status: 'DRAFT' | 'PUBLISHED') {
+    return this.request<{ id: string; status: string }>('PATCH', `/admin/chapters/${id}`, {
+      status,
+    });
+  }
+
+  adminBroadcast(input: { title: string; body: string; href?: string; segment?: string }) {
+    return this.request<{ id: string; recipients: number; pushed: number }>(
+      'POST',
+      '/admin/broadcast',
+      input,
+    );
+  }
+
+  adminBroadcasts() {
+    return this.request<AdminBroadcastRow[]>('GET', '/admin/broadcasts');
+  }
+
+  adminSystem() {
+    return this.request<AdminSystemView>('GET', '/admin/system');
+  }
+
+  adminAlertTest() {
+    return this.request<{ configured: boolean; sent: boolean }>('POST', '/admin/system/alert-test');
+  }
+
+  featuredStories(language?: string) {
+    return this.request<StorySummary[]>('GET', '/stories/featured', undefined, { language });
   }
 
   adminStories(query: { status?: string; q?: string } = {}) {

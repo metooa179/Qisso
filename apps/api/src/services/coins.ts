@@ -96,6 +96,52 @@ export async function recordAuthorEarning(
   return { authorCoins, platformCoins };
 }
 
+/**
+ * Wallet correction for support tickets. Unlike a spend it does not touch
+ * `lifetimeSpent`, because the coins were never spent — they were mis-credited.
+ */
+export async function adjustCoins(
+  tx: Tx,
+  params: {
+    userId: string;
+    delta: number;
+    reason: string;
+    idempotencyKey: string;
+  },
+): Promise<{ coinBalance: number }> {
+  const { userId, delta, reason, idempotencyKey } = params;
+  const alreadyApplied = await tx.coinTransaction.findUnique({ where: { idempotencyKey } });
+  if (alreadyApplied) {
+    const wallet = await tx.wallet.findUniqueOrThrow({ where: { userId } });
+    return { coinBalance: wallet.coinBalance };
+  }
+
+  if (delta < 0) {
+    const updated = await tx.wallet.updateMany({
+      where: { userId, coinBalance: { gte: -delta } },
+      data: { coinBalance: { increment: delta } },
+    });
+    if (updated.count === 0) {
+      throw conflict('negative_balance', 'This correction would take the wallet below zero');
+    }
+  } else {
+    await tx.wallet.update({ where: { userId }, data: { coinBalance: { increment: delta } } });
+  }
+
+  const wallet = await tx.wallet.findUniqueOrThrow({ where: { userId } });
+  await tx.coinTransaction.create({
+    data: {
+      userId,
+      delta,
+      type: 'ADJUSTMENT',
+      balanceAfter: wallet.coinBalance,
+      reference: reason,
+      idempotencyKey,
+    },
+  });
+  return { coinBalance: wallet.coinBalance };
+}
+
 export async function pendingPayoutCoins(authorId: string): Promise<number> {
   const result = await prisma.payoutRequest.aggregate({
     where: { authorId, status: { in: ['REQUESTED', 'PROCESSING', 'PAID'] } },

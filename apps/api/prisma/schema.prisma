@@ -24,13 +24,22 @@ model User {
   birthDate           String?
   gender              String?
   banned              Boolean   @default(false)
+  /// Why the account was blocked, kept so support can answer "why am I banned?".
+  banReason           String?
+  /// Null with `banned` set means indefinite; a date means a temporary suspension.
+  bannedUntil         DateTime?
+  bannedBy            String?
+  /// Base32 TOTP secret, AES-encrypted. Only admins and moderators enrol.
+  totpSecret          String?
+  totpEnabledAt       DateTime?
+  lastLoginAt         DateTime?
   /// Set once the address is confirmed through the mail link.
   emailVerifiedAt     DateTime?
   /// DPDP: soft-delete stamp. Rows stay for ledger integrity, PII is scrubbed.
   deletedAt           DateTime?
   deletionRequestedAt DateTime?
   /// Bumped on password change/reset and delete: old JWTs stop working immediately.
-  sessionVersion Int       @default(0)
+  sessionVersion      Int       @default(0)
   // Blue tick: granted by admins to authors with a verified identity.
   verified            Boolean   @default(false)
   verifiedAt          DateTime?
@@ -117,9 +126,11 @@ model PaymentOrder {
   provider          String    @default("razorpay")
   providerOrderId   String    @unique
   providerPaymentId String?   @unique
-  status            String    @default("CREATED") // CREATED | PAID | FAILED
+  status            String    @default("CREATED") // CREATED | PAID | FAILED | REFUNDED
   createdAt         DateTime  @default(now())
   paidAt            DateTime?
+  refundedAt        DateTime?
+  refundReason      String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -151,6 +162,10 @@ model Story {
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
   publishedAt      DateTime?
+  /// Scheduled release: the sweeper publishes the story once this passes.
+  publishAt        DateTime?
+  /// Curated rail position. Null keeps a story off the featured shelf.
+  featuredRank     Int?
 
   author       User               @relation(fields: [authorId], references: [id], onDelete: Cascade)
   chapters     Chapter[]
@@ -164,6 +179,8 @@ model Story {
   @@index([status, publishedAt])
   @@index([language, category, status])
   @@index([authorId])
+  @@index([featuredRank])
+  @@index([publishAt])
 }
 
 model Chapter {
@@ -180,7 +197,7 @@ model Chapter {
   updatedAt   DateTime  @updatedAt
   publishedAt DateTime?
 
-  story        Story               @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  story        Story                @relation(fields: [storyId], references: [id], onDelete: Cascade)
   premiumBody  PremiumBody?
   unlocks      Unlock[]
   progress     ReadProgress[]
@@ -653,4 +670,37 @@ model ChapterTranslation {
 
   @@unique([chapterId, locale])
   @@index([locale])
+}
+
+/// One row per settlement attempt, so ops can answer "did the 30th run, and for how much?".
+model SettlementRun {
+  id          String    @id @default(cuid())
+  period      String
+  trigger     String    @default("SCHEDULED") // SCHEDULED | MANUAL
+  actorId     String?
+  payoutCount Int       @default(0)
+  grossCoins  Int       @default(0)
+  tdsCoins    Int       @default(0)
+  netCoins    Int       @default(0)
+  skipped     Int       @default(0)
+  failure     String?
+  startedAt   DateTime  @default(now())
+  finishedAt  DateTime?
+
+  @@index([period, startedAt])
+}
+
+/// An announcement an admin sent to a segment of readers.
+model Broadcast {
+  id         String   @id @default(cuid())
+  actorId    String
+  title      String
+  body       String
+  href       String?
+  /// all | writers | readers | language:hi | tier:GOLD
+  segment    String   @default("all")
+  recipients Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
 }

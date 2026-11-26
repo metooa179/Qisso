@@ -23,7 +23,7 @@ export interface SettlementResult {
  * in the balance. Runs once per author per month thanks to the `period` key.
  */
 export async function runScheduledPayouts(
-  options: { now?: Date; force?: boolean } = {},
+  options: { now?: Date; force?: boolean; actorId?: string } = {},
 ): Promise<SettlementResult> {
   const now = options.now ?? new Date();
   const period = payoutPeriod(now);
@@ -31,74 +31,104 @@ export async function runScheduledPayouts(
 
   if (!options.force && !isPayoutDay(now)) return result;
 
-  const earners = await prisma.authorEarning.groupBy({ by: ['authorId'] });
-  if (earners.length === 0) return result;
-
-  const authorIds = earners.map((row) => row.authorId);
-  const accounts = await prisma.payoutAccount.findMany({ where: { authorId: { in: authorIds } } });
-  const accountByAuthor = new Map(accounts.map((account) => [account.authorId, account]));
-
-  const alreadyPaid = await prisma.payoutRequest.findMany({
-    where: { period },
-    select: { authorId: true },
+  const run = await prisma.settlementRun.create({
+    data: { period, trigger: options.force ? 'MANUAL' : 'SCHEDULED', actorId: options.actorId ?? null },
   });
-  const settled = new Set(alreadyPaid.map((row) => row.authorId));
 
-  for (const authorId of authorIds) {
-    if (settled.has(authorId)) continue;
+  /** Closes the run row with whatever it managed, so the log is never a half-truth. */
+  const closeRun = async (failure?: string): Promise<void> => {
+    await prisma.settlementRun.update({
+      where: { id: run.id },
+      data: {
+        payoutCount: result.paid.length,
+        grossCoins: result.paid.reduce((sum, row) => sum + row.gross, 0),
+        tdsCoins: result.paid.reduce((sum, row) => sum + row.tds, 0),
+        netCoins: result.paid.reduce((sum, row) => sum + row.net, 0),
+        skipped: result.skipped.length,
+        failure: failure ?? null,
+        finishedAt: new Date(),
+      },
+    });
+  };
 
-    const account = accountByAuthor.get(authorId);
-    if (!account) {
-      result.skipped.push({ authorId, reason: 'no_bank' });
-      continue;
+  try {
+    const earners = await prisma.authorEarning.groupBy({ by: ['authorId'] });
+    if (earners.length === 0) {
+      await closeRun();
+      return result;
     }
 
-    const available = await availableAuthorCoins(authorId);
-    if (available < PAYOUT.minCoins) {
-      result.skipped.push({ authorId, reason: 'below_minimum' });
-      continue;
-    }
+    const authorIds = earners.map((row) => row.authorId);
+    const accounts = await prisma.payoutAccount.findMany({ where: { authorId: { in: authorIds } } });
+    const accountByAuthor = new Map(accounts.map((account) => [account.authorId, account]));
 
-    const tds = await decideTds(authorId, available, now);
-    try {
-      await prisma.payoutRequest.create({
-        data: {
-          authorId,
-          coins: available,
-          grossCoins: available,
-          tdsCoins: tds.tdsCoins,
-          netCoins: tds.netCoins,
-          status: 'PROCESSING',
-          mode: 'AUTO',
-          period,
-          bankAccountMasked: account.bankAccountMasked,
-          ifsc: account.ifsc,
-          accountHolderName: account.accountHolderName,
-        },
-      });
-      result.paid.push({
-        authorId,
-        gross: available,
-        tds: tds.tdsCoins,
-        net: tds.netCoins,
-      });
-    } catch (error) {
-      // The unique (authorId, period) key is the guard: a retry pays nobody twice.
-      if (typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002') {
+    const alreadyPaid = await prisma.payoutRequest.findMany({
+      where: { period },
+      select: { authorId: true },
+    });
+    const settled = new Set(alreadyPaid.map((row) => row.authorId));
+
+    for (const authorId of authorIds) {
+      if (settled.has(authorId)) continue;
+
+      const account = accountByAuthor.get(authorId);
+      if (!account) {
+        result.skipped.push({ authorId, reason: 'no_bank' });
         continue;
       }
-      throw error;
-    }
-  }
 
-  // With a live rail, settlement pays immediately; otherwise ops finish it by hand.
-  if (payoutRailConfigured()) {
-    for (const row of result.paid) {
-      const pending = await prisma.payoutRequest.findUnique({
-        where: { authorId_period: { authorId: row.authorId, period } },
-      });
-      if (pending) await executePayout(pending.id);
+      const available = await availableAuthorCoins(authorId);
+      if (available < PAYOUT.minCoins) {
+        result.skipped.push({ authorId, reason: 'below_minimum' });
+        continue;
+      }
+
+      const tds = await decideTds(authorId, available, now);
+      try {
+        await prisma.payoutRequest.create({
+          data: {
+            authorId,
+            coins: available,
+            grossCoins: available,
+            tdsCoins: tds.tdsCoins,
+            netCoins: tds.netCoins,
+            status: 'PROCESSING',
+            mode: 'AUTO',
+            period,
+            bankAccountMasked: account.bankAccountMasked,
+            ifsc: account.ifsc,
+            accountHolderName: account.accountHolderName,
+          },
+        });
+        result.paid.push({
+          authorId,
+          gross: available,
+          tds: tds.tdsCoins,
+          net: tds.netCoins,
+        });
+      } catch (error) {
+        // The unique (authorId, period) key is the guard: a retry pays nobody twice.
+        if (typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002') {
+          continue;
+        }
+        throw error;
+      }
     }
+
+    await closeRun();
+
+    // With a live rail, settlement pays immediately; otherwise ops finish it by hand.
+    if (payoutRailConfigured()) {
+      for (const row of result.paid) {
+        const pending = await prisma.payoutRequest.findUnique({
+          where: { authorId_period: { authorId: row.authorId, period } },
+        });
+        if (pending) await executePayout(pending.id);
+      }
+    }
+  } catch (error) {
+    await closeRun(error instanceof Error ? error.message : 'settlement failed');
+    throw error;
   }
 
   return result;

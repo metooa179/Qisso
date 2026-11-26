@@ -33,6 +33,10 @@ export function Account() {
   const [verifyLink, setVerifyLink] = useState('');
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteConfirm, setDeleteConfirm] = useState('');
+  const [totpSecret, setTotpSecret] = useState('');
+  const [totpUri, setTotpUri] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [totpPassword, setTotpPassword] = useState('');
 
   useEffect(() => {
     if (!user) return;
@@ -96,6 +100,57 @@ export function Account() {
       setCurrentPassword('');
       setNewPassword('');
       setNotice('पासवर्ड बदल गया। बाकी डिवाइस साइन आउट हो गए।');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function startTotp() {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const setup = await api.twoFactorSetup();
+      setTotpSecret(setup.secret);
+      setTotpUri(setup.otpauthUrl);
+      setTotpCode('');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function enableTotp() {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api.twoFactorEnable(totpCode);
+      await refresh();
+      setTotpSecret('');
+      setTotpUri('');
+      setTotpCode('');
+      setNotice('2FA चालू हो गया। अगली बार साइन इन में कोड माँगा जाएगा।');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disableTotp() {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api.twoFactorDisable({ password: totpPassword, code: totpCode });
+      await refresh();
+      setTotpPassword('');
+      setTotpCode('');
+      setNotice('2FA बंद कर दिया। बाकी डिवाइस साइन आउट हो गए।');
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -343,6 +398,82 @@ export function Account() {
             पासवर्ड बदलें
           </button>
         </div>
+      </section>
+
+      <section className="card space-y-3 p-4">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-ink-900">दो-चरणीय सुरक्षा (2FA)</h2>
+            <p className="text-[11px] text-ink-500">
+              ऑथेंटिकेटर ऐप से साइन इन में एक अतिरिक्त कोड माँगा जाएगा।
+            </p>
+          </div>
+          <span
+            className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold ${
+              user.twoFactorEnabled ? 'bg-emerald-500/15 text-emerald-400' : 'bg-ink-200 text-ink-600'
+            }`}
+          >
+            {user.twoFactorEnabled ? 'चालू' : 'बंद'}
+          </span>
+        </div>
+
+        {!user.twoFactorEnabled && !totpSecret && (
+          <button onClick={() => void startTotp()} disabled={busy} className="btn-quiet w-full py-2 text-xs">
+            <Icon name="shield" size={14} /> 2FA सेट करें
+          </button>
+        )}
+
+        {!user.twoFactorEnabled && totpSecret && (
+          <div className="space-y-2 rounded-xl bg-ink-100 px-3 py-2">
+            <p className="text-[11px] text-ink-600">
+              ऐप में यह कुंजी जोड़ें, फिर 6 अंकों का कोड डालें।
+            </p>
+            <p className="break-all font-mono text-xs text-ink-900">{totpSecret}</p>
+            <p className="break-all text-[10px] text-ink-500">{totpUri}</p>
+            <div className="flex gap-2">
+              <input
+                className="field flex-1"
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                inputMode="numeric"
+                placeholder="6 अंकों का कोड"
+              />
+              <button
+                onClick={() => void enableTotp()}
+                disabled={busy || totpCode.length !== 6}
+                className="btn-accent px-3 py-2 text-xs"
+              >
+                चालू करें
+              </button>
+            </div>
+          </div>
+        )}
+
+        {user.twoFactorEnabled && (
+          <div className="space-y-2">
+            <input
+              type="password"
+              className="field"
+              value={totpPassword}
+              onChange={(e) => setTotpPassword(e.target.value)}
+              placeholder="पासवर्ड"
+            />
+            <input
+              className="field"
+              value={totpCode}
+              onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              inputMode="numeric"
+              placeholder="ऑथेंटिकेटर का कोड"
+            />
+            <button
+              onClick={() => void disableTotp()}
+              disabled={busy || totpPassword.length < 8 || totpCode.length !== 6}
+              className="btn-quiet w-full py-2 text-xs text-coral-400"
+            >
+              2FA बंद करें
+            </button>
+          </div>
+        )}
       </section>
 
       <section className="card space-y-3 p-4">

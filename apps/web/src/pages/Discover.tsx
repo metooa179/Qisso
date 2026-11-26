@@ -30,6 +30,15 @@ export function Discover() {
   const [continueStory, setContinueStory] = useState<{ story: StorySummary; index: number } | null>(
     null,
   );
+  const [featured, setFeatured] = useState<StorySummary[]>([]);
+
+  // The curated shelf: admins pin stories by rank, so it is fetched once.
+  useEffect(() => {
+    api
+      .featuredStories(language || undefined)
+      .then(setFeatured)
+      .catch(() => setFeatured([]));
+  }, [language]);
 
   useEffect(() => {
     const state = location.state as { focusSearch?: boolean } | null;
@@ -199,6 +208,21 @@ export function Discover() {
         </div>
       ) : (
         <div className="space-y-4">
+          {tab === 'categories' && featured.length > 0 && (
+            <section>
+              <div className="flex items-baseline justify-between">
+                <h2 className="font-display text-base font-semibold text-ink-900">एडिटर्स की पसंद</h2>
+                <span className="text-[11px] text-ink-500">{featured.length} कहानियाँ</span>
+              </div>
+              <div className="no-scrollbar -mx-3 mt-2 flex gap-3 overflow-x-auto px-3 pb-1 sm:mx-0 sm:px-0">
+                {featured.map((story) => (
+                  <div key={story.id} className="w-36 shrink-0">
+                    <StoryCard story={story} />
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
           <div className="flex items-center gap-2 rounded-full border border-ink-300 bg-ink-100 px-3 py-2">
             <Icon name="search" size={16} className="text-ink-500" />
             <input

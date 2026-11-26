@@ -19,6 +19,15 @@ declare module 'fastify' {
   }
 }
 
+/**
+ * A temporary suspension lifts itself: `bannedUntil` in the past means the
+ * account is usable again, without a job having to flip the flag back.
+ */
+export function isSuspended(user: { banned: boolean; bannedUntil?: Date | null }): boolean {
+  if (!user.banned) return false;
+  return !user.bannedUntil || user.bannedUntil.getTime() > Date.now();
+}
+
 export async function loadUserFromRequest(req: FastifyRequest): Promise<AuthUser | null> {
   const header = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) return null;
@@ -26,7 +35,7 @@ export async function loadUserFromRequest(req: FastifyRequest): Promise<AuthUser
   if (!payload) return null;
 
   const user: User | null = await prisma.user.findUnique({ where: { id: payload.sub } });
-  if (!user || user.banned || user.deletedAt) return null;
+  if (!user || isSuspended(user) || user.deletedAt) return null;
   if ((payload.sv ?? 0) !== user.sessionVersion) return null;
   return {
     id: user.id,

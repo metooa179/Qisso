@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { SYSTEM_LANGUAGES, type StringKey } from '@qisso/shared';
+import { ADMIN_ROLES, SYSTEM_LANGUAGES, type StringKey } from '@qisso/shared';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { THEMES, usePrefs } from '../lib/prefs';
@@ -27,6 +27,7 @@ const NAV: NavItem[] = [
 
 export function Layout() {
   const { user, signOut } = useAuth();
+  const isStaff = Boolean(user && (ADMIN_ROLES as readonly string[]).includes(user.role));
   const { t, theme, setTheme, locale } = usePrefs();
   const [coins, setCoins] = useState<number | null>(null);
   const [unread, setUnread] = useState(0);
@@ -225,7 +226,9 @@ export function Layout() {
                           ? t('roleAdmin')
                           : user.role === 'WRITER'
                             ? t('roleWriter')
-                            : t('roleReader')}
+                            : user.role === 'READER'
+                              ? t('roleReader')
+                              : user.role}
                       </p>
                     </div>
                     {[
@@ -234,7 +237,7 @@ export function Layout() {
                       { to: '/membership', label: t('membership') },
                       { to: '/dashboard', label: t('dashboard') },
                       { to: '/settings', label: t('settings') },
-                      ...(user.role === 'ADMIN' ? [{ to: '/admin', label: t('adminPanel') }] : []),
+                      ...(isStaff ? [{ to: '/admin', label: t('adminPanel') }] : []),
                       { to: '/wallet', label: t('payment') },
                     ].map((item) => (
                       <Link

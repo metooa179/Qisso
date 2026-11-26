@@ -11,14 +11,28 @@ import {
   registerSchema,
   resetPasswordSchema,
   socialAuthSchema,
+  totpDisableSchema,
+  totpEnableSchema,
   updateProfileSchema,
 } from '@qisso/shared';
 import { config } from '../config.js';
-import { hashPassword, randomId, safeEqual, signToken, verifyPassword } from '../lib/crypto.js';
+import {
+  decrypt,
+  encrypt,
+  hashPassword,
+  randomId,
+  safeEqual,
+  signToken,
+  verifyPassword,
+  type EncryptedValue,
+} from '../lib/crypto.js';
 import { prisma } from '../lib/db.js';
-import { forbidden, conflict, notFound, tooManyRequests, unauthorized } from '../lib/errors.js';
+import { AppError, forbidden, conflict, notFound, tooManyRequests, unauthorized } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
 import { captureError } from '../lib/observability.js';
+import { audit } from '../lib/admin.js';
+import { isSuspended } from '../lib/auth.js';
+import { generateTotpSecret, otpauthUrl, verifyTotp } from '../lib/totp.js';
 import { toPublicUser } from '../lib/serialize.js';
 import { hashToken, numericCode, opaqueToken } from '../lib/tokens.js';
 import { sendPasswordResetMail, sendVerificationMail } from '../services/mail.js';
@@ -78,12 +92,91 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     if (!user || !verifyPassword(input.password, user.passwordHash)) {
       throw unauthorized('Email or password is incorrect');
     }
-    if (user.banned) throw forbidden('This account has been suspended');
+    if (isSuspended(user)) {
+      const until = user.bannedUntil ? ` until ${user.bannedUntil.toISOString().slice(0, 10)}` : '';
+      throw forbidden(`This account has been suspended${until}${user.banReason ? `: ${user.banReason}` : ''}`);
+    }
     if (user.deletedAt) throw forbidden('This account was deleted');
+
+    // Two-factor is checked only after the password, so a wrong password never
+    // reveals that an account has 2FA on.
+    if (user.totpEnabledAt && user.totpSecret) {
+      if (!input.code) {
+        throw new AppError(401, 'totp_required', 'Enter the 6-digit code from your authenticator app');
+      }
+      const secret = decrypt(JSON.parse(user.totpSecret) as EncryptedValue);
+      if (!verifyTotp(secret, input.code)) {
+        throw new AppError(401, 'totp_invalid', 'That code is not valid right now');
+      }
+    }
+
+    await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+    if (['ADMIN', 'MODERATOR', 'FINANCE', 'SUPPORT'].includes(user.role)) {
+      await audit(user.id, 'ADMIN_LOGIN', 'USER', user.id, { role: user.role });
+    }
+
     return {
       token: signToken(user.id, user.role, user.sessionVersion),
       user: toPublicUser(user, user.membership),
     };
+  });
+
+  /**
+   * Two-factor for the people who can see PANs, bank accounts and payouts.
+   * Setup returns the secret once; nothing is enabled until a code proves the
+   * authenticator app actually has it.
+   */
+  app.post('/auth/2fa/setup', { config: { rateLimit: authLimit(10) } }, async (req) => {
+    const auth = await app.authenticate(req);
+    const existing = await prisma.user.findUnique({ where: { id: auth.id } });
+    if (!existing) throw notFound('Account not found');
+    if (existing.totpEnabledAt) {
+      throw conflict('totp_enabled', 'Two-factor is already on. Disable it first to re-enrol.');
+    }
+
+    const secret = generateTotpSecret();
+    await prisma.user.update({
+      where: { id: auth.id },
+      data: { totpSecret: JSON.stringify(encrypt(secret)) },
+    });
+    return { secret, otpauthUrl: otpauthUrl(secret, existing.email) };
+  });
+
+  app.post('/auth/2fa/enable', async (req) => {
+    const auth = await app.authenticate(req);
+    const input = parse(totpEnableSchema, req.body);
+    const user = await prisma.user.findUnique({ where: { id: auth.id } });
+    if (!user?.totpSecret) throw conflict('totp_not_setup', 'Start the setup before enabling');
+    if (user.totpEnabledAt) throw conflict('totp_enabled', 'Two-factor is already on');
+
+    const secret = decrypt(JSON.parse(user.totpSecret) as EncryptedValue);
+    if (!verifyTotp(secret, input.code)) throw unauthorized('That code is not valid right now');
+
+    await prisma.user.update({ where: { id: user.id }, data: { totpEnabledAt: new Date() } });
+    await audit(user.id, 'TOTP_ENABLED', 'USER', user.id, {});
+    return { twoFactorEnabled: true };
+  });
+
+  app.post('/auth/2fa/disable', async (req) => {
+    const auth = await app.authenticate(req);
+    const input = parse(totpDisableSchema, req.body);
+    const user = await prisma.user.findUnique({ where: { id: auth.id } });
+    if (!user) throw notFound('Account not found');
+    if (!user.totpEnabledAt || !user.totpSecret) {
+      throw conflict('totp_not_enabled', 'Two-factor is not on for this account');
+    }
+    if (!verifyPassword(input.password, user.passwordHash)) {
+      throw unauthorized('Password is incorrect');
+    }
+    const secret = decrypt(JSON.parse(user.totpSecret) as EncryptedValue);
+    if (!verifyTotp(secret, input.code)) throw unauthorized('That code is not valid right now');
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { totpSecret: null, totpEnabledAt: null, sessionVersion: { increment: 1 } },
+    });
+    await audit(user.id, 'TOTP_DISABLED', 'USER', user.id, {});
+    return { twoFactorEnabled: false };
   });
 
   /**

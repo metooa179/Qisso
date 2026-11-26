@@ -18,6 +18,7 @@ export interface PublicUserView {
   adFree: boolean;
   /** False until the confirmation link is opened. */
   emailVerified: boolean;
+  twoFactorEnabled: boolean;
   createdAt: string;
 }
 
@@ -48,6 +49,7 @@ export function toPublicUser(
     messagePrivacy: user.messagePrivacy ?? 'EVERYONE',
     adFree: isAdFree(membership),
     emailVerified: Boolean(user.emailVerifiedAt),
+    twoFactorEnabled: Boolean(user.totpEnabledAt),
     createdAt: user.createdAt.toISOString(),
   };
 }

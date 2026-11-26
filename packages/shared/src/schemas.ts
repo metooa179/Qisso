@@ -29,6 +29,12 @@ export const registerSchema = z.object({
 export const loginSchema = z.object({
   email: z.string().email().max(254),
   password: z.string().min(1).max(128),
+  /** TOTP code, required once the account has two-factor enabled. */
+  code: z
+    .string()
+    .trim()
+    .regex(/^[0-9]{6}$/, 'code must be 6 digits')
+    .optional(),
 });
 
 export const updateProfileSchema = z.object({
@@ -166,9 +172,65 @@ export const changePasswordSchema = z.object({
 
 export const adminUserPatchSchema = z.object({
   banned: z.boolean().optional(),
+  /** Why, so support and the user both see the same sentence. */
+  banReason: z.string().trim().max(200).optional(),
+  /** Null means indefinite. A date lets a temporary suspension expire on its own. */
+  bannedUntil: z.string().datetime().nullable().optional(),
   role: z.enum(ROLES).optional(),
   verified: z.boolean().optional(),
   verifiedTier: z.enum(TICK_TIERS).nullable().optional(),
+});
+
+/** Wallet correction for a support ticket; always lands in the coin ledger. */
+export const adminCoinAdjustSchema = z.object({
+  delta: z.number().int().min(-100000).max(100000).refine((v) => v !== 0, 'delta must not be 0'),
+  reason: z.string().trim().min(3).max(200),
+});
+
+export const adminCommentPatchSchema = z.object({
+  hidden: z.boolean(),
+});
+
+export const adminChapterPatchSchema = z.object({
+  status: z.enum(['DRAFT', 'PUBLISHED']),
+});
+
+export const adminBulkStorySchema = z.object({
+  ids: z.array(z.string().min(1).max(60)).min(1).max(50),
+  status: z.enum(STORY_STATUS),
+});
+
+export const adminStoryPublishSchema = z.object({
+  /** ISO date in the future schedules the release; null clears it. */
+  publishAt: z.string().datetime().nullable().optional(),
+  featuredRank: z.number().int().min(1).max(50).nullable().optional(),
+});
+
+export const adminRefundSchema = z.object({
+  reason: z.string().trim().min(3).max(200),
+});
+
+export const adminBroadcastSchema = z.object({
+  title: z.string().trim().min(3).max(120),
+  body: z.string().trim().min(3).max(600),
+  href: z.string().trim().max(200).optional(),
+  /** all | writers | readers | language:hi | tier:GOLD */
+  segment: z.string().trim().max(40).default('all'),
+});
+
+export const totpEnableSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .regex(/^[0-9]{6}$/, 'code must be 6 digits'),
+});
+
+export const totpDisableSchema = z.object({
+  password: z.string().min(8).max(128),
+  code: z
+    .string()
+    .trim()
+    .regex(/^[0-9]{6}$/, 'code must be 6 digits'),
 });
 
 export const phoneRequestSchema = z.object({

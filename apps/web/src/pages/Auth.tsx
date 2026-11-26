@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { LANGUAGES, SYSTEM_LANGUAGES } from '@qisso/shared';
+import { ApiError, LANGUAGES, SYSTEM_LANGUAGES } from '@qisso/shared';
 import { Icon } from '../components/Icon';
 import { MeeraAvatar } from '../components/SupportBot';
 import { Alert } from '../components/UI';
@@ -33,6 +33,8 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
   const [role, setRole] = useState<'READER' | 'WRITER'>('READER');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [needsTotp, setNeedsTotp] = useState(false);
 
   useEffect(() => {
     if (user) navigate(HOME, { replace: true });
@@ -77,11 +79,22 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
 
   const submitEmail = (event: React.FormEvent) => {
     event.preventDefault();
-    void guard(async () => {
-      if (mode === 'login') await signIn(email, password);
-      else await signUp({ email, password, displayName, role, locale });
-      navigate(HOME, { replace: true });
-    });
+    setBusy(true);
+    setError('');
+    void (async () => {
+      try {
+        if (mode === 'login') await signIn(email, password, needsTotp ? totpCode : undefined);
+        else await signUp({ email, password, displayName, role, locale });
+        navigate(HOME, { replace: true });
+      } catch (err) {
+        // A 2FA account answers `totp_required` once the password is right; that
+        // is a prompt, not a failure, so the password field stays filled.
+        if (err instanceof ApiError && err.code === 'totp_required') setNeedsTotp(true);
+        setError(errorMessage(err));
+      } finally {
+        setBusy(false);
+      }
+    })();
   };
 
   return (
@@ -307,6 +320,17 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
                 required
                 minLength={mode === 'signup' ? 8 : 1}
               />
+              {needsTotp && (
+                <input
+                  value={totpCode}
+                  onChange={(event) => setTotpCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  placeholder="ऑथेंटिकेटर का 6 अंकों का कोड"
+                  className="w-full rounded-xl border border-white/20 bg-black/30 px-3 py-3 tracking-[0.4em] text-sm text-white outline-none placeholder:tracking-normal placeholder:text-white/30"
+                  required
+                />
+              )}
               <button
                 type="submit"
                 disabled={busy}

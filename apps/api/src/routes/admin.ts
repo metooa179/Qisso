@@ -8,6 +8,7 @@ import {
   storyReviewSchema,
 } from '@qisso/shared';
 import { prisma } from '../lib/db.js';
+import { audit, requireCapability } from '../lib/admin.js';
 import { runScheduledPayouts, executePayout, markPayoutPaid } from '../services/payouts.js';
 import { conflict, notFound } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
@@ -16,7 +17,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
 export async function adminRoutes(app: FastifyInstance): Promise<void> {
   app.get('/admin/overview', async (req) => {
-    await app.requireRole(req, ['ADMIN']);
+    await requireCapability(app, req, 'SUPPORT');
 
     const since = new Date(Date.now() - 14 * DAY);
     const [
@@ -110,7 +111,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get('/admin/users', async (req) => {
-    await app.requireRole(req, ['ADMIN']);
+    await requireCapability(app, req, 'SUPPORT');
     const query = req.query as { q?: string; role?: string; limit?: string };
     const take = Math.min(Number(query.limit) || 50, 100);
     const rows = await prisma.user.findMany({
@@ -145,16 +146,27 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.patch('/admin/users/:id', async (req) => {
-    await app.requireRole(req, ['ADMIN']);
     const { id } = req.params as { id: string };
     const input = parse(adminUserPatchSchema, req.body);
+    // A suspension is moderation work; handing out roles is not.
+    const auth = await requireCapability(app, req, input.role ? 'SYSTEM' : 'MODERATION');
     const existing = await prisma.user.findUnique({ where: { id } });
     if (!existing) throw notFound('User not found');
+    if (existing.id === auth.id && input.role && input.role !== existing.role) {
+      throw conflict('self_role_change', 'Ask another admin to change your own role');
+    }
 
     const updated = await prisma.user.update({
       where: { id },
       data: {
-        ...(input.banned === undefined ? {} : { banned: input.banned }),
+        ...(input.banned === undefined
+          ? {}
+          : {
+              banned: input.banned,
+              banReason: input.banned ? (input.banReason ?? null) : null,
+              bannedUntil: input.banned ? (input.bannedUntil ? new Date(input.bannedUntil) : null) : null,
+              bannedBy: input.banned ? auth.id : null,
+            }),
         ...(input.role ? { role: input.role } : {}),
         ...(input.verified === undefined
           ? {}
@@ -168,9 +180,19 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
             }),
       },
     });
+    if (input.banned !== undefined || input.role) {
+      await audit(auth.id, input.banned ? 'USER_SUSPENDED' : input.role ? 'USER_ROLE_CHANGED' : 'USER_RESTORED', 'USER', id, {
+        reason: input.banReason ?? null,
+        until: input.bannedUntil ?? null,
+        role: input.role ?? null,
+        previousRole: existing.role,
+      });
+    }
     return {
       id: updated.id,
       banned: updated.banned,
+      banReason: updated.banReason ?? null,
+      bannedUntil: updated.bannedUntil?.toISOString() ?? null,
       role: updated.role,
       verified: updated.verified,
       verifiedTier: updated.verifiedTier ?? null,
@@ -179,7 +201,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
   /** Blue tick queue: authors whose identity is checked get a verified badge. */
   app.post('/admin/users/:id/verify', async (req) => {
-    const auth = await app.requireRole(req, ['ADMIN']);
+    const auth = await requireCapability(app, req, 'MODERATION');
     const { id } = req.params as { id: string };
     const body = req.body as { verified?: boolean; tier?: 'SILVER' | 'GOLD' | 'DIAMOND' };
     const verified = body.verified ?? true;
@@ -207,14 +229,24 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get('/admin/ads', async (req) => {
-    await app.requireRole(req, ['ADMIN']);
+    await requireCapability(app, req, 'FINANCE');
     const since = new Date(Date.now() - 14 * DAY);
-    const [total, grouped, recent] = await Promise.all([
+    const [total, grouped, byNetwork, reach, recent] = await Promise.all([
       prisma.adImpression.count(),
       prisma.adImpression.groupBy({
         by: ['placement'],
         _count: { _all: true },
         orderBy: { _count: { placement: 'desc' } },
+      }),
+      prisma.adImpression.groupBy({
+        by: ['network'],
+        _count: { _all: true },
+        orderBy: { _count: { network: 'desc' } },
+      }),
+      prisma.adImpression.findMany({
+        where: { createdAt: { gte: since }, userId: { not: null } },
+        select: { userId: true },
+        distinct: ['userId'],
       }),
       prisma.adImpression.findMany({
         where: { createdAt: { gte: since } },
@@ -238,12 +270,17 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         placement: row.placement,
         impressions: row._count._all,
       })),
+      byNetwork: byNetwork.map((row) => ({
+        network: row.network,
+        impressions: row._count._all,
+      })),
+      reach: reach.length,
       daily,
     };
   });
 
   app.get('/admin/stories', async (req) => {
-    await app.requireRole(req, ['ADMIN']);
+    await requireCapability(app, req, 'CONTENT');
     const query = req.query as { status?: string; q?: string };
     const rows = await prisma.story.findMany({
       where: {
@@ -270,17 +307,21 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.patch('/admin/stories/:id', async (req) => {
-    await app.requireRole(req, ['ADMIN']);
+    const auth = await requireCapability(app, req, 'CONTENT');
     const { id } = req.params as { id: string };
     const input = parse(adminStoryPatchSchema, req.body);
     const story = await prisma.story.findUnique({ where: { id } });
     if (!story) throw notFound('Story not found');
     const updated = await prisma.story.update({ where: { id }, data: { status: input.status } });
+    await audit(auth.id, 'STORY_STATUS_CHANGED', 'STORY', id, {
+      from: story.status,
+      to: updated.status,
+    });
     return { id: updated.id, status: updated.status };
   });
 
   app.get('/admin/payments', async (req) => {
-    await app.requireRole(req, ['ADMIN']);
+    await requireCapability(app, req, 'FINANCE');
     const query = req.query as { status?: string };
     const orders = await prisma.paymentOrder.findMany({
       where: query.status ? { status: query.status } : {},
@@ -302,7 +343,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get('/admin/payouts', async (req) => {
-    await app.requireRole(req, ['ADMIN']);
+    await requireCapability(app, req, 'FINANCE');
     const query = req.query as { status?: string };
     const rows = await prisma.payoutRequest.findMany({
       where: query.status ? { status: query.status } : {},
@@ -332,12 +373,17 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
   /** Runs the monthly settlement now, for ops to replay a missed 30th. */
   app.post('/admin/payouts/run', async (req) => {
-    await app.requireRole(req, ['ADMIN']);
-    return runScheduledPayouts({ force: true });
+    const auth = await requireCapability(app, req, 'FINANCE');
+    const result = await runScheduledPayouts({ force: true, actorId: auth.id });
+    await audit(auth.id, 'SETTLEMENT_RUN', 'SETTLEMENT', result.period, {
+      paid: result.paid.length,
+      skipped: result.skipped.length,
+    });
+    return result;
   });
 
   app.patch('/admin/payouts/:id', async (req) => {
-    await app.requireRole(req, ['ADMIN']);
+    await requireCapability(app, req, 'FINANCE');
     const { id } = req.params as { id: string };
     const input = parse(adminPayoutPatchSchema, req.body);
     const payout = await prisma.payoutRequest.findUnique({ where: { id } });
@@ -362,7 +408,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
    * row waits for a manual UTR so nothing silently looks paid.
    */
   app.post('/admin/payouts/:id/pay', async (req) => {
-    await app.requireRole(req, ['ADMIN']);
+    await requireCapability(app, req, 'FINANCE');
     const { id } = req.params as { id: string };
     const input = parse(payoutPaySchema, req.body);
     const payout = await prisma.payoutRequest.findUnique({ where: { id } });
@@ -378,7 +424,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
   /** KYC queue: the manual check that replaced the simulated verifier. */
   app.get('/admin/kyc', async (req) => {
-    await app.requireRole(req, ['ADMIN']);
+    await requireCapability(app, req, 'FINANCE');
     const query = req.query as { status?: string };
     const rows = await prisma.kyc.findMany({
       where: { status: query.status ?? 'PENDING' },
@@ -402,7 +448,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.patch('/admin/kyc/:id', async (req) => {
-    const auth = await app.requireRole(req, ['ADMIN']);
+    const auth = await requireCapability(app, req, 'FINANCE');
     const { id } = req.params as { id: string };
     const input = parse(kycReviewSchema, req.body);
     const kyc = await prisma.kyc.findUnique({ where: { id } });
@@ -432,7 +478,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
   /** Moderation queue: submissions waiting for a human before they go live. */
   app.get('/admin/moderation/queue', async (req) => {
-    await app.requireRole(req, ['ADMIN']);
+    await requireCapability(app, req, 'CONTENT');
     const rows = await prisma.story.findMany({
       where: { reviewStatus: 'PENDING' },
       orderBy: { updatedAt: 'asc' },
@@ -456,7 +502,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.patch('/admin/stories/:id/review', async (req) => {
-    const auth = await app.requireRole(req, ['ADMIN']);
+    const auth = await requireCapability(app, req, 'CONTENT');
     const { id } = req.params as { id: string };
     const input = parse(storyReviewSchema, req.body);
     const story = await prisma.story.findUnique({ where: { id } });

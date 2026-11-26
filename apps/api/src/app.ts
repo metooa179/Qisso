@@ -15,6 +15,9 @@ import { authorRoutes } from './routes/authors.js';
 import { moderationRoutes } from './routes/moderation.js';
 import { supportRoutes } from './routes/support.js';
 import { adminRoutes } from './routes/admin.js';
+import { adminSupportRoutes } from './routes/adminSupport.js';
+import { adminFinanceRoutes } from './routes/adminFinance.js';
+import { adminContentRoutes } from './routes/adminContent.js';
 import { analyticsRoutes } from './routes/analytics.js';
 import { postRoutes } from './routes/posts.js';
 import { chatRoutes } from './routes/chat.js';
@@ -148,6 +151,9 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
   await app.register(uploadRoutes);
   await app.register(analyticsRoutes);
   await app.register(adminRoutes);
+  await app.register(adminSupportRoutes);
+  await app.register(adminFinanceRoutes);
+  await app.register(adminContentRoutes);
 
   return app;
 }

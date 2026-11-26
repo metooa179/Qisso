@@ -32,6 +32,8 @@ export interface PublicUser {
   adFree: boolean;
   /** False until the confirmation link is opened; gates nothing, warns in the UI. */
   emailVerified: boolean;
+  /** True once TOTP enrolment finished; login then asks for the 6-digit code. */
+  twoFactorEnabled: boolean;
   createdAt: string;
 }
 
@@ -427,8 +429,170 @@ export interface AdminReportRow {
   reason: string;
   details: string | null;
   status: string;
+  adminNote: string | null;
   createdAt: string;
   reporter: { id: string; displayName: string };
+  /** Enough of the reported thing to judge it without leaving the queue. */
+  targetPreview: AdminTargetPreview | null;
+}
+
+export interface AdminTargetPreview {
+  kind: 'STORY' | 'CHAPTER' | 'COMMENT' | 'USER' | 'MISSING';
+  title: string;
+  excerpt: string | null;
+  href: string | null;
+}
+
+/** One line of an account's coin history, joined for the support drawer. */
+export interface CoinLedgerRow {
+  id: string;
+  delta: number;
+  type: string;
+  balanceAfter: number;
+  reference: string | null;
+  createdAt: string;
+}
+
+export interface AdminAuditRow {
+  id: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  metadata: string | null;
+  createdAt: string;
+  actor: { id: string; displayName: string; role: string } | null;
+}
+
+/** Everything support needs about one account, on a single call. */
+export interface AdminUserDetail {
+  user: AdminUserRow & {
+    phone: string | null;
+    emailVerifiedAt: string | null;
+    emailVerified: boolean;
+    twoFactorEnabled: boolean;
+    messagePrivacy: string;
+    banReason: string | null;
+    bannedUntil: string | null;
+    bannedBy: string | null;
+    lastLoginAt: string | null;
+    membership: { tier: string; status: string; expiresAt: string } | null;
+  };
+  wallet: {
+    coinBalance: number;
+    lifetimePurchased: number;
+    lifetimeSpent: number;
+    lifetimeEarned: number;
+  };
+  counts: {
+    stories: number;
+    chapters: number;
+    comments: number;
+    unlocks: number;
+    earnings: number;
+    payouts: number;
+    reportsAgainst: number;
+    reportsFiled: number;
+  };
+  kyc: { panLast4: string; status: string; attempts: number } | null;
+  devices: { platform: string; lastSeenAt: string }[];
+  ledger: CoinLedgerRow[];
+  payouts: AdminPayoutRow[];
+  audit: AdminAuditRow[];
+}
+
+export interface AdminCommentRow {
+  id: string;
+  body: string;
+  hidden: boolean;
+  createdAt: string;
+  reports: number;
+  user: { id: string; displayName: string; email: string };
+  story: { id: string; slug: string; title: string };
+}
+
+export interface AdminChatRow {
+  id: string;
+  body: string;
+  createdAt: string;
+  room: { id: string; kind: string; title: string | null };
+  user: { id: string; displayName: string };
+}
+
+export interface AdminWriterRow {
+  id: string;
+  displayName: string;
+  email: string;
+  followers: number;
+  reads: number;
+  stories: number;
+  earnedCoins: number;
+  badge: string | null;
+}
+
+export interface AdminSettlementRow {
+  id: string;
+  period: string;
+  trigger: string;
+  payoutCount: number;
+  grossCoins: number;
+  tdsCoins: number;
+  netCoins: number;
+  skipped: number;
+  failure: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface AdminBroadcastRow {
+  id: string;
+  title: string;
+  body: string;
+  href: string | null;
+  segment: string;
+  recipients: number;
+  createdAt: string;
+  actor: { id: string; displayName: string } | null;
+}
+
+export interface AdminSystemView {
+  environment: string;
+  version: string;
+  database: 'ok' | 'down';
+  databaseProvider: string;
+  integrations: Record<string, boolean>;
+  flags: {
+    moderationReview: boolean;
+    tdsEnabled: boolean;
+    demoAuth: boolean;
+    devPayments: boolean;
+    kycAutoVerify: boolean;
+  };
+  counts: {
+    users: number;
+    banned: number;
+    writers: number;
+    stories: number;
+    chapters: number;
+    pendingReview: number;
+    openReports: number;
+    pendingKyc: number;
+    pendingPayouts: number;
+    pushDevices: number;
+    emailVerified: number;
+  };
+  lastSettlement: AdminSettlementRow | null;
+  settlementIntervalHours: number;
+}
+
+export interface AdminPaymentDetail {
+  order: AdminPaymentRow & {
+    provider: string;
+    providerPaymentId: string | null;
+    refundedAt: string | null;
+    refundReason: string | null;
+    packId: string;
+  };
+  ledger: CoinLedgerRow[];
 }
 
 export interface StoryAnalytics {
@@ -466,6 +630,10 @@ export type { AdPlacement } from './constants.js';
 export interface AdStats {
   total: number;
   byPlacement: Array<{ placement: string; impressions: number }>;
+  /** Which ad network filled the slot: house promos versus a third party. */
+  byNetwork: Array<{ network: string; impressions: number }>;
+  /** Distinct readers who saw at least one ad in the window. */
+  reach: number;
   daily: Array<{ day: string; impressions: number }>;
 }
 

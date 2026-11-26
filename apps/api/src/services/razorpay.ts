@@ -44,3 +44,36 @@ export async function createProviderOrder(params: {
   const body = (await response.json()) as { id: string };
   return { providerOrderId: body.id, simulated: false };
 }
+
+function basicAuth(): string {
+  return `Basic ${Buffer.from(`${config.razorpay.keyId}:${config.razorpay.keySecret}`).toString('base64')}`;
+}
+
+/**
+ * Returns the money on the payment rail. Without a live key the refund is
+ * simulated, so the order row still records who reversed it and why.
+ */
+export async function refundPayment(params: {
+  paymentId: string;
+  amountInPaise?: number;
+  reason: string;
+}): Promise<{ refundId: string; simulated: boolean }> {
+  if (config.razorpay.keyId.startsWith('rzp_test_dev')) {
+    return { refundId: `rfnd_local_${randomId(8)}`, simulated: true };
+  }
+
+  const response = await fetch(`https://api.razorpay.com/v1/payments/${params.paymentId}/refund`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: basicAuth() },
+    body: JSON.stringify({
+      ...(params.amountInPaise ? { amount: params.amountInPaise } : {}),
+      notes: { reason: params.reason },
+    }),
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Razorpay refund failed: ${response.status} ${detail}`);
+  }
+  const body = (await response.json()) as { id: string };
+  return { refundId: body.id, simulated: false };
+}

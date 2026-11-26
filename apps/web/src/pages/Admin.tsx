@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { PAYOUT } from '@qisso/shared';
+import { ADMIN_ROLES, PAYOUT, canAdmin, type AdminCapability } from '@qisso/shared';
 import { coinRupees } from '../lib/format';
 import { Link } from 'react-router-dom';
 import type {
@@ -16,6 +16,15 @@ import type {
 import { Icon, type IconName } from '../components/Icon';
 import { Alert, EmptyState, Spinner } from '../components/UI';
 import { VerifiedBadge } from '../components/VerifiedBadge';
+import {
+  AuditPanel,
+  BroadcastPanel,
+  CommentsPanel,
+  SettlementsPanel,
+  SystemPanel,
+  UserDrawer,
+  WritersPanel,
+} from '../components/AdminPanels';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { categoryLabel, compactNumber, languageLabel, relativeDate, rupees } from '../lib/format';
@@ -24,23 +33,36 @@ type Tab =
   | 'overview'
   | 'payments'
   | 'payouts'
+  | 'settlements'
   | 'kyc'
   | 'moderation'
   | 'users'
   | 'stories'
   | 'reports'
-  | 'ads';
+  | 'comments'
+  | 'writers'
+  | 'broadcast'
+  | 'audit'
+  | 'ads'
+  | 'system';
 
-const TABS: Array<{ id: Tab; label: string; icon: IconName }> = [
-  { id: 'overview', label: 'अवलोकन', icon: 'chart' },
-  { id: 'payments', label: 'भुगतान', icon: 'coin' },
-  { id: 'payouts', label: 'पेआउट', icon: 'send' },
-  { id: 'kyc', label: 'KYC', icon: 'shield' },
-  { id: 'moderation', label: 'समीक्षा', icon: 'eye' },
-  { id: 'users', label: 'उपयोगकर्ता', icon: 'users' },
-  { id: 'stories', label: 'कहानियाँ', icon: 'book' },
-  { id: 'reports', label: 'रिपोर्ट', icon: 'alert' },
-  { id: 'ads', label: 'विज्ञापन', icon: 'chart' },
+/** Every tab declares the capability it needs; the server enforces the same map. */
+const TABS: Array<{ id: Tab; label: string; icon: IconName; capability: AdminCapability }> = [
+  { id: 'overview', label: 'अवलोकन', icon: 'chart', capability: 'SUPPORT' },
+  { id: 'payments', label: 'भुगतान', icon: 'coin', capability: 'FINANCE' },
+  { id: 'payouts', label: 'पेआउट', icon: 'send', capability: 'FINANCE' },
+  { id: 'settlements', label: 'सेटलमेंट', icon: 'calendar', capability: 'FINANCE' },
+  { id: 'kyc', label: 'KYC', icon: 'shield', capability: 'FINANCE' },
+  { id: 'moderation', label: 'समीक्षा', icon: 'eye', capability: 'CONTENT' },
+  { id: 'users', label: 'उपयोगकर्ता', icon: 'users', capability: 'SUPPORT' },
+  { id: 'stories', label: 'कहानियाँ', icon: 'book', capability: 'CONTENT' },
+  { id: 'reports', label: 'रिपोर्ट', icon: 'alert', capability: 'MODERATION' },
+  { id: 'comments', label: 'टिप्पणी/चैट', icon: 'help', capability: 'MODERATION' },
+  { id: 'writers', label: 'लेखक', icon: 'pen', capability: 'FINANCE' },
+  { id: 'broadcast', label: 'घोषणा', icon: 'bell', capability: 'CONTENT' },
+  { id: 'audit', label: 'ऑडिट', icon: 'shield', capability: 'AUDIT' },
+  { id: 'ads', label: 'विज्ञापन', icon: 'chart', capability: 'FINANCE' },
+  { id: 'system', label: 'सिस्टम', icon: 'settings', capability: 'SYSTEM' },
 ];
 
 const PLACEMENT_LABEL: Record<string, string> = {
@@ -100,8 +122,15 @@ export function Admin() {
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [openUser, setOpenUser] = useState<string | null>(null);
+  const [selectedStories, setSelectedStories] = useState<string[]>([]);
 
-  const isAdmin = user?.role === 'ADMIN';
+  const role = user?.role ?? '';
+  const isStaff = (ADMIN_ROLES as readonly string[]).includes(role);
+  const tabs = useMemo(
+    () => TABS.filter((item) => canAdmin(role, item.capability)),
+    [role],
+  );
 
   const loadTab = useCallback(
     async (target: Tab) => {
@@ -124,9 +153,15 @@ export function Admin() {
   );
 
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!isStaff) return;
+    // A role that lacks the current tab opens the first one it may use.
+    if (!tabs.some((item) => item.id === tab)) {
+      const first = tabs[0];
+      if (first) setTab(first.id);
+      return;
+    }
     void loadTab(tab);
-  }, [isAdmin, tab, loadTab]);
+  }, [isStaff, tab, loadTab, tabs]);
 
   const chart = useMemo(() => {
     const series = overview?.series ?? [];
@@ -140,11 +175,11 @@ export function Admin() {
   );
 
   if (loading) return <Spinner />;
-  if (!isAdmin) {
+  if (!isStaff) {
     return (
       <EmptyState
-        title="यह पैनल सिर्फ़ एडमिन के लिए है"
-        hint="एडमिन अकाउंट से साइन इन करें।"
+        title="यह पैनल सिर्फ़ स्टाफ़ के लिए है"
+        hint="एडमिन, मॉडरेटर, फ़ाइनेंस या सपोर्ट अकाउंट से साइन इन करें।"
         action={
           <Link to="/" className="btn-ghost mt-2">
             होम पर लौटें
@@ -207,7 +242,7 @@ export function Admin() {
           </p>
           <h1 className="mt-1 font-display text-2xl font-semibold text-ink-900">एडमिन पैनल</h1>
           <p className="text-xs text-ink-500">
-            प्लेटफ़ॉर्म राजस्व, लेखक भुगतान और मॉडरेशन एक जगह
+            प्लेटफ़ॉर्म राजस्व, लेखक भुगतान और मॉडरेशन एक जगह · {role}
           </p>
         </div>
         <button
@@ -222,7 +257,7 @@ export function Admin() {
       {error && <Alert>{error}</Alert>}
 
       <nav className="no-scrollbar -mx-3 flex gap-1.5 overflow-x-auto px-3">
-        {TABS.map((item) => (
+        {tabs.map((item) => (
           <button
             key={item.id}
             onClick={() => setTab(item.id)}
@@ -402,6 +437,26 @@ export function Admin() {
                   >
                     {order.status}
                   </p>
+                  {order.status === 'PAID' && (
+                    <button
+                      onClick={() => {
+                        const reason = window.prompt('रिफ़ंड का कारण (लॉग में दर्ज होगा)');
+                        if (!reason || reason.trim().length < 3) return;
+                        void act(async () => {
+                          const result = await api.adminRefundPayment(order.id, reason.trim());
+                          setError(
+                            result.shortfallCoins > 0
+                              ? `${result.coinsClawedBack} कॉइन वापस लिए; ${result.shortfallCoins} कॉइन पहले ही खर्च हो चुके थे।`
+                              : '',
+                          );
+                        });
+                      }}
+                      disabled={busy}
+                      className="mt-1 text-[10px] font-semibold text-coral-400"
+                    >
+                      रिफ़ंड
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -610,7 +665,11 @@ export function Admin() {
           <div className="card divide-y divide-ink-200 overflow-hidden">
             {users.map((row) => (
               <div key={row.id} className="flex items-center gap-3 px-4 py-3">
-                <div className="min-w-0 flex-1">
+                <button
+                  onClick={() => setOpenUser(row.id)}
+                  className="min-w-0 flex-1 text-left"
+                  title="पूरा अकाउंट देखें"
+                >
                   <p className="flex items-center gap-1 truncate text-sm text-ink-800">
                     {row.displayName}
                     {row.verified && <VerifiedBadge size={12} tier={(row.verifiedTier ?? 'SILVER') as 'SILVER' | 'GOLD' | 'DIAMOND'} />}
@@ -619,7 +678,7 @@ export function Admin() {
                   <p className="truncate text-[11px] text-ink-500">
                     {row.email} · {row.role} · {row.coins} कॉइन
                   </p>
-                </div>
+                </button>
                 <button
                   onClick={() => void act(() => api.verifyUser(row.id, !row.verified))}
                   disabled={busy}
@@ -648,10 +707,58 @@ export function Admin() {
       )}
 
       {tab === 'stories' && (
-        <section className="card divide-y divide-ink-200 overflow-hidden">
+        <section className="space-y-3">
+          {selectedStories.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-ink-300 bg-ink-100 px-3 py-2">
+              <p className="flex-1 text-[11px] text-ink-600">{selectedStories.length} चुनी गईं</p>
+              <button
+                onClick={() =>
+                  void act(async () => {
+                    await api.adminBulkStories({ ids: selectedStories, status: 'PUBLISHED' });
+                    setSelectedStories([]);
+                  })
+                }
+                disabled={busy}
+                className="btn-ghost px-3 py-1.5 text-[11px]"
+              >
+                प्रकाशित
+              </button>
+              <button
+                onClick={() =>
+                  void act(async () => {
+                    await api.adminBulkStories({ ids: selectedStories, status: 'ARCHIVED' });
+                    setSelectedStories([]);
+                  })
+                }
+                disabled={busy}
+                className="btn-quiet px-3 py-1.5 text-[11px] text-coral-400"
+              >
+                संग्रहित
+              </button>
+              <button
+                onClick={() => setSelectedStories([])}
+                className="text-[11px] text-ink-500"
+              >
+                हटाएँ
+              </button>
+            </div>
+          )}
+          <div className="card divide-y divide-ink-200 overflow-hidden">
           {stories.map((story) => (
             <div key={story.id} className="px-4 py-3">
               <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={selectedStories.includes(story.id)}
+                  onChange={(event) =>
+                    setSelectedStories((current) =>
+                      event.target.checked
+                        ? [...current, story.id]
+                        : current.filter((item) => item !== story.id),
+                    )
+                  }
+                  className="h-4 w-4 shrink-0 rounded border-ink-300"
+                />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm text-ink-800">{story.title}</p>
                   <p className="truncate text-[11px] text-ink-500">
@@ -689,9 +796,38 @@ export function Admin() {
                 >
                   {story.status === 'PUBLISHED' ? 'हटाएँ' : 'प्रकाशित करें'}
                 </button>
+                <button
+                  onClick={() => {
+                    const day = window.prompt('कब प्रकाशित करें? YYYY-MM-DD (ख़ाली = अभी)', '');
+                    if (day === null) return;
+                    const at = day.trim() ? new Date(`${day.trim()}T09:00:00`) : new Date();
+                    if (Number.isNaN(at.getTime())) return;
+                    void act(() => api.adminScheduleStory(story.id, { publishAt: at.toISOString() }));
+                  }}
+                  disabled={busy}
+                  className="btn-quiet px-3 py-1.5 text-[11px]"
+                >
+                  शेड्यूल
+                </button>
+                <button
+                  onClick={() => {
+                    const rank = window.prompt('फ़ीचर्ड रैंक (1 = सबसे ऊपर, ख़ाली = हटाएँ)', '1');
+                    if (rank === null) return;
+                    void act(() =>
+                      api.adminScheduleStory(story.id, {
+                        featuredRank: rank.trim() ? Number(rank) : null,
+                      }),
+                    );
+                  }}
+                  disabled={busy}
+                  className="btn-quiet px-3 py-1.5 text-[11px]"
+                >
+                  फ़ीचर्ड
+                </button>
               </div>
             </div>
           ))}
+          </div>
         </section>
       )}
 
@@ -708,6 +844,16 @@ export function Admin() {
               <p className="mt-0.5 text-[11px] text-ink-500">
                 {report.reporter.displayName} · {relativeDate(report.createdAt)}
               </p>
+              {report.targetPreview && (
+                <div className="mt-1 rounded-lg bg-ink-100 px-2.5 py-1.5">
+                  <p className="truncate text-[11px] font-semibold text-ink-700">
+                    {report.targetPreview.kind} · {report.targetPreview.title}
+                  </p>
+                  {report.targetPreview.excerpt && (
+                    <p className="line-clamp-2 text-[11px] text-ink-500">{report.targetPreview.excerpt}</p>
+                  )}
+                </div>
+              )}
               {report.details && <p className="mt-1 text-xs text-ink-600">{report.details}</p>}
               <div className="mt-2 flex flex-wrap gap-2">
                 <button
@@ -741,6 +887,7 @@ export function Admin() {
         <section className="space-y-3">
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             <Kpi label="कुल इंप्रेशन" value={compactNumber(ads?.total ?? 0)} tone="aqua" />
+            <Kpi label="14 दिन रीच" value={compactNumber(ads?.reach ?? 0)} hint="अलग पाठक" />
             {(ads?.byPlacement ?? []).slice(0, 3).map((row) => (
               <Kpi
                 key={row.placement}
@@ -778,6 +925,22 @@ export function Admin() {
             </p>
           </div>
         </section>
+      )}
+
+      {tab === 'audit' && <AuditPanel />}
+      {tab === 'comments' && <CommentsPanel />}
+      {tab === 'writers' && <WritersPanel />}
+      {tab === 'settlements' && <SettlementsPanel />}
+      {tab === 'broadcast' && <BroadcastPanel />}
+      {tab === 'system' && <SystemPanel />}
+
+      {openUser && (
+        <UserDrawer
+          id={openUser}
+          role={role}
+          onClose={() => setOpenUser(null)}
+          onChanged={() => void loadTab('users')}
+        />
       )}
     </div>
   );

@@ -7,7 +7,7 @@ Repository notes for future sessions on the Qisso monorepo.
 ```bash
 npm install
 npm run build -w @qisso/shared   # required before typechecking any client
-npm test                         # API suite, 178 tests, real Fastify + SQLite
+npm test                         # API suite, 199 tests, real Fastify + SQLite
 npm run typecheck                # all workspaces
 npm run lint                     # ESLint flat config at the repo root
 npm run db:push && npm run db:seed
@@ -231,6 +231,39 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 - Offline reading caches only unlocked chapters (`apps/web/src/lib/offline.ts`,
   `apps/mobile/src/offline.ts`); the reader shows an explicit "offline copy" banner instead of
   pretending the text is live.
+## Admin panel
+
+- Access is a capability map, not a role check: `ADMIN_CAPABILITIES` in
+  `packages/shared/src/constants.ts` lists the roles allowed per capability (`MODERATION`,
+  `CONTENT`, `FINANCE`, `SUPPORT`, `AUDIT`, `SYSTEM`). The API enforces it through
+  `lib/admin.ts#requireCapability`; the web filters its tabs with the same map via `canAdmin`, so a
+  new tab must name a capability in `TABS` or it silently appears for under-privileged staff.
+- Every privileged write lands in `AuditLog` through `lib/admin.ts#audit` (suspend/restore, role
+  change, wallet correction, refund, settlement run, story/chapter status, broadcast, TOTP). The
+  audit tab reads `GET /admin/audit` and filters on `action`.
+- Suspensions carry a reason and an optional expiry (`User.banReason`, `bannedUntil`, `bannedBy`).
+  `lib/auth.ts#isSuspended` treats a past `bannedUntil` as lifted, so no job has to clear the flag;
+  login shows the reason inside the 403 message.
+- Money ops: `POST /admin/payments/:id/refund` calls the rail first (`services/razorpay.ts`), then
+  claws coins back inside a transaction — never below zero, and the shortfall is reported. Payouts
+  can be reconciled against RazorpayX with `GET /admin/payouts/:id/status`; without a configured
+  rail it answers `synced: false` plus a note instead of guessing.
+- `SettlementRun` logs every settlement attempt (`payouts.ts` wraps the run in try/catch), and
+  `GET /admin/exports/{payouts,tds}.csv` produce filing-ready sheets (TDS CSV is scoped to the
+  current financial year, section 194J).
+- Staff 2FA is a dependency-free TOTP (`lib/totp.ts`, RFC 6238): the secret is stored as an
+  encrypted JSON blob on `User.totpSecret`, `totpEnabledAt` gates the login, and disabling bumps
+  `sessionVersion`. There are no recovery codes yet — that is a known gap.
+- Scheduled publishing (`services/publishSweep.ts`) releases `DRAFT` stories that are
+  `reviewStatus: APPROVED` and whose `publishAt` has passed; the server sweeps every 5 minutes.
+  `GET /stories/featured` returns stories pinned by `featuredRank`; the discover page renders them
+  as the editors' shelf.
+- `Broadcast` stores each announcement with its segment and recipient count; the route writes
+  `Notification` rows for the segment and one push per device, so a resend is a new row, not a
+  duplicate push.
+- The user drawer (`GET /admin/users/:id`) answers profile, wallet, counts, KYC, devices, coin
+  ledger, payouts and account audit in one call — keep it one call, support uses it mid-conversation.
+
 - Deployment is `docker-compose.yml` (Postgres + API + nginx-served web). The API image flips the
   Prisma provider at boot from `DB_PROVIDER`, so `dist/server.js` must stay the build output —
   `apps/api/tsconfig.build.json` emits from `src/` only, while `tsconfig.json` stays wide for tests.
