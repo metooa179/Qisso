@@ -3,10 +3,15 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { coverUploadSchema, mediaUploadSchema } from '@qisso/shared';
+import { config } from '../config.js';
 import { badRequest, notFound } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
 
-const UPLOAD_DIR = fileURLToPath(new URL('../../uploads/', import.meta.url));
+const UPLOAD_DIR = config.uploadsDir
+  ? config.uploadsDir.endsWith('/')
+    ? config.uploadsDir
+    : `${config.uploadsDir}/`
+  : fileURLToPath(new URL('../../uploads/', import.meta.url));
 const MAX_BYTES = 1_200_000;
 const MAX_IMAGE_BYTES = 5_000_000;
 const MAX_VIDEO_BYTES = 8_000_000;

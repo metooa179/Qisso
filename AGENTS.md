@@ -11,6 +11,8 @@ npm test                         # API suite, 199 tests, real Fastify + SQLite
 npm run typecheck                # all workspaces
 npm run lint                     # ESLint flat config at the repo root
 npm run db:push && npm run db:seed
+docker compose -f docker-compose.prod.yml up -d --build   # Postgres + API + web + backups
+./scripts/backup.sh                                       # manual dump before a risky change
 npm run dev:api                  # :4000
 npm run dev:web                  # :5173
 ```
@@ -264,6 +266,13 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 - The user drawer (`GET /admin/users/:id`) answers profile, wallet, counts, KYC, devices, coin
   ledger, payouts and account audit in one call — keep it one call, support uses it mid-conversation.
 
+- Deployment has two files: `docker-compose.yml` for a local self-host run and
+  `docker-compose.prod.yml` for the real stack (Postgres, API, nginx web, backup loop; only the web
+  port is published). Media goes to the `uploads-data` volume via `UPLOADS_DIR`, so a redeploy never
+  loses a cover; `scripts/backup.sh` / `restore.sh` wrap `pg_dump` + the media tarball.
+- The committed Prisma migration is SQLite SQL. Before a Postgres deploy, generate a migration
+  against a real Postgres (`prisma migrate dev`) and switch the entrypoint from `db push` to
+  `migrate deploy`; until then the container pushes the schema on boot, which keeps no history.
 - Deployment is `docker-compose.yml` (Postgres + API + nginx-served web). The API image flips the
   Prisma provider at boot from `DB_PROVIDER`, so `dist/server.js` must stay the build output —
   `apps/api/tsconfig.build.json` emits from `src/` only, while `tsconfig.json` stays wide for tests.

@@ -26,3 +26,5 @@ web-build/
 
 # Runtime uploads (created by the API on demand)
 apps/api/uploads/
+# Production dumps written by docker-compose.prod.yml / scripts/backup.sh
+backups/

@@ -138,6 +138,8 @@ export const config = {
     sentryDsn: optional('SENTRY_DSN'),
     alertWebhookUrl: optional('ALERT_WEBHOOK_URL'),
   },
+  /** Media root. Point it at a mounted volume (or an S3 sync target) in production. */
+  uploadsDir: optional('UPLOADS_DIR'),
   logLevel: process.env.LOG_LEVEL ?? (isTest ? 'silent' : 'info'),
   databaseUrl,
 };
