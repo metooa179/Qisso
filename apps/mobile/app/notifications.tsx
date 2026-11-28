@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import type { NotificationView } from '@qisso/shared';
+import { notificationBody, notificationTitle, type NotificationView } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
+import { usePrefs } from '../src/prefs';
 import { Empty, ErrorNote, Loading } from '../src/ui';
 import { colors, radius, space, type } from '../src/theme';
 
@@ -17,6 +18,7 @@ const ICONS: Record<string, string> = {
 
 export default function NotificationsScreen() {
   const router = useRouter();
+  const { t, locale } = usePrefs();
   const [items, setItems] = useState<NotificationView[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -55,23 +57,25 @@ export default function NotificationsScreen() {
             );
           }}
         >
-          <Text style={styles.markAll}>सभी पढ़ा हुआ करें ({unread})</Text>
+          <Text style={styles.markAll}>
+            {t('markAllRead')} ({unread})
+          </Text>
         </Pressable>
       ) : null}
 
       {error ? <ErrorNote message={error} /> : null}
 
       {items.length === 0 ? (
-        <Empty title="कोई सूचना नहीं" hint="पसंद, टिप्पणी और संदेश यहाँ दिखेंगे।" />
+        <Empty title={t('notificationsEmpty')} hint={t('notificationsEmptyHint')} />
       ) : (
         items.map((item) => (
           <Pressable key={item.id} onPress={() => void open(item)} style={styles.row}>
             <Text style={styles.icon}>{ICONS[item.type] ?? '🔔'}</Text>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.title, !item.readAt && { color: colors.ink }]}>{item.title}</Text>
-              {item.body ? (
+              <Text style={[styles.title, !item.readAt && { color: colors.ink }]}>{notificationTitle(locale, item)}</Text>
+              {notificationBody(locale, item) ? (
                 <Text style={type.caption} numberOfLines={1}>
-                  {item.body}
+                  {notificationBody(locale, item)}
                 </Text>
               ) : null}
             </View>

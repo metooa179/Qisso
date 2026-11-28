@@ -3,11 +3,13 @@ import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 import { useLocalSearchParams } from 'expo-router';
 import type { ChatMessageView, ChatRoomView } from '@qisso/shared';
 import { api, errorMessage } from '../../src/api';
+import { usePrefs } from '../../src/prefs';
 import { Button, ErrorNote, Loading, Tick } from '../../src/ui';
 import { colors, radius, space, type } from '../../src/theme';
 
 export default function ChatScreen() {
   const { roomId = '' } = useLocalSearchParams<{ roomId: string }>();
+  const { t } = usePrefs();
   const [room, setRoom] = useState<ChatRoomView | null>(null);
   const [messages, setMessages] = useState<ChatMessageView[]>([]);
   const [draft, setDraft] = useState('');
@@ -62,7 +64,7 @@ export default function ChatScreen() {
   }
 
   if (loading) return <Loading />;
-  if (!room) return <ErrorNote message={error || 'चैटरूम नहीं मिला'} />;
+  if (!room) return <ErrorNote message={error || t('chatRoomNotFound')} />;
 
   return (
     <View style={styles.screen}>
@@ -70,10 +72,10 @@ export default function ChatScreen() {
         <Text style={styles.title}>{room.name}</Text>
         <Text style={type.caption}>
           {room.kind === 'SUPERFAN'
-            ? 'सुपरफैन चैटरूम · मेंबरशिप ज़रूरी'
+            ? t('superfanRoomNeedsMembership')
             : room.kind === 'DIRECT'
-              ? 'निजी बातचीत'
-              : `${room.memberCount} सदस्य`}
+              ? t('directChat')
+              : t('chatMembersCount', { count: room.memberCount })}
         </Text>
       </View>
 
@@ -81,7 +83,7 @@ export default function ChatScreen() {
         data={messages}
         keyExtractor={(message) => message.id}
         contentContainerStyle={styles.list}
-        ListEmptyComponent={<Text style={styles.empty}>पहला संदेश आपका हो सकता है।</Text>}
+        ListEmptyComponent={<Text style={styles.empty}>{t('firstMessageHint')}</Text>}
         renderItem={({ item }) => (
           <View style={[styles.bubbleRow, item.mine && { justifyContent: 'flex-end' }]}>
             <View>
@@ -99,7 +101,7 @@ export default function ChatScreen() {
                 ]}
               >
                 <Text style={[styles.bubbleText, item.mine && !item.deleted && { color: '#04191d' }]}>
-                  {item.deleted ? 'यह संदेश हटा दिया गया' : item.body}
+                  {item.deleted ? t('messageDeleted') : item.body}
                 </Text>
               </Pressable>
             </View>
@@ -113,14 +115,14 @@ export default function ChatScreen() {
         <TextInput
           value={draft}
           onChangeText={setDraft}
-          placeholder="संदेश लिखें…"
+          placeholder={t('messageComposePlaceholder')}
           placeholderTextColor={colors.inkMuted}
           style={styles.input}
         />
-        <Button label="भेजें" onPress={() => void send()} disabled={!draft.trim()} />
+        <Button label={t('send')} onPress={() => void send()} disabled={!draft.trim()} />
       </View>
       <Text style={[type.caption, styles.footnote]}>
-        🔒 संदेश निजी हैं। अपना संदेश दबाकर रखने पर हट जाता है।
+        🔒 {t('chatFootnote')}
       </Text>
     </View>
   );

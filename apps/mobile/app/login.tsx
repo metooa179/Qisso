@@ -1,15 +1,17 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { CONTENT_LANGUAGES, DEFAULT_LOCALE } from '@qisso/shared';
+import { CONTENT_LANGUAGES, DEFAULT_LOCALE, SYSTEM_LANGUAGES, type Locale } from '@qisso/shared';
 import { api, errorMessage, tokenStore } from '../src/api';
 import { useAuth } from '../src/auth';
+import { usePrefs } from '../src/prefs';
 import { Button, Chip, ErrorNote, MeeraFace } from '../src/ui';
 import { colors, radius, space, type } from '../src/theme';
 
 export default function LoginScreen() {
   const router = useRouter();
   const { signIn, signUp, refresh } = useAuth();
+  const { t, locale, setLocale } = usePrefs();
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
@@ -39,8 +41,7 @@ export default function LoginScreen() {
           email: form.email.trim(),
           password: form.password,
           displayName: form.displayName.trim(),
-          // Mobile UI is Hindi; the picked chip is the rachana language.
-          locale: 'hi',
+          locale,
           contentLocale: form.locale,
         });
       router.back();
@@ -101,12 +102,22 @@ export default function LoginScreen() {
         <View style={styles.logo}>
           <Text style={styles.logoLetter}>Q</Text>
         </View>
-        <Text style={styles.heading}>Qisso में आपका स्वागत है</Text>
-        <Text style={type.caption}>पढ़ें हज़ारों कहानियाँ बिल्कुल मुफ़्त अपनी मातृभाषा में!</Text>
+        <Text style={styles.heading}>{t('welcome')}</Text>
+        <Text style={type.caption}>{t('welcomeSub')}</Text>
+        <View style={styles.langRow}>
+          {SYSTEM_LANGUAGES.map((language) => (
+            <Chip
+              key={language.code}
+              label={language.label}
+              active={locale === language.code}
+              onPress={() => setLocale(language.code as Locale)}
+            />
+          ))}
+        </View>
       </View>
 
       <View style={{ gap: space(1) }}>
-        <Text style={type.caption}>मोबाइल नंबर</Text>
+        <Text style={type.caption}>{t('phoneNumber')}</Text>
         <View style={styles.phoneRow}>
           <Text style={styles.prefix}>+91</Text>
           <TextInput
@@ -124,15 +135,17 @@ export default function LoginScreen() {
               value={otp}
               onChangeText={(value) => setOtp(value.replace(/\D/g, '').slice(0, 6))}
               keyboardType="number-pad"
-              placeholder="6 अंकों का OTP"
+              placeholder={t('otpPlaceholder')}
               placeholderTextColor={colors.inkMuted}
               style={[styles.input, { textAlign: 'center', letterSpacing: 6 }]}
             />
-            {devCode ? <Text style={type.caption}>डेमो कोड: {devCode}</Text> : null}
+            {devCode ? <Text style={type.caption}>
+                {t('demoCode')}: {devCode}
+              </Text> : null}
           </>
         )}
         <Button
-          label={otpSent ? 'OTP जाँचें और आगे बढ़ें' : 'OTP भेजें'}
+          label={otpSent ? t('otpVerify') : t('otpSend')}
           variant="accent"
           onPress={() => (otpSent ? void verifyCode() : void requestCode())}
           busy={busy}
@@ -150,26 +163,26 @@ export default function LoginScreen() {
 
       <View style={styles.divider}>
         <View style={styles.line} />
-        <Text style={type.caption}>या ईमेल से</Text>
+        <Text style={type.caption}>{t('orEmail')}</Text>
         <View style={styles.line} />
       </View>
 
       <View style={styles.tabs}>
-        <Chip label="साइन इन" active={mode === 'login'} onPress={() => setMode('login')} />
-        <Chip label="साइन अप" active={mode === 'signup'} onPress={() => setMode('signup')} />
+        <Chip label={t('signIn')} active={mode === 'login'} onPress={() => setMode('login')} />
+        <Chip label={t('signUp')} active={mode === 'signup'} onPress={() => setMode('signup')} />
       </View>
 
       <Text style={styles.heading}>
-        {mode === 'login' ? 'वापसी पर स्वागत है' : 'Qisso पर अपना खाता बनाएँ'}
+        {mode === 'login' ? t('welcomeBack') : t('createAccountSub')}
       </Text>
 
       {mode === 'signup' && (
         <View style={{ gap: space(1) }}>
-          <Text style={type.caption}>नाम</Text>
+          <Text style={type.caption}>{t('nameLabel')}</Text>
           <TextInput
             value={form.displayName}
             onChangeText={(displayName) => setForm({ ...form, displayName })}
-            placeholder="आपका नाम"
+            placeholder={t('displayName')}
             placeholderTextColor={colors.inkMuted}
             style={styles.input}
           />
@@ -177,7 +190,7 @@ export default function LoginScreen() {
       )}
 
       <View style={{ gap: space(1) }}>
-        <Text style={type.caption}>ईमेल</Text>
+        <Text style={type.caption}>{t('email')}</Text>
         <TextInput
           value={form.email}
           onChangeText={(email) => setForm({ ...form, email })}
@@ -190,12 +203,12 @@ export default function LoginScreen() {
       </View>
 
       <View style={{ gap: space(1) }}>
-        <Text style={type.caption}>पासवर्ड</Text>
+        <Text style={type.caption}>{t('password')}</Text>
         <TextInput
           value={form.password}
           onChangeText={(password) => setForm({ ...form, password })}
           secureTextEntry
-          placeholder="कम से कम 8 अक्षर"
+          placeholder={t('passwordMinPlaceholder')}
           placeholderTextColor={colors.inkMuted}
           style={styles.input}
         />
@@ -203,7 +216,7 @@ export default function LoginScreen() {
 
       {mode === 'signup' && (
         <View style={{ gap: space(2) }}>
-          <Text style={type.caption}>रचना की भाषा</Text>
+          <Text style={type.caption}>{t('contentLanguage')}</Text>
           <View style={styles.langRow}>
             {CONTENT_LANGUAGES.map((language) => (
               <Chip
@@ -220,7 +233,7 @@ export default function LoginScreen() {
       <ErrorNote message={error} />
 
       <Button
-        label={mode === 'login' ? 'साइन इन' : 'खाता बनाएँ'}
+        label={mode === 'login' ? t('signIn') : t('createAccount')}
         onPress={submit}
         busy={busy}
         disabled={!form.email.includes('@') || form.password.length < 8}
@@ -228,19 +241,19 @@ export default function LoginScreen() {
 
       <Pressable onPress={() => setMode(mode === 'login' ? 'signup' : 'login')}>
         <Text style={styles.switch}>
-          {mode === 'login' ? 'नया खाता बनाएँ →' : 'पहले से खाता है? साइन इन करें →'}
+          {mode === 'login' ? t('switchToSignup') : t('switchToSignin')}
         </Text>
       </Pressable>
 
       <View style={styles.helper}>
         <MeeraFace size={30} />
         <Text style={[type.caption, { flex: 1 }]}>
-          मदद चाहिए? मीरा से पूछें — कॉइन, मेंबरशिप, प्राइवेसी, कुछ भी।
+          {t('signInHelp')}
         </Text>
       </View>
 
       <Text style={[type.caption, { textAlign: 'center' }]}>
-        आगे बढ़कर, आप हमारी सेवा की शर्तों और गोपनीयता नीति से सहमत होते हैं।
+        {t('signInTerms')}
       </Text>
     </ScrollView>
   );

@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { ECONOMY, GIFT_STICKERS, type GiftStickerId } from '@qisso/shared';
 import { api, errorMessage } from './api';
+import { usePrefs } from './prefs';
 import { colors, radius, space, type } from './theme';
 
 /** Stickers arrive from the API as icon names; phones draw them with emoji. */
@@ -38,6 +39,7 @@ export function GiftSheet({
   onClose: () => void;
   onSent: (coinBalance: number) => void;
 }) {
+  const { t } = usePrefs();
   const [selected, setSelected] = useState<GiftStickerId>('shabash');
   const [balance, setBalance] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,19 +85,19 @@ export function GiftSheet({
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.header}>
-            <Text style={styles.title}>इस रचना को प्रोत्साहन दें</Text>
+            <Text style={styles.title}>{t('supportAuthor')}</Text>
             <Pressable onPress={onClose} hitSlop={12}>
               <Text style={styles.close}>✕</Text>
             </Pressable>
           </View>
 
           <View style={styles.balanceRow}>
-            <Text style={type.caption}>सिक्कों का बैलेंस</Text>
+            <Text style={type.caption}>{t('coinBalance')}</Text>
             <Text style={styles.balance}>{balance ?? '—'} ●</Text>
           </View>
 
           <ScrollView contentContainerStyle={{ paddingBottom: space(3) }}>
-            <Text style={styles.section}>स्टिकर चुनें</Text>
+            <Text style={styles.section}>{t('chooseSticker')}</Text>
             <View style={styles.grid}>
               {GIFT_STICKERS.map((option) => {
                 const active = option.id === selected;
@@ -117,10 +119,10 @@ export function GiftSheet({
               })}
             </View>
             <Text style={type.caption}>
-              एक बार में ₹{ECONOMY.maxGiftCoins} तक का प्रोत्साहन भेजा जा सकता है।
+              {t('giftLimit', { max: ECONOMY.maxGiftCoins })}
             </Text>
             {error ? <Text style={styles.error}>{error}</Text> : null}
-            {done ? <Text style={styles.done}>प्रोत्साहन भेज दिया — धन्यवाद!</Text> : null}
+            {done ? <Text style={styles.done}>{t('gifted')}</Text> : null}
           </ScrollView>
 
           <Pressable
@@ -131,7 +133,7 @@ export function GiftSheet({
             {busy ? (
               <ActivityIndicator color="#fff" />
             ) : (
-              <Text style={styles.ctaText}>{affordable ? 'स्टिकर दें' : 'कॉइन कम हैं'}</Text>
+              <Text style={styles.ctaText}>{affordable ? t('sendSticker') : t('notEnoughCoins')}</Text>
             )}
           </Pressable>
         </View>

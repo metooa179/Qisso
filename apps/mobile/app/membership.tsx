@@ -3,17 +3,17 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { MembershipPlanView, MembershipView } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
+import { usePrefs } from '../src/prefs';
 import { Button, ErrorNote, Loading, Tick } from '../src/ui';
 import { colors, radius, space, type } from '../src/theme';
 
-const TIER_LABEL: Record<string, string> = {
-  SILVER: 'सिल्वर',
-  GOLD: 'गोल्ड',
-  DIAMOND: 'डायमंड',
-};
+
 
 export default function MembershipScreen() {
   const { refresh } = useAuth();
+  const { t } = usePrefs();
+  const tierLabel = (tier: string) =>
+    t(tier === 'GOLD' ? 'tickGold' : tier === 'DIAMOND' ? 'tickDiamond' : 'tickSilver');
   const [plans, setPlans] = useState<MembershipPlanView[]>([]);
   const [mine, setMine] = useState<MembershipView | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -46,14 +46,14 @@ export default function MembershipScreen() {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <Text style={styles.heading}>टिक, कॉइन और सुपरफैन एक्सेस</Text>
-      <Text style={type.caption}>हर मेंबरशिप के साथ ब्लू टिक — सिल्वर, गोल्ड या डायमंड।</Text>
+      <Text style={styles.heading}>{t('membershipPerks')}</Text>
+      <Text style={type.caption}>{t('membershipIntro')}</Text>
 
       <View style={styles.legend}>
         {(['SILVER', 'GOLD', 'DIAMOND'] as const).map((tier) => (
           <View key={tier} style={styles.legendItem}>
             <Tick tier={tier} size={15} />
-            <Text style={type.caption}>{TIER_LABEL[tier]}</Text>
+            <Text style={type.caption}>{tierLabel(tier)}</Text>
           </View>
         ))}
       </View>
@@ -63,9 +63,9 @@ export default function MembershipScreen() {
           <Tick tier={mine.tier} size={20} />
           <View style={{ flex: 1 }}>
             <Text style={styles.currentTitle}>
-              {TIER_LABEL[mine.tier]} मेंबरशिप चालू है
+              {t('membershipActive', { tier: tierLabel(mine.tier) })}
             </Text>
-            <Text style={type.caption}>{mine.daysRemaining ?? 0} दिन बाकी</Text>
+            <Text style={type.caption}>{t('membershipDaysLeft', { n: mine.daysRemaining ?? 0 })}</Text>
           </View>
         </View>
       ) : null}
@@ -85,7 +85,7 @@ export default function MembershipScreen() {
             </Text>
           ))}
           <Button
-            label={mine?.tier === plan.tier ? 'आपका प्लान' : 'ले लें'}
+            label={mine?.tier === plan.tier ? t('yourPlan') : t('choosePlan')}
             onPress={() => void subscribe(plan.tier)}
             busy={busy === plan.tier}
             disabled={busy !== null || mine?.tier === plan.tier}
@@ -94,7 +94,7 @@ export default function MembershipScreen() {
       ))}
 
       <Text style={type.caption}>
-        भुगतान Razorpay से होता है। रद्द करने पर टिक उसी दिन हट जाता है।
+        {t('membershipPaymentNote')}
       </Text>
     </ScrollView>
   );

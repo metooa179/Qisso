@@ -4,6 +4,7 @@ import { Link, useRouter } from 'expo-router';
 import { LANGUAGES, type StorySummary } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
+import { usePrefs } from '../src/prefs';
 import { categoryLabel, compactNumber, languageLabel } from '../src/format';
 import { Chip, Empty, ErrorNote, Loading } from '../src/ui';
 import { colors, radius, space, type } from '../src/theme';
@@ -11,6 +12,7 @@ import { colors, radius, space, type } from '../src/theme';
 export default function DiscoverScreen() {
   const router = useRouter();
   const { user } = useAuth();
+  const { t } = usePrefs();
   const [stories, setStories] = useState<StorySummary[]>([]);
   const [language, setLanguage] = useState<string | undefined>();
   const [search, setSearch] = useState('');
@@ -46,16 +48,21 @@ export default function DiscoverScreen() {
         refreshControl={<RefreshControl refreshing={false} onRefresh={load} tintColor={colors.saffron} />}
         ListHeaderComponent={
           <View style={{ gap: space(3) }}>
-            <Text style={styles.hero}>हर भाषा में एक कहानी,{'\n'}हर कहानी में एक दुनिया।</Text>
+            <View style={styles.heroRow}>
+              <Text style={styles.hero}>{t('heroLine')}</Text>
+              <Pressable onPress={() => router.push('/settings')} hitSlop={8}>
+                <Text style={styles.actionText}>🌐 {t('language')}</Text>
+              </Pressable>
+            </View>
             <TextInput
               value={search}
               onChangeText={setSearch}
-              placeholder="कहानी, लेखक या शब्द खोजें"
+              placeholder={t('searchPlaceholder')}
               placeholderTextColor={colors.inkMuted}
               style={styles.search}
             />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space(2) }}>
-              <Chip label="सभी भाषाएँ" active={!language} onPress={() => setLanguage(undefined)} />
+              <Chip label={t('allLanguages')} active={!language} onPress={() => setLanguage(undefined)} />
               {LANGUAGES.map((item) => (
                 <Chip
                   key={item.code}
@@ -68,11 +75,11 @@ export default function DiscoverScreen() {
             {user ? (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space(2) }}>
                 {[
-                  { href: '/write', label: 'लिखें' },
-                  { href: '/feed', label: 'अपडेट' },
-                  { href: '/library', label: 'लाइब्रेरी' },
-                  { href: '/coins', label: 'कॉइन' },
-                  { href: '/wallet', label: 'कमाई' },
+                  { href: '/write', label: t('write') },
+                  { href: '/feed', label: t('updates') },
+                  { href: '/library', label: t('library') },
+                  { href: '/coins', label: t('coins') },
+                  { href: '/wallet', label: t('earnings') },
                 ].map((action) => (
                   <Pressable key={action.href} onPress={() => router.push(action.href)} style={styles.action}>
                     <Text style={styles.actionText}>{action.label}</Text>
@@ -83,12 +90,12 @@ export default function DiscoverScreen() {
             {error ? <ErrorNote message={error} /> : null}
             {user ? null : (
               <Pressable onPress={() => router.push('/login')} style={styles.banner}>
-                <Text style={styles.bannerText}>साइन इन करें और कॉइन से प्रीमियम अध्याय खोलें</Text>
+                <Text style={styles.bannerText}>{t('signInCoinsBanner')}</Text>
               </Pressable>
             )}
           </View>
         }
-        ListEmptyComponent={<Empty title="कोई कहानी नहीं मिली" hint="फ़िल्टर बदलकर देखें।" />}
+        ListEmptyComponent={<Empty title={t('noStoriesFound')} hint={t('noStoriesFoundHint')} />}
         renderItem={({ item }) => (
           <Link href={{ pathname: '/story/[slug]', params: { slug: item.slug } }} asChild>
             <Pressable style={styles.card}>
@@ -104,7 +111,7 @@ export default function DiscoverScreen() {
                   {item.description}
                 </Text>
                 <Text style={styles.meta}>
-                  {item.author.displayName} · {categoryLabel(item.category)} · {item.chapterCount} अध्याय
+                  {item.author.displayName} · {categoryLabel(item.category)} · {t('chaptersCount', { n: item.chapterCount })}
                 </Text>
                 <Text style={styles.meta}>
                   ♥ {compactNumber(item.likeCount)} · 👁 {compactNumber(item.readCount)}
@@ -137,6 +144,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     padding: space(3),
   },
+  heroRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space(3) },
   bannerText: { color: '#92400e', fontSize: 13, fontWeight: '500' },
   action: {
     backgroundColor: colors.card,

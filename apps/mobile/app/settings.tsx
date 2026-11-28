@@ -1,0 +1,46 @@
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { CONTENT_LANGUAGES, SYSTEM_LANGUAGES, type Locale } from '@qisso/shared';
+import { usePrefs } from '../src/prefs';
+import { Chip } from '../src/ui';
+import { colors, space, type } from '../src/theme';
+
+/** Interface language and the rachana language live here; nothing else is per-account. */
+export default function SettingsScreen() {
+  const { t, locale, setLocale, contentLocale, setContentLocale } = usePrefs();
+
+  return (
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <Text style={type.title}>{t('language')}</Text>
+      <View style={styles.row}>
+        {SYSTEM_LANGUAGES.map((language) => (
+          <Chip
+            key={language.code}
+            label={language.label}
+            active={locale === language.code}
+            onPress={() => setLocale(language.code as Locale)}
+          />
+        ))}
+      </View>
+      <Text style={type.caption}>{t('languageHint')}</Text>
+
+      <Text style={[type.title, { marginTop: space(4) }]}>{t('contentLanguage')}</Text>
+      <View style={styles.row}>
+        {CONTENT_LANGUAGES.map((language) => (
+          <Chip
+            key={language.code}
+            label={language.label}
+            active={contentLocale === language.code}
+            onPress={() => setContentLocale(language.code)}
+          />
+        ))}
+      </View>
+      <Text style={type.caption}>{t('contentLanguageHint')}</Text>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.paper },
+  content: { padding: space(4), gap: space(2), paddingBottom: space(10) },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
+});

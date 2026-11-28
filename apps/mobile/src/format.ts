@@ -1,4 +1,16 @@
-import { CATEGORIES, ECONOMY, LANGUAGES } from '@qisso/shared';
+import { CATEGORIES, ECONOMY, LANGUAGES, t, type Locale } from '@qisso/shared';
+
+let labelLocale: Locale = 'en';
+
+/** Category and date labels are the few strings that do not go through `t()`. */
+export function setLabelLocale(locale: Locale) {
+  labelLocale = locale;
+}
+
+/** Modules without React context (fetch errors, offline notices) read the locale here. */
+export function uiLocale(): Locale {
+  return labelLocale;
+}
 
 /** Coins are minted at ₹1 each, priced by `ECONOMY.coinValueInPaise`. */
 export function coinRupees(coins: number): string {
@@ -10,7 +22,14 @@ export function languageLabel(code: string): string {
 }
 
 export function categoryLabel(slug: string): string {
-  return CATEGORIES.find((category) => category.slug === slug)?.label ?? slug;
+  const category = CATEGORIES.find((entry) => entry.slug === slug);
+  if (!category) return slug;
+  return labelLocale === 'hi' ? category.label : category.english;
+}
+
+/** Dates follow the UI language, not the device. */
+export function dateLocale(): string {
+  return labelLocale === 'hi' ? 'hi-IN' : 'en-IN';
 }
 
 export function compactNumber(value: number): string {
@@ -20,10 +39,10 @@ export function compactNumber(value: number): string {
 }
 
 export function relativeDate(iso: string | null): string {
-  if (!iso) return 'अभी';
+  if (!iso) return t(labelLocale, 'justNow');
   const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
-  if (days <= 0) return 'आज';
-  if (days === 1) return 'कल';
-  if (days < 30) return `${days} दिन पहले`;
-  return new Date(iso).toLocaleDateString('hi-IN');
+  if (days <= 0) return t(labelLocale, 'today');
+  if (days === 1) return t(labelLocale, 'yesterday');
+  if (days < 30) return t(labelLocale, 'daysAgo', { n: days });
+  return new Date(iso).toLocaleDateString(labelLocale === 'hi' ? 'hi-IN' : 'en-IN');
 }

@@ -1,7 +1,8 @@
 import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
-import { ApiError, QissoClient } from '@qisso/shared';
+import { QissoClient, errorText } from '@qisso/shared';
+import { uiLocale } from './format';
 
 const TOKEN_KEY = 'qisso.token';
 const fallbackBaseUrl = Platform.select({
@@ -46,8 +47,7 @@ export const tokenStore = {
 
 export const api = new QissoClient({ baseUrl: API_URL, getToken: () => tokenStore.get() });
 
+/** The API sends a code, never a sentence: the reader picks the language. */
 export function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) return error.message;
-  if (error instanceof Error) return error.message;
-  return 'कुछ गड़बड़ हो गई। फिर कोशिश करें।';
+  return errorText(uiLocale(), error);
 }

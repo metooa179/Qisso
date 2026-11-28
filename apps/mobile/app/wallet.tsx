@@ -4,13 +4,15 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import type { EarningsSummary, PayoutView } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
-import { coinRupees } from '../src/format';
+import { usePrefs } from '../src/prefs';
+import { coinRupees, dateLocale } from '../src/format';
 import { Button, Card, Empty, ErrorNote, Loading } from '../src/ui';
 import { colors, radius, space, type } from '../src/theme';
 
 /** Earnings are rupees and are withdrawn on the 30th; coins live on `/coins`. */
 export default function EarningsScreen() {
   const { user, loading: authLoading } = useAuth();
+  const { t } = usePrefs();
   const router = useRouter();
   const [earnings, setEarnings] = useState<EarningsSummary | null>(null);
   const [payouts, setPayouts] = useState<PayoutView[]>([]);
@@ -46,8 +48,8 @@ export default function EarningsScreen() {
   if (!user) {
     return (
       <View style={styles.center}>
-        <Empty title="कमाई के लिए साइन इन करें" hint="कमाई और निकासी आपके खाते से जुड़ी है।" />
-        <Button label="साइन इन" onPress={() => router.push('/login')} />
+        <Empty title={t('earningsSignInTitle')} hint={t('earningsSignInHint')} />
+        <Button label={t('signIn')} onPress={() => router.push('/login')} />
       </View>
     );
   }
@@ -55,8 +57,8 @@ export default function EarningsScreen() {
   if (!isWriter || !earnings) {
     return (
       <View style={styles.center}>
-        <Empty title="अभी कोई कमाई नहीं" hint="कहानी लिखकर कमाई शुरू करें।" />
-        <Button label="लेखक डेस्क" onPress={() => router.push('/write')} />
+        <Empty title={t('noEarningsYet')} hint={t('earningsEmptyHint')} />
+        <Button label={t('writerDesk')} onPress={() => router.push('/write')} />
       </View>
     );
   }
@@ -68,46 +70,45 @@ export default function EarningsScreen() {
       {error ? <ErrorNote message={error} /> : null}
 
       <View style={styles.balance}>
-        <Text style={styles.balanceLabel}>निकालने योग्य</Text>
+        <Text style={styles.balanceLabel}>{t('withdrawableLabel')}</Text>
         <Text style={styles.balanceValue}>{coinRupees(earnings.availableCoins)}</Text>
         <Text style={styles.balanceUnit}>
-          अगली निकासी · {nextPayout.toLocaleDateString('hi-IN', { day: 'numeric', month: 'short' })}
+          {t('nextPayout')} · {nextPayout.toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short' })}
         </Text>
       </View>
 
       <View style={styles.grid}>
         <Card style={styles.stat}>
-          <Text style={type.caption}>अब तक कमाई</Text>
+          <Text style={type.caption}>{t('earningsTotal')}</Text>
           <Text style={styles.statValue}>{coinRupees(earnings.totalAuthorCoins)}</Text>
         </Card>
         <Card style={styles.stat}>
-          <Text style={type.caption}>निकाल लिया</Text>
+          <Text style={type.caption}>{t('earningsWithdrawn')}</Text>
           <Text style={styles.statValue}>{coinRupees(earnings.paidOutCoins)}</Text>
         </Card>
         <Card style={styles.stat}>
-          <Text style={type.caption}>प्रक्रिया में</Text>
+          <Text style={type.caption}>{t('earningsPending')}</Text>
           <Text style={styles.statValue}>{coinRupees(earnings.pendingPayoutCoins)}</Text>
         </Card>
         <Card style={styles.stat}>
-          <Text style={type.caption}>KYC</Text>
+          <Text style={type.caption}>{t('kyc')}</Text>
           <Text style={styles.statValue}>{earnings.kycStatus}</Text>
         </Card>
       </View>
 
       <Card style={{ gap: space(1) }}>
-        <Text style={type.title}>₹{earnings.minPayoutCoins} से ऊपर, 30 तारीख़ को अपने आप</Text>
+        <Text style={type.title}>{t('payoutRuleTitle', { min: earnings.minPayoutCoins })}</Text>
         <Text style={type.caption}>
-          ₹{earnings.minPayoutCoins} या ज़्यादा कमाई होने पर Qisso हर महीने की 30 तारीख़ को अपने आप
-          निकासी कर देता है। बाकी रकम अगले महीने के लिए बनी रहती है।
+          {t('payoutRuleBody', { min: earnings.minPayoutCoins })}
         </Text>
         <Text style={type.caption}>
-          {earnings.bankOnFile ? 'बैंक जानकारी सुरक्षित है' : 'निकासी के लिए बैंक जानकारी जोड़ें'}
+          {earnings.bankOnFile ? t('bankOnFile') : t('bankMissing')}
         </Text>
       </Card>
 
-      <Text style={styles.section}>निकासी का इतिहास</Text>
+      <Text style={styles.section}>{t('payoutHistory')}</Text>
       {payouts.length === 0 ? (
-        <Text style={type.caption}>अभी कोई निकासी नहीं हुई।</Text>
+        <Text style={type.caption}>{t('noPayoutsYet')}</Text>
       ) : (
         <View style={{ gap: space(2) }}>
           {payouts.map((row) => (
@@ -115,13 +116,13 @@ export default function EarningsScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.rowValue}>{coinRupees(row.coins)}</Text>
                 <Text style={type.caption}>
-                  {new Date(row.createdAt).toLocaleDateString('hi-IN', {
+                  {new Date(row.createdAt).toLocaleDateString(dateLocale(), {
                     day: '2-digit',
                     month: 'short',
                     year: 'numeric',
                   })}
                   {' · '}
-                  {row.mode === 'AUTO' ? 'अपने आप' : 'अनुरोध पर'}
+                  {row.mode === 'AUTO' ? t('payoutAuto') : t('payoutOnRequest')}
                 </Text>
               </View>
               <Text style={type.caption}>{row.status}</Text>
@@ -130,17 +131,17 @@ export default function EarningsScreen() {
         </View>
       )}
 
-      <Text style={styles.section}>हाल की कमाई</Text>
+      <Text style={styles.section}>{t('recentEarnings')}</Text>
       {earnings.recent.length === 0 ? (
-        <Text style={type.caption}>अभी कोई कमाई दर्ज नहीं हुई।</Text>
+        <Text style={type.caption}>{t('noRecentEarnings')}</Text>
       ) : (
         <View style={{ gap: space(2) }}>
           {earnings.recent.map((row) => (
             <Card key={row.id} style={styles.row}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.rowValue}>{row.source === 'GIFT' ? 'भेंट' : 'अध्याय अनलॉक'}</Text>
+                <Text style={styles.rowValue}>{row.source === 'GIFT' ? t('gift') : t('chapterUnlock')}</Text>
                 <Text style={type.caption}>
-                  {new Date(row.createdAt).toLocaleDateString('hi-IN', {
+                  {new Date(row.createdAt).toLocaleDateString(dateLocale(), {
                     day: '2-digit',
                     month: 'short',
                   })}
@@ -152,7 +153,7 @@ export default function EarningsScreen() {
         </View>
       )}
 
-      <Button label="कॉइन देखें" variant="ghost" onPress={() => router.push('/coins')} />
+      <Button label={t('seeCoins')} variant="ghost" onPress={() => router.push('/coins')} />
     </ScrollView>
   );
 }

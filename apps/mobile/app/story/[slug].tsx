@@ -4,6 +4,7 @@ import { Link, useLocalSearchParams } from 'expo-router';
 import type { StoryDetail, StorySummary } from '@qisso/shared';
 import { api, errorMessage } from '../../src/api';
 import { useAuth } from '../../src/auth';
+import { usePrefs } from '../../src/prefs';
 import { categoryLabel, compactNumber, languageLabel } from '../../src/format';
 import { GiftSheet } from '../../src/GiftSheet';
 import { Button, Card, ErrorNote, Loading } from '../../src/ui';
@@ -12,6 +13,7 @@ import { colors, radius, space, type } from '../../src/theme';
 export default function StoryScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const { user } = useAuth();
+  const { t } = usePrefs();
   const [story, setStory] = useState<StoryDetail | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -52,13 +54,13 @@ export default function StoryScreen() {
       await api.rateStory(story!.id, stars);
       await load();
     } catch (err) {
-      Alert.alert('त्रुटि', errorMessage(err));
+      Alert.alert(t('error'), errorMessage(err));
     }
   }
 
   async function submitReview() {
     if (review.trim().length === 0) {
-      Alert.alert('समीक्षा खाली है', 'कुछ लिखें या सिर्फ़ रेटिंग दें।');
+      Alert.alert(t('reviewEmptyTitle'), t('reviewEmptyHint'));
       return;
     }
     setSaving(true);
@@ -66,9 +68,9 @@ export default function StoryScreen() {
       await api.addComment(story!.id, review.trim());
       setReview('');
       await load();
-      Alert.alert('धन्यवाद!', 'आपकी समीक्षा जुड़ गई। अब लेखक को प्रोत्साहन भेज सकते हैं।');
+      Alert.alert(t('thanksTitle'), t('reviewThanksHint'));
     } catch (err) {
-      Alert.alert('त्रुटि', errorMessage(err));
+      Alert.alert(t('error'), errorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -76,7 +78,7 @@ export default function StoryScreen() {
 
   async function toggleLike() {
     if (!user) {
-      Alert.alert('साइन इन करें', 'पसंद करने के लिए साइन इन ज़रूरी है।');
+      Alert.alert(t('signIn'), t('likeSignInHint'));
       return;
     }
     setBusy(true);
@@ -84,7 +86,7 @@ export default function StoryScreen() {
       await api.likeStory(story!.id);
       await load();
     } catch (err) {
-      Alert.alert('त्रुटि', errorMessage(err));
+      Alert.alert(t('error'), errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -109,11 +111,11 @@ export default function StoryScreen() {
             asChild
           >
             <Pressable style={styles.readButton}>
-              <Text style={styles.readButtonText}>पढ़ना शुरू करें</Text>
+              <Text style={styles.readButtonText}>{t('startReading')}</Text>
             </Pressable>
           </Link>
           <Button
-            label={story.myReaction === 'LIKE' ? 'पसंद है' : 'पसंद करें'}
+            label={story.myReaction === 'LIKE' ? t('liked') : t('like')}
             variant="ghost"
             onPress={toggleLike}
             busy={busy}
@@ -121,8 +123,8 @@ export default function StoryScreen() {
         </View>
         {isOtherUser && !story.myReviewed ? (
           <Card style={{ gap: space(2) }}>
-            <Text style={type.title}>समीक्षा लिखें</Text>
-            <Text style={type.caption}>रेटिंग देने के बाद लेखक को प्रोत्साहन भेज सकते हैं।</Text>
+            <Text style={type.title}>{t('writeReview')}</Text>
+            <Text style={type.caption}>{t('reviewHint')}</Text>
             <View style={styles.stars}>
               {[1, 2, 3, 4, 5].map((star) => (
                 <Pressable key={star} onPress={() => void rate(star)} hitSlop={6}>
@@ -135,17 +137,17 @@ export default function StoryScreen() {
             <TextInput
               value={review}
               onChangeText={setReview}
-              placeholder="अपनी समीक्षा लिखें…"
+              placeholder={t('reviewPlaceholder')}
               placeholderTextColor={colors.inkSoft}
               style={styles.reviewInput}
               multiline
             />
-            <Button label="समीक्षा भेजें" onPress={() => void submitReview()} busy={saving} />
+            <Button label={t('sendReview')} onPress={() => void submitReview()} busy={saving} />
           </Card>
         ) : null}
         {isOtherUser && story.myReviewed ? (
           <Button
-            label="🎁 इस रचना को प्रोत्साहन दें"
+            label={`🎁 ${t('supportAuthor')}`}
             variant="ghost"
             onPress={() => setGiftOpen(true)}
           />
@@ -156,7 +158,7 @@ export default function StoryScreen() {
           onClose={() => setGiftOpen(false)}
           onSent={() => {
             void load();
-            Alert.alert('धन्यवाद!', 'आपका प्रोत्साहन लेखक तक पहुँच गया।');
+            Alert.alert(t('thanksTitle'), t('supportSentHint'));
           }}
         />
       </View>
@@ -165,16 +167,16 @@ export default function StoryScreen() {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(2) }}>
           <Text style={type.title}>{story.author.displayName}</Text>
           {story.author.writerBadge ? (
-            <Text style={styles.badge}>लेखक बैच</Text>
+            <Text style={styles.badge}>{t('writerBadge')}</Text>
           ) : null}
         </View>
         <Text style={type.caption}>
-          {story.chapterCount} अध्याय · {story.freeChapterCount} मुफ़्त · ♥ {compactNumber(story.likeCount)} ·
+          {t('chaptersCount', { n: story.chapterCount })} · {t('freeCount', { n: story.freeChapterCount })} · ♥ {compactNumber(story.likeCount)} ·
           👁 {compactNumber(story.readCount)}
         </Text>
       </Card>
 
-      <Text style={styles.section}>अध्याय</Text>
+      <Text style={styles.section}>{t('chapterList')}</Text>
       <View style={{ gap: space(2) }}>
         {story.chapters.map((chapter) => (
           <View key={chapter.id} style={styles.chapter}>
@@ -184,8 +186,8 @@ export default function StoryScreen() {
             <View style={{ flex: 1 }}>
               <Text style={styles.chapterTitle}>{chapter.title}</Text>
               <Text style={type.caption}>
-                {chapter.wordCount} शब्द ·{' '}
-                {chapter.isUnlocked ? 'खुला है' : `लॉक · ${chapter.coinPrice} कॉइन`}
+                {t('wordsCount', { n: chapter.wordCount })} ·{' '}
+                {chapter.isUnlocked ? t('unlocked') : t('lockedForCoins', { n: chapter.coinPrice })}
               </Text>
             </View>
             {chapter.isUnlocked ? (
@@ -197,7 +199,7 @@ export default function StoryScreen() {
                 asChild
               >
                 <Pressable style={styles.chapterAction}>
-                  <Text style={styles.chapterActionText}>पढ़ें</Text>
+                  <Text style={styles.chapterActionText}>{t('read')}</Text>
                 </Pressable>
               </Link>
             ) : (
@@ -209,7 +211,7 @@ export default function StoryScreen() {
 
       {suggestions.length > 0 && (
         <>
-          <Text style={styles.section}>आपको ये भी पसंद आ सकती हैं</Text>
+          <Text style={styles.section}>{t('similarStories')}</Text>
           <View style={{ gap: space(2) }}>
             {suggestions.map((item) => (
               <Link key={item.id} href={`/story/${item.slug}`} asChild>
@@ -221,7 +223,7 @@ export default function StoryScreen() {
                       {item.ratingAverage !== null ? ` · ★ ${item.ratingAverage.toFixed(1)}` : ''}
                     </Text>
                   </View>
-                  <Text style={{ color: colors.leaf }}>पढ़ें</Text>
+                  <Text style={{ color: colors.leaf }}>{t('read')}</Text>
                 </Pressable>
               </Link>
             ))}

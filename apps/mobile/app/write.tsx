@@ -4,12 +4,14 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { CATEGORIES, DEFAULT_LOCALE, LANGUAGES, type StorySummary } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
+import { usePrefs } from '../src/prefs';
 import { categoryLabel, relativeDate } from '../src/format';
 import { Button, Card, Chip, Empty, ErrorNote, Loading } from '../src/ui';
 import { colors, radius, space, type } from '../src/theme';
 
 export default function WriteScreen() {
   const { user, loading: authLoading } = useAuth();
+  const { t } = usePrefs();
   const router = useRouter();
   const [stories, setStories] = useState<StorySummary[]>([]);
   const [error, setError] = useState('');
@@ -48,8 +50,8 @@ export default function WriteScreen() {
   if (!user) {
     return (
       <View style={styles.center}>
-        <Empty title="लेखक डेस्क के लिए साइन इन करें" hint="अपनी कहानियाँ लिखें और कमाई देखें।" />
-        <Button label="साइन इन" onPress={() => router.push('/login')} />
+        <Empty title={t('writeSignInTitle')} hint={t('writeSignInHint')} />
+        <Button label={t('signIn')} onPress={() => router.push('/login')} />
       </View>
     );
   }
@@ -61,9 +63,9 @@ export default function WriteScreen() {
       setForm({ title: '', description: '', language: DEFAULT_LOCALE, category: 'drama' });
       setCreating(false);
       await load();
-      Alert.alert('कहानी बन गई', 'अब अध्याय जोड़ें।');
+      Alert.alert(t('storyCreated'), t('storyCreatedHint'));
     } catch (err) {
-      Alert.alert('नहीं बन सकी', errorMessage(err));
+      Alert.alert(t('storyNotCreated'), errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -79,9 +81,9 @@ export default function WriteScreen() {
       });
       setChapter({ title: '', body: '', coinPrice: '0' });
       setChapterFor(null);
-      Alert.alert('अध्याय जुड़ गया', 'प्रकाशित करने के लिए वेब डैशबोर्ड खोलें।');
+      Alert.alert(t('chapterAdded'), t('chapterAddedHint'));
     } catch (err) {
-      Alert.alert('नहीं जुड़ा', errorMessage(err));
+      Alert.alert(t('chapterNotAdded'), errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -92,8 +94,8 @@ export default function WriteScreen() {
       {error ? <ErrorNote message={error} /> : null}
 
       <View style={styles.header}>
-        <Text style={styles.heading}>आपकी कहानियाँ</Text>
-        <Button label={creating ? 'रद्द करें' : '+ नई कहानी'} variant="accent" onPress={() => setCreating(!creating)} />
+        <Text style={styles.heading}>{t('yourStories')}</Text>
+        <Button label={creating ? t('cancel') : `+ ${t('newStory')}`} variant="accent" onPress={() => setCreating(!creating)} />
       </View>
 
       {creating && (
@@ -101,14 +103,14 @@ export default function WriteScreen() {
           <TextInput
             value={form.title}
             onChangeText={(title) => setForm({ ...form, title })}
-            placeholder="शीर्षक"
+            placeholder={t('storyTitlePlaceholder')}
             placeholderTextColor={colors.inkMuted}
             style={styles.input}
           />
           <TextInput
             value={form.description}
             onChangeText={(description) => setForm({ ...form, description })}
-            placeholder="परिचय (10–2000 अक्षर)"
+            placeholder={t('storyDescriptionPlaceholder')}
             placeholderTextColor={colors.inkMuted}
             multiline
             style={[styles.input, { minHeight: 80, textAlignVertical: 'top' }]}
@@ -127,14 +129,14 @@ export default function WriteScreen() {
             {CATEGORIES.map((category) => (
               <Chip
                 key={category.slug}
-                label={category.label}
+                label={categoryLabel(category.slug)}
                 active={form.category === category.slug}
                 onPress={() => setForm({ ...form, category: category.slug })}
               />
             ))}
           </ScrollView>
           <Button
-            label="कहानी बनाएँ"
+            label={t('createStory')}
             onPress={createStory}
             busy={busy}
             disabled={form.title.trim().length < 2 || form.description.trim().length < 10}
@@ -143,7 +145,7 @@ export default function WriteScreen() {
       )}
 
       {stories.length === 0 && !creating ? (
-        <Empty title="अभी कोई कहानी नहीं" hint="पहली कहानी लिखकर शुरुआत करें।" />
+        <Empty title={t('myStoriesEmptyTitle')} hint={t('myStoriesEmptyHint')} />
       ) : (
         stories.map((story) => (
           <Card key={story.id} style={{ gap: space(2) }}>
@@ -151,12 +153,12 @@ export default function WriteScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.storyTitle}>{story.title}</Text>
                 <Text style={type.caption}>
-                  {categoryLabel(story.category)} · {story.chapterCount} अध्याय ·{' '}
+                  {categoryLabel(story.category)} · {t('chaptersCount', { n: story.chapterCount })} ·{' '}
                   {relativeDate(story.publishedAt ?? story.updatedAt)}
                 </Text>
               </View>
               <Text style={[styles.badge, story.status === 'PUBLISHED' ? styles.badgeLive : styles.badgeDraft]}>
-                {story.status === 'PUBLISHED' ? 'लाइव' : 'ड्राफ़्ट'}
+                {story.status === 'PUBLISHED' ? t('live') : t('draft')}
               </Text>
             </View>
 
@@ -165,14 +167,14 @@ export default function WriteScreen() {
                 <TextInput
                   value={chapter.title}
                   onChangeText={(title) => setChapter({ ...chapter, title })}
-                  placeholder="अध्याय का शीर्षक"
+                  placeholder={t('chapterTitlePlaceholder')}
                   placeholderTextColor={colors.inkMuted}
                   style={styles.input}
                 />
                 <TextInput
                   value={chapter.body}
                   onChangeText={(body) => setChapter({ ...chapter, body })}
-                  placeholder="पाठ…"
+                  placeholder={t('chapterBodyPlaceholder')}
                   placeholderTextColor={colors.inkMuted}
                   multiline
                   style={[styles.input, { minHeight: 110, textAlignVertical: 'top' }]}
@@ -180,13 +182,13 @@ export default function WriteScreen() {
                 <TextInput
                   value={chapter.coinPrice}
                   onChangeText={(coinPrice) => setChapter({ ...chapter, coinPrice })}
-                  placeholder="कॉइन कीमत (0 = मुफ़्त)"
+                  placeholder={t('coinPricePlaceholder')}
                   placeholderTextColor={colors.inkMuted}
                   keyboardType="number-pad"
                   style={styles.input}
                 />
                 <Button
-                  label="अध्याय जोड़ें"
+                  label={t('addChapter')}
                   onPress={() => addChapter(story.id)}
                   busy={busy}
                   disabled={chapter.title.trim().length < 1 || chapter.body.trim().length < 20}
@@ -194,7 +196,7 @@ export default function WriteScreen() {
               </View>
             ) : (
               <Pressable onPress={() => setChapterFor(story.id)}>
-                <Text style={styles.link}>+ अध्याय जोड़ें</Text>
+                <Text style={styles.link}>+ {t('addChapter')}</Text>
               </Pressable>
             )}
           </Card>

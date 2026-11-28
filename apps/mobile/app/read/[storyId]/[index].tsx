@@ -6,6 +6,7 @@ import type { ChapterContent } from '@qisso/shared';
 import { api, errorMessage } from '../../../src/api';
 import { cacheChapter, cachedChapter } from '../../../src/offline';
 import { useAuth } from '../../../src/auth';
+import { usePrefs } from '../../../src/prefs';
 import { Button, ErrorNote, Loading } from '../../../src/ui';
 import { colors, radius, space } from '../../../src/theme';
 
@@ -21,6 +22,7 @@ export default function ReaderScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
+  const { t } = usePrefs();
 
   const [chapter, setChapter] = useState<ChapterContent | null>(null);
   const [error, setError] = useState('');
@@ -85,7 +87,7 @@ export default function ReaderScreen() {
       await api.unlockChapter(chapter.id);
       await load();
     } catch (err) {
-      Alert.alert('अनलॉक नहीं हो सका', errorMessage(err));
+      Alert.alert(t('unlockFailed'), errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -104,7 +106,7 @@ export default function ReaderScreen() {
         await api.unlockChapterWithAd(chapter.id);
         await load();
       } catch (err) {
-        Alert.alert('विज्ञापन से अनलॉक नहीं हुआ', errorMessage(err));
+        Alert.alert(t('adUnlockFailed'), errorMessage(err));
       } finally {
         setAdBusy(false);
       }
@@ -118,9 +120,9 @@ export default function ReaderScreen() {
     <View style={styles.screen}>
       <View style={[styles.topBar, { paddingTop: insets.top + space(2) }]}>
         <Pressable onPress={() => router.back()} hitSlop={12}>
-          <Text style={styles.topAction}>← पीछे</Text>
+          <Text style={styles.topAction}>← {t('back')}</Text>
         </Pressable>
-        {offlineCopy && <Text style={styles.topMuted}>ऑफ़लाइन कॉपी</Text>}
+        {offlineCopy && <Text style={styles.topMuted}>{t('offlineCopy')}</Text>}
         <View style={{ flexDirection: 'row', gap: space(2), alignItems: 'center' }}>
           <Pressable onPress={() => setFontSize((size) => Math.max(14, size - 1))} hitSlop={8}>
             <Text style={styles.topAction}>A−</Text>
@@ -133,38 +135,38 @@ export default function ReaderScreen() {
       </View>
 
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space(12) }]}>
-        <Text style={styles.eyebrow}>अध्याय {chapter.index}</Text>
+        <Text style={styles.eyebrow}>{t('chapterEyebrow', { n: chapter.index })}</Text>
         <Text style={styles.title}>{chapter.title}</Text>
         <View style={styles.rule} />
 
         {chapter.locked ? (
           <View style={styles.lockBox}>
-            <Text style={styles.lockTitle}>यह अध्याय लॉक है</Text>
+            <Text style={styles.lockTitle}>{t('chapterLocked')}</Text>
             <Text style={styles.lockText}>
-              {chapter.coinPrice} कॉइन में खोलें और आगे पढ़ें। आपके कॉइन सीधे लेखक की कमाई में जाते हैं।
+              {t('chapterLockedHint', { n: chapter.coinPrice })}
             </Text>
             <Button
-              label={`${chapter.coinPrice} कॉइन में अनलॉक करें`}
+              label={t('unlockForPrice', { n: chapter.coinPrice })}
               variant="accent"
               onPress={unlock}
               busy={busy}
             />
             {chapter.unlockMethods.includes('AD') ? (
               <Button
-                label={adBusy ? 'विज्ञापन चल रहा है…' : 'विज्ञापन देखकर अनलॉक करें'}
+                label={adBusy ? t('adPlaying') : t('unlockWithAd')}
                 variant="ghost"
                 onPress={unlockWithAd}
                 busy={adBusy}
               />
             ) : (
               <Text style={styles.lockText}>
-                इस लेखक को लेखक बैच मिला है — कहानियाँ विज्ञापन से नहीं खुलतीं।
+                {t('writerBadgeNoAds')}
               </Text>
             )}
             <Text style={styles.lockText}>
               {chapter.freeAt
-                ? `या रुकिए — यह अध्याय ${countdown(chapter.freeAt, now)} बाद मुफ़्त खुल जाएगा।`
-                : '24 घंटे बाद मुफ़्त पढ़ना है? साइन इन करें।'}
+                ? t('freeInCountdown', { time: countdown(chapter.freeAt, now) })
+                : t('freeAfterSignIn')}
             </Text>
           </View>
         ) : (
@@ -184,7 +186,7 @@ export default function ReaderScreen() {
         <View style={styles.nav}>
           {chapter.previousChapterIndex !== null ? (
             <Button
-              label="← पिछला"
+              label={`← ${t('previous')}`}
               variant="ghost"
               onPress={() => goToChapter(chapter.previousChapterIndex as number)}
             />
@@ -193,7 +195,7 @@ export default function ReaderScreen() {
           )}
           {chapter.nextChapterIndex !== null && (
             <Button
-              label="अगला अध्याय →"
+              label={`${t('nextChapter')} →`}
               onPress={() => goToChapter(chapter.nextChapterIndex as number)}
             />
           )}

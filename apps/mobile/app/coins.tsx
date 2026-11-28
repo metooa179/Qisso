@@ -4,11 +4,13 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import type { CoinPackView, WalletSnapshot } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
+import { usePrefs } from '../src/prefs';
 import { Button, Card, Empty, ErrorNote, Loading } from '../src/ui';
 import { colors, radius, space, type } from '../src/theme';
 
 export default function CoinsScreen() {
   const { user, loading: authLoading } = useAuth();
+  const { t } = usePrefs();
   const router = useRouter();
   const [wallet, setWallet] = useState<WalletSnapshot | null>(null);
   const [packs, setPacks] = useState<CoinPackView[]>([]);
@@ -42,9 +44,9 @@ export default function CoinsScreen() {
       const order = await api.createOrder(pack.id);
       await api.devCapture(order.orderId);
       await load();
-      Alert.alert('कॉइन जुड़ गए', `${pack.coins} कॉइन आपके बटुए में जुड़ गए।`);
+      Alert.alert(t('coinsAddedTitle'), t('coinsAddedBody', { n: pack.coins }));
     } catch (err) {
-      Alert.alert('ख़रीद नहीं हो सकी', errorMessage(err));
+      Alert.alert(t('purchaseFailed'), errorMessage(err));
     } finally {
       setBusyPack(null);
     }
@@ -55,8 +57,8 @@ export default function CoinsScreen() {
   if (!user) {
     return (
       <View style={styles.center}>
-        <Empty title="कॉइन के लिए साइन इन करें" hint="कॉइन से प्रीमियम अध्याय खोलें।" />
-        <Button label="साइन इन" onPress={() => router.push('/login')} />
+        <Empty title={t('coinsSignInTitle')} hint={t('coinsSignInHint')} />
+        <Button label={t('signIn')} onPress={() => router.push('/login')} />
       </View>
     );
   }
@@ -68,36 +70,36 @@ export default function CoinsScreen() {
       {error ? <ErrorNote message={error} /> : null}
 
       <View style={styles.balance}>
-        <Text style={styles.balanceLabel}>उपलब्ध</Text>
+        <Text style={styles.balanceLabel}>{t('coinsAvailable')}</Text>
         <Text style={styles.balanceValue}>{wallet.coinBalance}</Text>
-        <Text style={styles.balanceUnit}>कॉइन</Text>
+        <Text style={styles.balanceUnit}>{t('coins')}</Text>
       </View>
 
       <View style={styles.grid}>
         <Card style={styles.stat}>
-          <Text style={type.caption}>अब तक ख़रीदे</Text>
+          <Text style={type.caption}>{t('coinsPurchased')}</Text>
           <Text style={styles.statValue}>{wallet.lifetimePurchased}</Text>
         </Card>
         <Card style={styles.stat}>
-          <Text style={type.caption}>अब तक खर्च</Text>
+          <Text style={type.caption}>{t('coinsSpent')}</Text>
           <Text style={styles.statValue}>{wallet.lifetimeSpent}</Text>
         </Card>
         <Card style={styles.stat}>
-          <Text style={type.caption}>लेखक कमाई</Text>
+          <Text style={type.caption}>{t('coinsAuthorEarned')}</Text>
           <Text style={styles.statValue}>{wallet.lifetimeEarned}</Text>
         </Card>
       </View>
 
-      <Text style={styles.section}>कॉइन पैक</Text>
+      <Text style={styles.section}>{t('coinPacks')}</Text>
       <View style={{ gap: space(2) }}>
         {packs.map((pack) => (
           <Card key={pack.id} style={styles.pack}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.packCoins}>{pack.coins} कॉइन</Text>
+              <Text style={styles.packCoins}>{t('coinCount', { count: pack.coins })}</Text>
               <Text style={type.caption}>{pack.label} · ₹{(pack.priceInPaise / 100).toFixed(0)}</Text>
             </View>
             <Button
-              label="ख़रीदें"
+              label={t('buy')}
               variant="accent"
               onPress={() => buy(pack)}
               busy={busyPack === pack.id}
@@ -107,10 +109,10 @@ export default function CoinsScreen() {
       </View>
 
       <Text style={type.caption}>
-        भुगतान Razorpay से होते हैं। डेवलपमेंट में ऑर्डर तुरंत कैप्चर होता है, प्रोडक्शन में वेबहुक से।
+        {t('coinsPaymentNote')}
       </Text>
 
-      <Button label="कमाई देखें" variant="ghost" onPress={() => router.push('/wallet')} />
+      <Button label={t('seeEarnings')} variant="ghost" onPress={() => router.push('/wallet')} />
     </ScrollView>
   );
 }

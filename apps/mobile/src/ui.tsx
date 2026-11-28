@@ -1,5 +1,6 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { TickTier } from '@qisso/shared';
+import { usePrefs } from './prefs';
 import { colors, radius, space, type } from './theme';
 
 const TICK_FILL: Record<TickTier, string> = {
@@ -10,9 +11,10 @@ const TICK_FILL: Record<TickTier, string> = {
 
 /** Blue tick, three tiers: silver, gold, diamond. */
 export function Tick({ tier = 'SILVER', size = 13 }: { tier?: TickTier | null; size?: number }) {
+  const { t } = usePrefs();
   return (
     <View
-      accessibilityLabel="सत्यापित"
+      accessibilityLabel={t('verified')}
       style={[
         styles.tick,
         {

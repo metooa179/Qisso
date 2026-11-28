@@ -13,32 +13,35 @@ import {
 import { ResizeMode, Video } from 'expo-av';
 import * as ImagePicker from 'expo-image-picker';
 import { Link, useRouter } from 'expo-router';
-import type { ChatRoomView, PostView } from '@qisso/shared';
+import type { ChatRoomView, PostView, StringKey, StringVars } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
+import { usePrefs } from '../src/prefs';
 import { Button, Empty, ErrorNote, Loading, Tick } from '../src/ui';
 import { colors, radius, space, type } from '../src/theme';
 
 type Tab = 'posts' | 'messages';
 
-const TABS: Array<{ id: Tab; label: string }> = [
-  { id: 'posts', label: 'पोस्ट' },
-  { id: 'messages', label: 'मैसेज' },
-];
 
-function relative(iso: string): string {
+
+/** Short stamps on a feed card: now, 12m, 3h, 2d. */
+function relative(
+  iso: string,
+  t: (key: StringKey, vars?: StringVars) => string,
+): string {
   const diff = Date.now() - new Date(iso).getTime();
   const minutes = Math.floor(diff / 60000);
-  if (minutes < 1) return 'अभी';
-  if (minutes < 60) return `${minutes} मि`;
+  if (minutes < 1) return t('justNow');
+  if (minutes < 60) return t('minutesShort', { n: minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} घं`;
-  return `${Math.floor(hours / 24)} दिन`;
+  if (hours < 24) return t('hoursShort', { n: hours });
+  return t('daysShort', { n: Math.floor(hours / 24) });
 }
 
 export default function FeedScreen() {
   const router = useRouter();
   const { user } = useAuth();
+  const { t } = usePrefs();
   const [tab, setTab] = useState<Tab>('posts');
   const [posts, setPosts] = useState<PostView[]>([]);
   const [rooms, setRooms] = useState<ChatRoomView[]>([]);
@@ -129,7 +132,10 @@ export default function FeedScreen() {
   return (
     <View style={styles.screen}>
       <View style={styles.tabs}>
-        {TABS.map((item) => (
+        {[
+          { id: 'posts' as Tab, label: t('feed') },
+          { id: 'messages' as Tab, label: t('messages') },
+        ].map((item) => (
           <Pressable key={item.id} onPress={() => setTab(item.id)} style={styles.tab}>
             <Text style={[styles.tabText, tab === item.id && styles.tabActive]}>
               {item.label}
@@ -153,7 +159,7 @@ export default function FeedScreen() {
                 <TextInput
                   value={draft}
                   onChangeText={setDraft}
-                  placeholder="अपनी कहानी, सवाल या अपडेट साझा करें…"
+                  placeholder={t('composerPlaceholder')}
                   placeholderTextColor={colors.inkMuted}
                   multiline
                   style={styles.input}
@@ -181,19 +187,19 @@ export default function FeedScreen() {
                     disabled={uploading || busy}
                     style={styles.attach}
                   >
-                    <Text style={styles.attachText}>🖼 फ़ोटो</Text>
+                    <Text style={styles.attachText}>🖼 {t('photo')}</Text>
                   </Pressable>
                   <Pressable
                     onPress={() => void attach('video')}
                     disabled={uploading || busy}
                     style={styles.attach}
                   >
-                    <Text style={styles.attachText}>🎬 वीडियो</Text>
+                    <Text style={styles.attachText}>🎬 {t('video')}</Text>
                   </Pressable>
-                  {uploading ? <Text style={type.caption}>अपलोड हो रहा है…</Text> : null}
+                  {uploading ? <Text style={type.caption}>{t('uploading')}</Text> : null}
                   <View style={{ flex: 1 }} />
                   <Button
-                    label="पोस्ट करें"
+                    label={t('postCta')}
                     onPress={() => void publish()}
                     busy={busy}
                     disabled={!draft.trim() || uploading}
@@ -202,7 +208,7 @@ export default function FeedScreen() {
               </View>
             </View>
           }
-          ListEmptyComponent={<Empty title="अभी कोई पोस्ट नहीं" hint="पहली पोस्ट आपकी हो सकती है।" />}
+          ListEmptyComponent={<Empty title={t('noPosts')} hint={t('noPostsHint')} />}
           renderItem={({ item }) => (
             <View style={styles.card}>
               <View style={styles.row}>
@@ -214,7 +220,7 @@ export default function FeedScreen() {
                     <Text style={styles.name}>{item.author.displayName}</Text>
                     {item.author.verified ? <Tick tier={item.author.verifiedTier} size={12} /> : null}
                   </View>
-                  <Text style={type.caption}>{relative(item.createdAt)}</Text>
+                  <Text style={type.caption}>{relative(item.createdAt, t)}</Text>
                 </View>
               </View>
               <Text style={styles.body}>{item.body}</Text>
@@ -251,7 +257,7 @@ export default function FeedScreen() {
                 style={styles.superfan}
               >
                 <Text style={styles.superfanTitle}>👑 {room.name}</Text>
-                <Text style={styles.superfanHint}>आपके सब्सक्राइब्ड चैटरूम · खोलें →</Text>
+                <Text style={styles.superfanHint}>{t('superfanSubscribed')}</Text>
               </Pressable>
             ))}
           {rooms
@@ -269,7 +275,7 @@ export default function FeedScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.name}>{room.name}</Text>
                     <Text style={type.caption} numberOfLines={1}>
-                      {room.lastMessage?.body ?? room.description ?? 'नई बातचीत शुरू करें'}
+                      {room.lastMessage?.body ?? room.description ?? t('startConversation')}
                     </Text>
                   </View>
                   {room.unreadCount > 0 ? (
@@ -280,17 +286,14 @@ export default function FeedScreen() {
                 </View>
               </Pressable>
             ))}
-          {rooms.length === 0 ? <Empty title="कोई बातचीत नहीं" /> : null}
+          {rooms.length === 0 ? <Empty title={t('noChats')} /> : null}
           <Link href="/membership" asChild>
             <Pressable style={styles.superfan}>
-              <Text style={styles.superfanTitle}>💎 मेंबरशिप लें</Text>
-              <Text style={styles.superfanHint}>सिल्वर · गोल्ड · डायमंड टिक और सुपरफैन एक्सेस</Text>
+              <Text style={styles.superfanTitle}>💎 {t('getMembership')}</Text>
+              <Text style={styles.superfanHint}>{t('membershipCtaHint')}</Text>
             </Pressable>
           </Link>
-          <Text style={type.caption}>
-            संदेश निजी हैं — सिर्फ़ आप और सामने वाला पढ़ सकता है। प्राइवेसी सेटिंग से तय करें कि आपको कौन
-            संदेश भेज सकता है।
-          </Text>
+          <Text style={type.caption}>{t('messagesPrivacyNote')}</Text>
           {user ? null : null}
         </ScrollView>
       )}

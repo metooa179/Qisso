@@ -3,6 +3,7 @@ import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Link, useFocusEffect, useRouter } from 'expo-router';
 import { api, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
+import { usePrefs } from '../src/prefs';
 import { relativeDate } from '../src/format';
 import { Button, Empty, ErrorNote, Loading } from '../src/ui';
 import { colors, radius, space, type } from '../src/theme';
@@ -11,6 +12,7 @@ type LibraryItem = Awaited<ReturnType<typeof api.library>>[number];
 
 export default function LibraryScreen() {
   const { user, loading: authLoading } = useAuth();
+  const { t } = usePrefs();
   const router = useRouter();
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [error, setError] = useState('');
@@ -45,8 +47,8 @@ export default function LibraryScreen() {
   if (!user) {
     return (
       <View style={styles.center}>
-        <Empty title="लाइब्रेरी के लिए साइन इन करें" hint="पढ़ना शुरू की हुई कहानियाँ यहाँ मिलेंगी।" />
-        <Button label="साइन इन" onPress={() => router.push('/login')} />
+        <Empty title={t('librarySignInTitle')} hint={t('librarySignInHint')} />
+        <Button label={t('signIn')} onPress={() => router.push('/login')} />
       </View>
     );
   }
@@ -59,7 +61,7 @@ export default function LibraryScreen() {
         contentContainerStyle={styles.list}
         ListHeaderComponent={error ? <ErrorNote message={error} /> : null}
         ListEmptyComponent={
-          <Empty title="अभी कुछ नहीं पढ़ा" hint="कोई कहानी खोलकर पढ़ना शुरू करें।" />
+          <Empty title={t('libraryEmptyTitle')} hint={t('libraryEmptyHint')} />
         }
         renderItem={({ item }) => (
           <Link
@@ -76,7 +78,7 @@ export default function LibraryScreen() {
                   {item.lastChapter.title} · {relativeDate(item.lastReadAt)}
                 </Text>
               </View>
-              <Text style={styles.resume}>जारी रखें →</Text>
+              <Text style={styles.resume}>{t('resumeCta')}</Text>
             </Pressable>
           </Link>
         )}
