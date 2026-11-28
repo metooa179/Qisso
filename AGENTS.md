@@ -345,3 +345,9 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 - Deployment is `docker-compose.yml` (Postgres + API + nginx-served web). The API image flips the
   Prisma provider at boot from `DB_PROVIDER`, so `dist/server.js` must stay the build output —
   `apps/api/tsconfig.build.json` emits from `src/` only, while `tsconfig.json` stays wide for tests.
+
+## Local dev servers (as run in this workspace)
+- API: `npm run build -w @qisso/api` then `cd apps/api && node dist/server.js` (reads `apps/api/.env`, listens on :4000). Code changes need a rebuild + restart; there is no watcher.
+- Web preview: `VITE_API_PROXY=http://127.0.0.1:4000 npm run preview -w @qisso/web -- --port 12002 --host 127.0.0.1`
+- Move the API port and remember to repoint the preview proxy if you move the API; a stale proxy shows up as HTTP 500 on `POST /api/*`.
+- Seeded logins use password `qisso12345` (`pathak@qisso.app` = READER/en, `lekhak@qisso.app` = WRITER/hi). API tests use their own `test.db` with `chatuser@example.com` / `password123`.
