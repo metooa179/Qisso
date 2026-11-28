@@ -210,6 +210,17 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   No JSX carries Hindi literals any more. The only Devanagari left in `apps/web/src` is the Hindi
   half of `Legal.tsx`'s two documents (a page switches whole documents on locale, it is not keyed)
   and the hi entries of `SHORT_WHEN` / `RELATIVE_DATE`.
+- **Every mobile screen goes through `t()` too**: login, home, feed, library, reader, story,
+  write, chat room, notifications, coins, wallet, membership, `GiftSheet` and `settings.tsx`.
+  `apps/mobile/src/prefs.tsx` holds the pickers' state; the interface chooser sits on the login
+  screen and the home hero, and `settings.tsx` carries both pickers plus the content language.
+  Dates go through `dateLocale()` in `apps/mobile/src/format.ts` so a Hindi screen prints Hindi
+  month names and digits. Copy that must be Devanagari in both languages is listed in
+  `HINDI_BY_DESIGN` in `apps/api/test/i18n.test.ts`; anything else in `apps/mobile` that scans as
+  Devanagari fails the suite.
+- `expo start --web` / `expo export --platform web` needs `query-string@7` in the dependency tree
+  (expo-router calls its `stringify`; v9 exports nothing compatible). It is declared in
+  `apps/mobile/package.json`, so keep it on v7.
 - Server-sent messages (notifications, `ApiError.message`, snackbars relayed from the API) are
   still Hindi only — a separate job, and the reason `errorMessage()` can echo Hindi on an English
   screen. Client-side copy that used to ride along with them is now keyed: `genericError`,

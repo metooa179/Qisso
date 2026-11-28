@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Link, useRouter } from 'expo-router';
+import { Link, useRouter, type Href } from 'expo-router';
 import { LANGUAGES, type StorySummary } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
@@ -74,13 +74,13 @@ export default function DiscoverScreen() {
             </ScrollView>
             {user ? (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space(2) }}>
-                {[
+                {([
                   { href: '/write', label: t('write') },
                   { href: '/feed', label: t('updates') },
                   { href: '/library', label: t('library') },
                   { href: '/coins', label: t('coins') },
                   { href: '/wallet', label: t('earnings') },
-                ].map((action) => (
+                ] satisfies { href: Href; label: string }[]).map((action) => (
                   <Pressable key={action.href} onPress={() => router.push(action.href)} style={styles.action}>
                     <Text style={styles.actionText}>{action.label}</Text>
                   </Pressable>
