@@ -122,6 +122,9 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   (`badgeCapability()` in `routes/admin.ts`, applied to both `/verify` and the user PATCH).
 - Any `findMany` on a user-controlled list needs a `take` (see `/me/stories` limit+cursor,
   the admin order ledger, and the CSV exports' `EXPORT_ROW_LIMIT`).
+- Payout money-out is guarded by the UPDATE, not by a prior read: markPayoutPaid claims
+  `status != PAID` in one statement and 409s if it lost, so a second closer cannot replace the UTR
+  the bank will honour. Same shape as claimRefund.
 - Payout rail recipients are long-lived: `PayoutAccount.railContactId/railFundAccountId` hold the
   RazorpayX ids and `railBankFingerprint` (sha256 of ifsc|account) decides whether the fund account
   is still current. Never create a contact per payout — `transferToBank` takes the stored ids and

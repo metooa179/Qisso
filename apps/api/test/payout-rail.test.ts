@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { config } from '../src/config.js';
 import { encrypt } from '../src/lib/crypto.js';
 import { prisma } from '../src/lib/db.js';
-import { executePayout } from '../src/services/payouts.js';
+import { executePayout, markPayoutPaid } from '../src/services/payouts.js';
 import { makeApp, registerUser, resetDb, type TestUser } from './helpers.js';
 
 /**
@@ -129,5 +129,35 @@ describe('payout rail recipients', () => {
       where: { authorId: writer.id },
     });
     expect(stored.railFundAccountId).toBe('/fund_accounts/id4');
+  });
+
+  it('keeps one closing reference when two people close the same payout', async () => {
+    const writer = await registerUser(app, { role: 'WRITER' });
+    const admin = await registerUser(app);
+    await prisma.user.update({ where: { id: admin.id }, data: { role: 'ADMIN' } });
+    const payout = await queuePayout(writer, 500, 'HDFC0001234');
+
+    // Both closers read REQUESTED before either writes, which is the race the ops
+    // console used to lose: the slower UTR silently replaced the faster one.
+    const outcomes = await Promise.allSettled([
+      markPayoutPaid(payout.id, 'UTR-AAA-111'),
+      markPayoutPaid(payout.id, 'UTR-BBB-222'),
+    ]);
+    const winners = outcomes.filter((o) => o.status === 'fulfilled').length;
+    expect(winners).toBe(1);
+
+    const stored = await prisma.payoutRequest.findUniqueOrThrow({ where: { id: payout.id } });
+    expect(['UTR-AAA-111', 'UTR-BBB-222']).toContain(stored.utr);
+
+    const second = await app.inject({
+      method: 'POST',
+      url: `/admin/payouts/${payout.id}/pay`,
+      headers: admin.auth,
+      payload: { utr: 'UTR-CCC-333' },
+    });
+    expect(second.statusCode).toBe(409);
+    expect((await prisma.payoutRequest.findUniqueOrThrow({ where: { id: payout.id } })).utr).toBe(
+      stored.utr,
+    );
   });
 });

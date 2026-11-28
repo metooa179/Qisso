@@ -1,6 +1,8 @@
 import { PAYOUT, isPayoutDay } from '@qisso/shared';
 import { bankAccountFingerprint, decrypt } from '../lib/crypto.js';
 import { prisma } from '../lib/db.js';
+import { conflict } from '../lib/errors.js';
+import { withDbRetry } from '../lib/retry.js';
 import { alert, captureError } from '../lib/observability.js';
 import { availableAuthorCoins } from './coins.js';
 import { payoutRailConfigured, transferToBank } from './payoutTransfer.js';
@@ -237,10 +239,20 @@ export async function executePayout(payoutId: string): Promise<ExecuteResult> {
   }
 }
 
-/** Ops closes a manual transfer once the bank reference exists. */
+/**
+ * Ops closes a manual transfer once the bank reference exists. The condition lives
+ * in the UPDATE, so a second person closing the same payout cannot replace the UTR
+ * that the bank is actually going to honour.
+ */
 export async function markPayoutPaid(payoutId: string, utr: string) {
-  return prisma.payoutRequest.update({
-    where: { id: payoutId },
-    data: { status: 'PAID', utr, provider: 'manual', processedAt: new Date() },
-  });
+  const claimed = await withDbRetry(() =>
+    prisma.payoutRequest.updateMany({
+      where: { id: payoutId, status: { not: 'PAID' } },
+      data: { status: 'PAID', utr, provider: 'manual', processedAt: new Date() },
+    }),
+  );
+  if (claimed.count === 0) {
+    throw conflict('already_paid', 'This payout is already marked paid, with a different reference');
+  }
+  return prisma.payoutRequest.findUniqueOrThrow({ where: { id: payoutId } });
 }
