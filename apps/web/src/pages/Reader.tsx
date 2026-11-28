@@ -357,7 +357,7 @@ export function Reader() {
               <p className="text-xs uppercase tracking-[0.22em]" style={{ color: 'var(--reader-muted)' }}>
                 {t('chapter')} {chapter.index}
               </p>
-              <h1 className="mt-2 font-display text-3xl">{chapter.title}</h1>
+              <h1 className="mt-2 break-words font-display text-3xl">{chapter.title}</h1>
               <div className="mx-auto mt-5 h-px w-16" style={{ background: 'var(--reader-rule)' }} />
             </header>
 
@@ -552,7 +552,7 @@ export function Reader() {
                       {t('shareStoryHint')}
                     </p>
                   </div>
-                  <div className="mt-3 flex items-center gap-2">
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
                     <a
                       href={`https://wa.me/?text=${encodeURIComponent(`${chapter.storyTitle} — ${shareUrl}`)}`}
                       target="_blank"

@@ -129,6 +129,10 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   RazorpayX ids and `railBankFingerprint` (sha256 of ifsc|account) decides whether the fund account
   is still current. Never create a contact per payout — `transferToBank` takes the stored ids and
   returns the ones to save.
+- Reader layout: `.reader-body` uses `white-space: pre-wrap` (author line breaks) plus
+  `overflow-wrap: anywhere`, because a single long word or URL otherwise stretches the whole page
+  past the phone width. Any new author-controlled text block needs the same guard, and rows of
+  chips/buttons need `flex-wrap`.
 - CSV exports are a code-execution surface: `cell()` in `adminFinance.ts` quotes, doubles quotes, and
   prefixes `'` on text starting with `= + - @ tab CR`, because writer display names land in a finance
   machine's spreadsheet. Numbers skip the guard so amounts stay numeric.

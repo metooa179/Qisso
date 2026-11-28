@@ -155,6 +155,9 @@
   font-size: var(--reader-font, 19px);
   line-height: 1.85;
   white-space: pre-wrap;
+  /* `pre-wrap` only breaks at spaces, so one long URL or unbroken word used to stretch
+     the whole page past the phone's width. Break inside the token instead. */
+  overflow-wrap: anywhere;
 }
 
 .reader-body p + p {
