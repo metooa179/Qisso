@@ -32,7 +32,7 @@ import { parse } from '../lib/http.js';
 import { captureError } from '../lib/observability.js';
 import { audit } from '../lib/admin.js';
 import { isSuspended } from '../lib/auth.js';
-import { generateTotpSecret, otpauthUrl, verifyTotp } from '../lib/totp.js';
+import { generateTotpSecret, otpauthUrl, totpMatchedStep, verifyTotp } from '../lib/totp.js';
 import { toPublicUser } from '../lib/serialize.js';
 import { hashToken, numericCode, opaqueToken } from '../lib/tokens.js';
 import { sendPasswordResetMail, sendVerificationMail } from '../services/mail.js';
@@ -100,17 +100,34 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
     // Two-factor is checked only after the password, so a wrong password never
     // reveals that an account has 2FA on.
+    let twoFactorStep: number | null = null;
     if (user.totpEnabledAt && user.totpSecret) {
       if (!input.code) {
         throw new AppError(401, 'totp_required', 'Enter the 6-digit code from your authenticator app');
       }
       const secret = decrypt(JSON.parse(user.totpSecret) as EncryptedValue);
-      if (!verifyTotp(secret, input.code)) {
+      twoFactorStep = totpMatchedStep(secret, input.code);
+      if (twoFactorStep === null) {
         throw new AppError(401, 'totp_invalid', 'That code is not valid right now');
       }
     }
 
-    await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+    if (twoFactorStep !== null) {
+      // Burning the step is what stops a replay: the guard has to be the update
+      // itself, because two logins racing would both pass a read-then-write check.
+      const burnt = await prisma.user.updateMany({
+        where: {
+          id: user.id,
+          OR: [{ totpLastStep: null }, { totpLastStep: { lt: twoFactorStep } }],
+        },
+        data: { totpLastStep: twoFactorStep, lastLoginAt: new Date() },
+      });
+      if (burnt.count === 0) {
+        throw new AppError(401, 'totp_replayed', 'That code was already used. Wait for the next one.');
+      }
+    } else {
+      await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+    }
     if (['ADMIN', 'MODERATOR', 'FINANCE', 'SUPPORT'].includes(user.role)) {
       await audit(user.id, 'ADMIN_LOGIN', 'USER', user.id, { role: user.role });
     }
@@ -137,7 +154,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     const secret = generateTotpSecret();
     await prisma.user.update({
       where: { id: auth.id },
-      data: { totpSecret: JSON.stringify(encrypt(secret)) },
+      data: { totpSecret: JSON.stringify(encrypt(secret)), totpLastStep: null },
     });
     return { secret, otpauthUrl: otpauthUrl(secret, existing.email) };
   });
@@ -173,7 +190,12 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
     await prisma.user.update({
       where: { id: user.id },
-      data: { totpSecret: null, totpEnabledAt: null, sessionVersion: { increment: 1 } },
+      data: {
+        totpSecret: null,
+        totpEnabledAt: null,
+        totpLastStep: null,
+        sessionVersion: { increment: 1 },
+      },
     });
     await audit(user.id, 'TOTP_DISABLED', 'USER', user.id, {});
     return { twoFactorEnabled: false };

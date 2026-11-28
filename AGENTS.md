@@ -115,6 +115,10 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   after writing large files.
 - `ALLOW_DEV_PAYMENTS` gates `POST /payments/dev-capture` and the order-less `POST /membership`
   shortcut; keep it off in production.
+- 2FA codes are single-use: login burns the matched TOTP step through a conditional
+  `updateMany` on `User.totpLastStep`, so the same six digits and anything from the drift window
+  before them fail with 401 `totp_replayed`. Use `totpMatchedStep()` from `lib/totp.ts` when you
+  need the step; `verifyTotp()` is only for the password-guarded disable/verify paths.
 - Refunds are claim-first: `apps/api/src/routes/adminFinance.ts` flips the order PAID → REFUNDING
   with one conditional `updateMany` *before* calling the rail, and the rail call carries
   `X-Razorpay-Idempotency-Key`. A stale REFUNDING claim (10 min) may be retried; failures release

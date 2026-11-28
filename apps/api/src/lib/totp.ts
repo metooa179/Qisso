@@ -62,20 +62,31 @@ export function totpCode(secret: string, at = Date.now()): string {
 }
 
 /**
- * Accepts the current step plus one either side, which covers clock drift and the
- * ten seconds a user spends copying the code out of their authenticator.
+ * The step a submitted code belongs to, or null when it matches neither the
+ * current step nor one either side. Callers burn the returned step so the same
+ * six digits cannot be used twice (see `totpLastStep` on the user).
  */
-export function verifyTotp(secret: string, code: string, at = Date.now()): boolean {
+export function totpMatchedStep(secret: string, code: string, at = Date.now()): number | null {
   const trimmed = code.trim();
-  if (!/^[0-9]{6}$/.test(trimmed)) return false;
+  if (!/^[0-9]{6}$/.test(trimmed)) return null;
   const key = base32Decode(secret);
   const step = Math.floor(at / 1000 / STEP_SECONDS);
   const expected = Buffer.from(trimmed);
   for (let drift = -1; drift <= 1; drift += 1) {
     const candidate = Buffer.from(hotp(key, step + drift));
-    if (candidate.length === expected.length && timingSafeEqual(candidate, expected)) return true;
+    if (candidate.length === expected.length && timingSafeEqual(candidate, expected)) {
+      return step + drift;
+    }
   }
-  return false;
+  return null;
+}
+
+/**
+ * Accepts the current step plus one either side, which covers clock drift and the
+ * ten seconds a user spends copying the code out of their authenticator.
+ */
+export function verifyTotp(secret: string, code: string, at = Date.now()): boolean {
+  return totpMatchedStep(secret, code, at) !== null;
 }
 
 /** The otpauth:// URI an authenticator app scans. */

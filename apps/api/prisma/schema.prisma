@@ -32,6 +32,8 @@ model User {
   /// Base32 TOTP secret, AES-encrypted. Only admins and moderators enrol.
   totpSecret          String?
   totpEnabledAt       DateTime?
+  /** Last TOTP step already spent, so a code cannot be replayed inside its window. */
+  totpLastStep        Int?
   lastLoginAt         DateTime?
   /// Set once the address is confirmed through the mail link.
   emailVerifiedAt     DateTime?
