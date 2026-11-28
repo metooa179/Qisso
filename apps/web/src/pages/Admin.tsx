@@ -28,7 +28,7 @@ import {
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { usePrefs } from '../lib/prefs';
-import { categoryLabel, compactNumber, languageLabel, relativeDate, rupees } from '../lib/format';
+import { PLACEMENT_LABEL, categoryLabel, compactNumber, languageLabel, relativeDate, rupees } from '../lib/format';
 
 type Tab =
   | 'overview'
@@ -65,13 +65,6 @@ const TABS: Array<{ id: Tab; key: StringKey; icon: IconName; capability: AdminCa
   { id: 'ads', key: 'tabAds', icon: 'chart', capability: 'FINANCE' },
   { id: 'system', key: 'tabSystem', icon: 'settings', capability: 'SYSTEM' },
 ];
-
-const PLACEMENT_LABEL: Record<string, StringKey> = {
-  'list-banner': 'placementListBanner',
-  'story-sidebar': 'placementStorySidebar',
-  'chapter-end': 'placementChapterEnd',
-  interstitial: 'placementInterstitial',
-};
 
 const PAYOUT_LABEL: Record<string, StringKey> = {
   REQUESTED: 'payoutStateRequested',

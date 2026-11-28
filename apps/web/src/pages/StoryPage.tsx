@@ -183,7 +183,7 @@ export function StoryPage() {
     if (!story) return;
     const target =
       window.prompt(
-        `किस भाषा में अनुवाद चाहिए? (${CONTENT_LANGUAGES.filter((l) => l.code !== story.language)
+        `${t('translatePrompt')} (${CONTENT_LANGUAGES.filter((l) => l.code !== story.language)
           .map((l) => l.code)
           .slice(0, 6)
           .join(', ')} …)`,
@@ -198,7 +198,7 @@ export function StoryPage() {
       const fresh = await api.storyTranslations(story.id);
       setTranslations(fresh);
       setTranslation(target.trim());
-      setNotice('अनुवाद तैयार है।');
+      setNotice(t('translationReady'));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -308,9 +308,9 @@ export function StoryPage() {
               className="field ml-auto w-auto py-1 text-xs"
               value={translation}
               onChange={(e) => setTranslation(e.target.value)}
-              aria-label="अनुवाद की भाषा"
+              aria-label={t('translationLanguageAria')}
             >
-              <option value="">{languageLabel(story.language)} (मूल)</option>
+              <option value="">{languageLabel(story.language)} {t('originalLabel')}</option>
               {translations.story.map((row) => (
                 <option key={row.locale} value={row.locale}>
                   {languageLabel(row.locale)}
@@ -324,7 +324,7 @@ export function StoryPage() {
               disabled={translating}
               className="btn-quiet px-2 py-1 text-[11px]"
             >
-              <Icon name="globe" size={13} /> अनुवाद जोड़ें
+              <Icon name="globe" size={13} /> {t('addTranslation')}
             </button>
           )}
         </div>
@@ -333,7 +333,7 @@ export function StoryPage() {
         </p>
         {pickedTranslation && (
           <p className="mt-1 text-[10px] text-ink-500">
-            मशीनी अनुवाद · {pickedTranslation.provider} · {t('summary')}
+            {t('machineTranslation')} · {pickedTranslation.provider} · {t('summary')}
           </p>
         )}
         <button

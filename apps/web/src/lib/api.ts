@@ -1,4 +1,5 @@
-import { QissoClient } from '@qisso/shared';
+import { QissoClient, t } from '@qisso/shared';
+import { uiLocale } from './format';
 
 export const TOKEN_KEY = 'qisso.token';
 
@@ -28,5 +29,5 @@ export function errorMessage(error: unknown): string {
   if (error && typeof error === 'object' && 'message' in error) {
     return String((error as { message: unknown }).message);
   }
-  return 'कुछ गड़बड़ हो गई';
+  return t(uiLocale(), 'genericError');
 }

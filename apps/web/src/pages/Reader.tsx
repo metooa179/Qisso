@@ -345,8 +345,7 @@ export function Reader() {
         {error && <Alert>{error}</Alert>}
         {offlineCopy && (
           <Alert tone="info">
-            ऑफ़लाइन कॉपी दिख रही है — इस डिवाइस में सहेजा गया पाठ। इंटरनेट लौटने पर ताज़ा संस्करण
-            खुद आ जाएगा।
+            {t('offlineCopyNotice')}
           </Alert>
         )}
         {!chapter && !error && <Spinner />}

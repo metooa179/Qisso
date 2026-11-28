@@ -10,6 +10,7 @@ import { Icon, type IconName } from './Icon';
 import { Spinner } from './UI';
 import { api, errorMessage } from '../lib/api';
 import { usePrefs } from '../lib/prefs';
+import { stickerLabel } from '../lib/format';
 
 /**
  * Support stickers ("प्रोत्साहन"): the reader pays the sticker price in coins and
@@ -133,7 +134,7 @@ export function GiftSheet({
                           {gift.supporter.displayName}
                         </span>
                         <span className="block truncate text-[11px] text-ink-500">
-                          {gift.label ?? ''} {gift.message ? `· ${gift.message}` : ''}
+                          {stickerLabel(gift.giftId, gift.label)} {gift.message ? `· ${gift.message}` : ''}
                         </span>
                       </span>
                       <span className="flex items-center gap-1 text-xs text-ink-600">
@@ -176,7 +177,7 @@ export function GiftSheet({
                           style={{ color: option.tone }}
                         />
                         <span className="absolute inset-x-1 bottom-1 truncate text-center text-[9px] font-medium text-ink-700">
-                          {option.label}
+                          {stickerLabel(option.id)}
                         </span>
                         {active && (
                           <span className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full bg-saffron-500 text-[11px] font-bold text-night-950">

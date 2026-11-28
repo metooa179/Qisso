@@ -3,6 +3,9 @@
  * story pages stay light, and the promise resolves only once Razorpay hands the
  * signed payment back to us.
  */
+import { t } from '@qisso/shared';
+import { uiLocale } from './format';
+
 const CHECKOUT_SRC = 'https://checkout.razorpay.com/v1/checkout.js';
 
 export interface RazorpayPayment {
@@ -71,7 +74,7 @@ export async function openCheckout(
 ): Promise<RazorpayPayment> {
   const ready = await loadRazorpay();
   if (!ready || !window.Razorpay) {
-    throw new Error('Razorpay चेकआउट लोड नहीं हो सका — कनेक्शन जाँचें।');
+    throw new Error(t(uiLocale(), 'razorpayLoadFailed'));
   }
 
   return new Promise<RazorpayPayment>((resolve, reject) => {
@@ -84,7 +87,7 @@ export async function openCheckout(
       },
       handler: (payment) => {
         if (!payment?.razorpay_payment_id || !payment.razorpay_signature) {
-          reject(new Error('भुगतान की पुष्टि नहीं मिली।'));
+          reject(new Error(t(uiLocale(), 'paymentNotConfirmed')));
           return;
         }
         resolve(payment);
@@ -93,7 +96,7 @@ export async function openCheckout(
 
     checkout.on('payment.failed', (response) => {
       const error = (response as { error?: { description?: string } }).error;
-      reject(new Error(error?.description ?? 'भुगतान असफल रहा।'));
+      reject(new Error(error?.description ?? t(uiLocale(), 'paymentFailed')));
     });
 
     checkout.open();

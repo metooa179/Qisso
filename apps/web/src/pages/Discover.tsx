@@ -211,8 +211,8 @@ export function Discover() {
           {tab === 'categories' && featured.length > 0 && (
             <section>
               <div className="flex items-baseline justify-between">
-                <h2 className="font-display text-base font-semibold text-ink-900">एडिटर्स की पसंद</h2>
-                <span className="text-[11px] text-ink-500">{featured.length} कहानियाँ</span>
+                <h2 className="font-display text-base font-semibold text-ink-900">{t('editorsPicks')}</h2>
+                <span className="text-[11px] text-ink-500">{featured.length} {t('storiesCount')}</span>
               </div>
               <div className="no-scrollbar -mx-3 mt-2 flex gap-3 overflow-x-auto px-3 pb-1 sm:mx-0 sm:px-0">
                 {featured.map((story) => (

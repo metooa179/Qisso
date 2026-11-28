@@ -204,13 +204,23 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   string table, never build sentences by concatenating translated fragments.
 - The hi and en tables must carry the same key set (`apps/api/test/i18n.test.ts`). A key added to one
   block only fails the suite.
-- Migrated to `t()` so far: Layout chrome, SupportBot, Home (Discover), Feed, Library,
+- Every web page goes through `t()`: Layout chrome, SupportBot, Home (Discover), Feed, Library,
   Notifications, Profile, Wallet, Settings, Auth, Reader, StoryPage, Membership, Account,
-  WriterDashboard, StoryEditor, Admin (page + `AdminPanels.tsx`), 404. Still hard-code Hindi copy:
-  Dashboard, Chat, Legal, GiftSheet — migrate one page per change, adding the hi and en keys
-  together.
+  WriterDashboard, StoryEditor, Admin (page + `AdminPanels.tsx`), Dashboard, Chat, GiftSheet, 404.
+  No JSX carries Hindi literals any more. The only Devanagari left in `apps/web/src` is the Hindi
+  half of `Legal.tsx`'s two documents (a page switches whole documents on locale, it is not keyed)
+  and the hi entries of `SHORT_WHEN` / `RELATIVE_DATE`.
+- Server-sent messages (notifications, `ApiError.message`, snackbars relayed from the API) are
+  still Hindi only — a separate job, and the reason `errorMessage()` can echo Hindi on an English
+  screen. Client-side copy that used to ride along with them is now keyed: `genericError`,
+  `razorpayLoadFailed`, `paymentNotConfirmed`, `paymentFailed`.
 - Admin's tab list, ad-placement names and payout states are `StringKey`s in lookup records, not
-  strings: `t(item.key)`, `t(PLACEMENT_LABEL[placement])`.
+  strings: `t(item.key)`, `t(PLACEMENT_LABEL[placement])`. `PLACEMENT_LABEL` lives in
+  `lib/format.ts` because the author dashboard needs the same names.
+- Support stickers and categories carry a Hindi `label` next to an `english` one and are read
+  through `stickerLabel()` / `categoryLabel()` — `GIFT_STICKERS` rows are never rendered raw. A
+  stored gift keeps the Hindi `label` it was sent with, so the supporters list looks the sticker up
+  by `giftId` and only falls back to that snapshot.
 - Chat rooms carry `canRead`: false for a SUPERFAN room the viewer holds no active membership
   for. The API refuses its message list *and* its last-message preview, and the web page shows the
   membership door instead of a composer. Membership is the perk for reading, not just writing.

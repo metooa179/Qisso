@@ -1,10 +1,22 @@
-import { CATEGORIES, ECONOMY, LANGUAGES, type Locale } from '@qisso/shared';
+import {
+  CATEGORIES,
+  ECONOMY,
+  LANGUAGES,
+  findGiftSticker,
+  type Locale,
+  type StringKey,
+} from '@qisso/shared';
 
 let labelLocale: Locale = 'en';
 
 /** Category names are the one label set that does not go through `t()`. */
 export function setLabelLocale(locale: Locale) {
   labelLocale = locale;
+}
+
+/** Modules without React context (fetch and checkout errors) read the locale from here. */
+export function uiLocale(): Locale {
+  return labelLocale;
 }
 
 export function languageLabel(code: string): string {
@@ -16,6 +28,21 @@ export function categoryLabel(slug: string): string {
   if (!category) return slug;
   return labelLocale === 'hi' ? category.label : category.english;
 }
+
+/** Support stickers carry a Hindi label and an English one, like categories. */
+export function stickerLabel(id: string | null, fallback?: string | null): string {
+  const sticker = id ? findGiftSticker(id) : undefined;
+  if (!sticker) return fallback ?? '';
+  return labelLocale === 'hi' ? sticker.label : sticker.english;
+}
+
+/** Ad placements, shared by the dashboard and the admin ads tab. */
+export const PLACEMENT_LABEL: Record<string, StringKey> = {
+  'list-banner': 'placementListBanner',
+  'story-sidebar': 'placementStorySidebar',
+  'chapter-end': 'placementChapterEnd',
+  interstitial: 'placementInterstitial',
+};
 
 export function rupees(paise: number): string {
   return `₹${(paise / 100).toFixed(0)}`;

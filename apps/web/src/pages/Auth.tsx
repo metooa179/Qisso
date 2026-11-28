@@ -336,7 +336,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
                   onChange={(event) => setTotpCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
                   inputMode="numeric"
                   autoComplete="one-time-code"
-                  placeholder="ऑथेंटिकेटर का 6 अंकों का कोड"
+                  placeholder={t('totpCodePlaceholder')}
                   className="w-full rounded-xl border border-white/20 bg-black/30 px-3 py-3 tracking-[0.4em] text-sm text-white outline-none placeholder:tracking-normal placeholder:text-white/30"
                   required
                 />

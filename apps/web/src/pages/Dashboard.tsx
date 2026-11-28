@@ -7,13 +7,7 @@ import { usePrefs } from '../lib/prefs';
 import { Icon } from '../components/Icon';
 import { Alert, EmptyState, Spinner } from '../components/UI';
 import { VerifiedBadge } from '../components/VerifiedBadge';
-
-const PLACEMENT_LABELS: Record<string, string> = {
-  'list-banner': 'लिस्ट बैनर',
-  'story-sidebar': 'स्टोरी साइडबार',
-  'chapter-end': 'चैप्टर एंड',
-  interstitial: 'इंटरस्टिशियल',
-};
+import { PLACEMENT_LABEL } from '../lib/format';
 
 function Kpi({
   label,
@@ -50,6 +44,7 @@ function Kpi({
 
 /** Grouped bar chart: shares and comments per day for the last two weeks. */
 function DailyChart({ rows }: { rows: AuthorAnalytics['daily'] }) {
+  const { t } = usePrefs();
   const max = Math.max(1, ...rows.map((row) => Math.max(row.shares, row.comments)));
   return (
     <div>
@@ -60,12 +55,12 @@ function DailyChart({ rows }: { rows: AuthorAnalytics['daily'] }) {
               <div
                 className="w-1/2 rounded-t bg-saffron-500/70"
                 style={{ height: `${(row.shares / max) * 100}%`, minHeight: row.shares ? 3 : 0 }}
-                title={`${row.day}: ${row.shares} शेयर`}
+                title={t('chartTooltipShares', { day: row.day, count: row.shares })}
               />
               <div
                 className="w-1/2 rounded-t bg-coral-500/70"
                 style={{ height: `${(row.comments / max) * 100}%`, minHeight: row.comments ? 3 : 0 }}
-                title={`${row.day}: ${row.comments} टिप्पणियाँ`}
+                title={t('chartTooltipComments', { day: row.day, count: row.comments })}
               />
             </div>
             <span className="text-[9px] text-ink-400">{row.day.slice(8)}</span>
@@ -74,10 +69,10 @@ function DailyChart({ rows }: { rows: AuthorAnalytics['daily'] }) {
       </div>
       <div className="mt-2 flex items-center gap-4 text-[11px] text-ink-500">
         <span className="flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-saffron-500" /> शेयर
+          <span className="h-2 w-2 rounded-full bg-saffron-500" /> {t('shares')}
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-coral-500" /> टिप्पणियाँ
+          <span className="h-2 w-2 rounded-full bg-coral-500" /> {t('comments')}
         </span>
       </div>
     </div>
@@ -110,8 +105,8 @@ export function Dashboard() {
   if (!user) {
     return (
       <EmptyState
-        title="डैशबोर्ड के लिए साइन इन करें"
-        hint="व्यूज़, टिप्पणियाँ, शेयर और कमाई आपके खाते से जुड़ी है।"
+        title={t('dashboardSignIn')}
+        hint={t('dashboardSignInHint')}
         action={
           <Link to="/login" className="btn-primary mt-2">
             {t('signIn')}
@@ -136,7 +131,7 @@ export function Dashboard() {
             {user.verified && <VerifiedBadge size={18} tier={user.verifiedTier ?? 'SILVER'} />}
           </h1>
           <p className="mt-1 text-sm text-ink-500">
-            व्यू, टिप्पणी, शेयर और कमाई — एक जगह।
+            {t('dashboardTagline')}
           </p>
         </div>
         <div className="flex gap-2">
@@ -153,47 +148,47 @@ export function Dashboard() {
         <Kpi
           label={t('views')}
           value={totals.views.toLocaleString('en-IN')}
-          hint={`${totals.stories} कहानियों पर`}
+          hint={t('acrossStoriesHint', { count: totals.stories })}
           icon="eye"
           tone="aqua"
         />
         <Kpi
           label={t('comments')}
           value={totals.comments.toLocaleString('en-IN')}
-          hint="कुल टिप्पणियाँ"
+          hint={t('totalCommentsHint')}
           icon="comments"
           tone="coral"
         />
         <Kpi
           label={t('shares')}
           value={totals.shares.toLocaleString('en-IN')}
-          hint="साझा किए जाने की संख्या"
+          hint={t('timesSharedHint')}
           icon="share"
           tone="gold"
         />
         <Kpi
           label={t('likes')}
           value={totals.likes.toLocaleString('en-IN')}
-          hint={`${totals.followers} फ़ॉलोअर`}
+          hint={t('followersHintCount', { count: totals.followers })}
           icon="star"
         />
         <Kpi
-          label="रेटिंग"
+          label={t('rating')}
           value={totals.ratingAverage ? `${totals.ratingAverage} ★` : '—'}
-          hint="पाठकों की औसत रेटिंग"
+          hint={t('ratingHint')}
           icon="star"
           tone="gold"
         />
         <Kpi
           label={t('adImpressions')}
           value={totals.adImpressions.toLocaleString('en-IN')}
-          hint="आपकी कहानियों पर"
+          hint={t('onYourStories')}
           icon="chart"
         />
         <Kpi
           label={t('earnings')}
           value={`₹${totals.revenueCoins}`}
-          hint="लेखक हिस्सा (कॉइन)"
+          hint={t('writerShareCoins')}
           icon="coin"
           tone="coral"
         />
@@ -202,16 +197,16 @@ export function Dashboard() {
       <div className="grid gap-3 lg:grid-cols-3">
         <section className="card p-4 lg:col-span-2">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-ink-900">पिछले 14 दिन</h2>
-            <span className="text-[11px] text-ink-400">शेयर · टिप्पणियाँ</span>
+            <h2 className="text-sm font-semibold text-ink-900">{t('last14Days')}</h2>
+            <span className="text-[11px] text-ink-400">{t('sharesCommentsLegend')}</span>
           </div>
           <DailyChart rows={data.daily} />
         </section>
 
         <section className="card p-4">
-          <h2 className="mb-3 text-sm font-semibold text-ink-900">विज्ञापन प्लेसमेंट</h2>
+          <h2 className="mb-3 text-sm font-semibold text-ink-900">{t('adPlacements')}</h2>
           {data.adPlacements.length === 0 ? (
-            <p className="text-xs text-ink-500">अभी कोई इंप्रेशन दर्ज नहीं हुआ।</p>
+            <p className="text-xs text-ink-500">{t('noAdImpressionsYet')}</p>
           ) : (
             <ul className="space-y-2">
               {data.adPlacements.map((row) => {
@@ -220,7 +215,7 @@ export function Dashboard() {
                   <li key={row.placement}>
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-ink-600">
-                        {PLACEMENT_LABELS[row.placement] ?? row.placement}
+                        {PLACEMENT_LABEL[row.placement] ? t(PLACEMENT_LABEL[row.placement]!) : row.placement}
                       </span>
                       <span className="font-semibold text-ink-900">{row.impressions}</span>
                     </div>
@@ -240,7 +235,7 @@ export function Dashboard() {
 
       <section className="card overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-200 px-4 py-3">
-          <h2 className="text-sm font-semibold text-ink-900">कहानी-वार आंकड़े</h2>
+          <h2 className="text-sm font-semibold text-ink-900">{t('storyWiseStats')}</h2>
           <div className="flex gap-1">
             {(
               [
@@ -262,19 +257,19 @@ export function Dashboard() {
 
         {stories.length === 0 ? (
           <p className="px-4 py-8 text-center text-sm text-ink-500">
-            अभी कोई कहानी प्रकाशित नहीं हुई।
+            {t('noPublishedStoryYet')}
           </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[560px] text-left text-sm">
               <thead className="bg-ink-200/50 text-[11px] uppercase tracking-wider text-ink-400">
                 <tr>
-                  <th className="px-4 py-2 font-semibold">कहानी</th>
+                  <th className="px-4 py-2 font-semibold">{t('storyColumn')}</th>
                   <th className="px-3 py-2 text-right font-semibold">{t('views')}</th>
                   <th className="px-3 py-2 text-right font-semibold">{t('comments')}</th>
                   <th className="px-3 py-2 text-right font-semibold">{t('shares')}</th>
                   <th className="px-3 py-2 text-right font-semibold">{t('likes')}</th>
-                  <th className="px-4 py-2 text-right font-semibold">रेटिंग</th>
+                  <th className="px-4 py-2 text-right font-semibold">{t('rating')}</th>
                 </tr>
               </thead>
               <tbody>
