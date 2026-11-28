@@ -3,9 +3,10 @@ import { adminRefundSchema } from '@qisso/shared';
 import { config } from '../config.js';
 import { audit, requireCapability } from '../lib/admin.js';
 import { prisma } from '../lib/db.js';
-import { conflict, notFound } from '../lib/errors.js';
+import { conflict, notFound, serviceUnavailable } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
 import { alert } from '../lib/observability.js';
+import { isTransientDbError, withDbRetry } from '../lib/retry.js';
 import { payoutRailConfigured, payoutStatus } from '../services/payoutTransfer.js';
 import { financialYear } from '../services/tds.js';
 import { refundPayment } from '../services/razorpay.js';
@@ -35,6 +36,40 @@ const PAYOUT_HEADER = [
   'created_at',
   'processed_at',
 ];
+
+/** How long a refund claim may sit before another attempt may take it over. */
+const REFUND_CLAIM_MS = 10 * 60 * 1000;
+
+/**
+ * Flips PAID → REFUNDING with one conditional statement, so two admins clicking
+ * together cannot both reach the rail. `refundedAt` doubles as the claim stamp
+ * until the refund completes, which lets a crashed attempt be retried safely —
+ * the rail call carries a per-payment idempotency key.
+ */
+async function claimRefund(orderId: string): Promise<boolean> {
+  const staleBefore = new Date(Date.now() - REFUND_CLAIM_MS);
+  const claimed = await withDbRetry(() =>
+    prisma.paymentOrder.updateMany({
+      where: {
+        id: orderId,
+        OR: [{ status: 'PAID' }, { status: 'REFUNDING', refundedAt: { lt: staleBefore } }],
+      },
+      data: { status: 'REFUNDING', refundedAt: new Date() },
+    }),
+  );
+  return claimed.count === 1;
+}
+
+async function releaseRefundClaim(orderId: string): Promise<void> {
+  await prisma.paymentOrder.updateMany({
+    where: { id: orderId, status: 'REFUNDING' },
+    data: { status: 'PAID', refundedAt: null },
+  });
+}
+
+function busy(): never {
+  throw serviceUnavailable('db_busy', 'The ledger is busy right now — retry the refund');
+}
 
 /**
  * Money ops: single orders and refunds, the payout rail's own status, the
@@ -83,19 +118,35 @@ export async function adminFinanceRoutes(app: FastifyInstance): Promise<void> {
     };
   });
 
-  /**
-   * Reverses a paid order. The rail gets the money back first; the coins are only
-   * clawed back out of the wallet, never below zero, and the shortfall is reported.
+    /**
+   * Reverses a paid order. The order is claimed locally before the rail is called,
+   * so a double click refunds once; the money comes back first, and the coins are
+   * only clawed back out of the wallet, never below zero, with the shortfall
+   * reported.
    */
   app.post('/admin/payments/:id/refund', async (req) => {
     const auth = await requireCapability(app, req, 'FINANCE');
     const { id } = req.params as { id: string };
     const input = parse(adminRefundSchema, req.body);
-    const order = await prisma.paymentOrder.findUnique({ where: { id } });
-    if (!order) throw notFound('Order not found');
-    if (order.status === 'REFUNDED') throw conflict('already_refunded', 'This order was already refunded');
-    if (order.status !== 'PAID') throw conflict('not_refundable', 'Only paid orders can be refunded');
 
+    const claimed = await claimRefund(id).catch((error: unknown) => {
+      if (isTransientDbError(error)) busy();
+      throw error;
+    });
+
+    if (!claimed) {
+      const current = await prisma.paymentOrder.findUnique({ where: { id } });
+      if (!current) throw notFound('Order not found');
+      if (current.status === 'REFUNDED') {
+        throw conflict('already_refunded', 'This order was already refunded');
+      }
+      if (current.status === 'REFUNDING') {
+        throw conflict('refund_in_progress', 'A refund for this order is already in flight');
+      }
+      throw conflict('not_refundable', 'Only paid orders can be refunded');
+    }
+
+    const order = await prisma.paymentOrder.findUniqueOrThrow({ where: { id } });
     let refundId: string | null = null;
     if (order.providerPaymentId) {
       try {
@@ -103,9 +154,11 @@ export async function adminFinanceRoutes(app: FastifyInstance): Promise<void> {
           paymentId: order.providerPaymentId,
           amountInPaise: order.amountInPaise,
           reason: input.reason,
+          idempotencyKey: `refund-${order.providerPaymentId}-${order.amountInPaise}`,
         });
         refundId = refund.refundId;
       } catch (error) {
+        await releaseRefundClaim(order.id);
         await alert('Refund failed at the rail', {
           orderId: order.id,
           reason: error instanceof Error ? error.message : 'unknown',
@@ -114,11 +167,15 @@ export async function adminFinanceRoutes(app: FastifyInstance): Promise<void> {
       }
     }
 
-    const result = await prisma.$transaction(async (tx) => {
-      const updated = await tx.paymentOrder.update({
-        where: { id },
+    const result = await withDbRetry(() => prisma.$transaction(async (tx) => {
+      const closed = await tx.paymentOrder.updateMany({
+        where: { id: order.id, status: 'REFUNDING' },
         data: { status: 'REFUNDED', refundedAt: new Date(), refundReason: input.reason },
       });
+      if (closed.count === 0) {
+        throw conflict('refund_state_changed', 'This order is no longer refundable');
+      }
+
       const wallet = await tx.wallet.findUniqueOrThrow({ where: { userId: order.userId } });
       const clawback = Math.min(order.coins, wallet.coinBalance);
       if (clawback > 0) {
@@ -137,7 +194,10 @@ export async function adminFinanceRoutes(app: FastifyInstance): Promise<void> {
           },
         });
       }
-      return { updated, clawback, balance: wallet.coinBalance - clawback };
+      return { clawback, balance: wallet.coinBalance - clawback };
+    })).catch((error: unknown) => {
+      if (isTransientDbError(error)) busy();
+      throw error;
     });
 
     await audit(auth.id, 'PAYMENT_REFUNDED', 'ORDER', order.id, {
@@ -148,8 +208,8 @@ export async function adminFinanceRoutes(app: FastifyInstance): Promise<void> {
     });
 
     return {
-      id: result.updated.id,
-      status: result.updated.status,
+      id: order.id,
+      status: 'REFUNDED' as const,
       coinsClawedBack: result.clawback,
       shortfallCoins: order.coins - result.clawback,
       coinBalance: result.balance,

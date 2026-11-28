@@ -51,12 +51,15 @@ function basicAuth(): string {
 
 /**
  * Returns the money on the payment rail. Without a live key the refund is
- * simulated, so the order row still records who reversed it and why.
+ * simulated, so the order row still records who reversed it and why. The
+ * idempotency key keeps a retried request (a lost response, an admin clicking
+ * again) from opening a second refund on the same payment.
  */
 export async function refundPayment(params: {
   paymentId: string;
   amountInPaise?: number;
   reason: string;
+  idempotencyKey: string;
 }): Promise<{ refundId: string; simulated: boolean }> {
   if (config.razorpay.keyId.startsWith('rzp_test_dev')) {
     return { refundId: `rfnd_local_${randomId(8)}`, simulated: true };
@@ -64,7 +67,11 @@ export async function refundPayment(params: {
 
   const response = await fetch(`https://api.razorpay.com/v1/payments/${params.paymentId}/refund`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: basicAuth() },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: basicAuth(),
+      'X-Razorpay-Idempotency-Key': params.idempotencyKey,
+    },
     body: JSON.stringify({
       ...(params.amountInPaise ? { amount: params.amountInPaise } : {}),
       notes: { reason: params.reason },

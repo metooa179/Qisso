@@ -115,6 +115,11 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   after writing large files.
 - `ALLOW_DEV_PAYMENTS` gates `POST /payments/dev-capture` and the order-less `POST /membership`
   shortcut; keep it off in production.
+- Refunds are claim-first: `apps/api/src/routes/adminFinance.ts` flips the order PAID → REFUNDING
+  with one conditional `updateMany` *before* calling the rail, and the rail call carries
+  `X-Razorpay-Idempotency-Key`. A stale REFUNDING claim (10 min) may be retried; failures release
+  the claim back to PAID. Never move the status write after the rail call — that is the double
+  refund race the audit found.
 - `@fastify/rate-limit` rewrites every 429 body into `{statusCode:429,error:'Too Many Requests'}`,
   which the global error handler turns into a 500 `internal_error`. `buildApp` therefore registers an
   `onSend` hook that restores the `{error:{code:'rate_limited'}}` envelope; keep it above the plugins.
