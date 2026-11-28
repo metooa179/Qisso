@@ -688,6 +688,8 @@ export interface ChatRoomView {
   /** Direct rooms carry the other participant so the list can show their name. */
   peer: PostAuthor | null;
   isMember: boolean;
+  /** False for a superfan room the viewer has no active membership for. */
+  canRead: boolean;
 }
 
 export interface ChatMessageView {

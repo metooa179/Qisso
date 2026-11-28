@@ -12,6 +12,7 @@ import {
 import { api } from './api';
 import { useAuth } from './auth';
 import { setLabelLocale } from './format';
+import { setWhenLocale } from './time';
 
 export type AppTheme = 'dark' | 'light' | 'sepia' | 'ocean' | 'forest' | 'rose';
 
@@ -90,6 +91,7 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setLabelLocale(locale);
+    setWhenLocale(locale);
     document.documentElement.lang = locale;
     document.documentElement.dir = RTL_LOCALES.includes(locale) ? 'rtl' : 'ltr';
     localStorage.setItem(LOCALE_KEY, locale);

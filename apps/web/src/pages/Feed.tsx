@@ -497,7 +497,7 @@ export function Feed() {
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold">{t('superFanRoom')}</span>
-                <span className="block text-[11px] text-white/80">{t('superfanRoomHint')}</span>
+                <span className="block text-[11px] text-white/80">{t(superfanRoom.canRead ? 'superfanRoomHint' : 'superfanRoomLockedHint')}</span>
               </span>
               <Icon name="chevronRight" size={18} />
             </Link>

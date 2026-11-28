@@ -38,7 +38,14 @@ function peerOf(room: RoomRow, viewerId: string) {
   };
 }
 
-async function roomView(room: RoomRow, viewerId: string) {
+async function hasActiveMembership(userId: string): Promise<boolean> {
+  const membership = await prisma.membership.findUnique({ where: { userId } });
+  return Boolean(
+    membership && membership.status === 'ACTIVE' && membership.expiresAt.getTime() > Date.now(),
+  );
+}
+
+async function roomView(room: RoomRow, viewerId: string, activeMember: boolean) {
   const membership = room.members.find((member) => member.userId === viewerId);
   const unreadCount = membership
     ? await prisma.chatMessage.count({
@@ -52,6 +59,7 @@ async function roomView(room: RoomRow, viewerId: string) {
     : 0;
   const last = room.messages[0];
   const peer = peerOf(room, viewerId);
+  const canRead = room.kind !== 'SUPERFAN' || activeMember;
 
   return {
     id: room.id,
@@ -60,7 +68,7 @@ async function roomView(room: RoomRow, viewerId: string) {
     description: room.description,
     memberCount: room.memberCount,
     unreadCount,
-    lastMessage: last
+    lastMessage: canRead && last
       ? {
           body: last.deletedAt ? 'यह संदेश हटा दिया गया' : last.body,
           createdAt: last.createdAt.toISOString(),
@@ -69,6 +77,7 @@ async function roomView(room: RoomRow, viewerId: string) {
       : null,
     peer,
     isMember: Boolean(membership),
+    canRead,
   };
 }
 
@@ -86,13 +95,8 @@ async function assertCanPost(roomId: string, viewerId: string): Promise<void> {
   const room = await prisma.chatRoom.findUnique({ where: { id: roomId } });
   if (!room) throw notFound('Room not found');
 
-  if (room.kind === 'SUPERFAN') {
-    const membership = await prisma.membership.findUnique({ where: { userId: viewerId } });
-    const active =
-      membership &&
-      membership.status === 'ACTIVE' &&
-      membership.expiresAt.getTime() > Date.now();
-    if (!active) throw forbidden('सुपरफैन चैटरूम में लिखने के लिए मेंबरशिप लें');
+  if (room.kind === 'SUPERFAN' && !(await hasActiveMembership(viewerId))) {
+    throw forbidden('सुपरफैन चैटरूम में लिखने के लिए मेंबरशिप लें');
   }
 
   if (room.kind === 'PUBLIC' || room.kind === 'SUPERFAN') {
@@ -118,7 +122,8 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       include: roomInclude,
     });
 
-    return Promise.all(rooms.map((room) => roomView(room, viewer.id)));
+    const activeMember = await hasActiveMembership(viewer.id);
+    return Promise.all(rooms.map((room) => roomView(room, viewer.id, activeMember)));
   });
 
   app.get('/chat/rooms/:id', async (req) => {
@@ -129,7 +134,7 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     if (room.kind === 'DIRECT' && !room.members.some((member) => member.userId === viewer.id)) {
       throw forbidden('This conversation is private');
     }
-    return roomView(room, viewer.id);
+    return roomView(room, viewer.id, await hasActiveMembership(viewer.id));
   });
 
   app.post('/chat/rooms/:id/join', async (req) => {
@@ -141,7 +146,7 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
 
     await assertCanPost(id, viewer.id);
     const updated = await prisma.chatRoom.findUnique({ where: { id }, include: roomInclude });
-    return roomView(updated!, viewer.id);
+    return roomView(updated!, viewer.id, await hasActiveMembership(viewer.id));
   });
 
   app.post('/chat/rooms/:id/leave', async (req) => {
@@ -162,6 +167,9 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     if (!room) throw notFound('Room not found');
     if (room.kind === 'DIRECT' && !room.members.some((member) => member.userId === viewer.id)) {
       throw forbidden('This conversation is private');
+    }
+    if (room.kind === 'SUPERFAN' && !(await hasActiveMembership(viewer.id))) {
+      throw forbidden('सुपरफैन चैटरूम पढ़ने के लिए मेंबरशिप लें');
     }
 
     const messages = await prisma.chatMessage.findMany({
@@ -297,7 +305,7 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       include: roomInclude,
     });
 
-    if (existing) return roomView(existing, viewer.id);
+    if (existing) return roomView(existing, viewer.id, await hasActiveMembership(viewer.id));
 
     const room = await prisma.chatRoom.create({
       data: {
@@ -310,6 +318,6 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     });
 
     reply.code(201);
-    return roomView(room, viewer.id);
+    return roomView(room, viewer.id, await hasActiveMembership(viewer.id));
   });
 }

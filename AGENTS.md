@@ -211,6 +211,11 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   together.
 - Admin's tab list, ad-placement names and payout states are `StringKey`s in lookup records, not
   strings: `t(item.key)`, `t(PLACEMENT_LABEL[placement])`.
+- Chat rooms carry `canRead`: false for a SUPERFAN room the viewer holds no active membership
+  for. The API refuses its message list *and* its last-message preview, and the web page shows the
+  membership door instead of a composer. Membership is the perk for reading, not just writing.
+- Feeds and chat lists stamp time through `formatWhen()` in `apps/web/src/lib/time.ts`; it picks its
+  words from `setWhenLocale()`, wired in `prefs.tsx` next to `setLabelLocale()`.
 - The story editor's category and language `<option>`s read `categoryLabel()` / `languageLabel()`
   from `apps/web/src/lib/format.ts`, not `category.label`, because `CATEGORIES` carries a Hindi
   label next to its English one.

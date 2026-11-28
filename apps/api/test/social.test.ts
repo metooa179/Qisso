@@ -242,6 +242,77 @@ describe('chat', () => {
       payload: { body: 'मैं सुपरफैन हूँ' },
     });
     expect(allowed.statusCode).toBe(201);
+
+    const readable = await app.inject({
+      method: 'GET',
+      url: `/chat/rooms/${room.id}/messages`,
+      headers: reader.auth,
+    });
+    expect(readable.statusCode).toBe(200);
+  });
+
+  it('keeps a superfan room unreadable until the membership is active', async () => {
+    const reader = await registerUser(app);
+    const room = await prisma.chatRoom.create({
+      data: { name: 'सुपरफैन चैटरूम', kind: 'SUPERFAN', memberCount: 0 },
+    });
+    await prisma.chatMessage.create({
+      data: { roomId: room.id, userId: reader.id, body: 'सिर्फ़ मेंबर के लिए' },
+    });
+
+    const view = await app.inject({ method: 'GET', url: `/chat/rooms/${room.id}`, headers: reader.auth });
+    expect((view.json() as { canRead: boolean }).canRead).toBe(false);
+
+    const denied = await app.inject({
+      method: 'GET',
+      url: `/chat/rooms/${room.id}/messages`,
+      headers: reader.auth,
+    });
+    expect(denied.statusCode).toBe(403);
+
+    await app.inject({
+      method: 'POST',
+      url: '/membership',
+      headers: reader.auth,
+      payload: { tier: 'SILVER' },
+    });
+
+    const reopened = await app.inject({ method: 'GET', url: `/chat/rooms/${room.id}`, headers: reader.auth });
+    expect((reopened.json() as { canRead: boolean }).canRead).toBe(true);
+
+    const readable = await app.inject({
+      method: 'GET',
+      url: `/chat/rooms/${room.id}/messages`,
+      headers: reader.auth,
+    });
+    expect(readable.statusCode).toBe(200);
+    expect((readable.json() as Array<{ body: string }>)[0]!.body).toBe('सिर्फ़ मेंबर के लिए');
+  });
+
+  it('never shows another user a direct room, and marks a public room readable', async () => {
+    const outsider = await registerUser(app);
+    const owner = await registerUser(app);
+    const direct = await prisma.chatRoom.create({
+      data: { name: 'निजी बातचीत', kind: 'DIRECT', memberCount: 2 },
+    });
+    await prisma.chatMember.create({ data: { roomId: direct.id, userId: owner.id } });
+    const publicRoom = await prisma.chatRoom.create({
+      data: { name: 'सार्वजनिक', kind: 'PUBLIC', memberCount: 0 },
+    });
+
+    const hidden = await app.inject({
+      method: 'GET',
+      url: `/chat/rooms/${direct.id}/messages`,
+      headers: outsider.auth,
+    });
+    expect(hidden.statusCode).toBe(403);
+
+    const open = await app.inject({
+      method: 'GET',
+      url: `/chat/rooms/${publicRoom.id}`,
+      headers: outsider.auth,
+    });
+    expect((open.json() as { canRead: boolean }).canRead).toBe(true);
   });
 });
 
