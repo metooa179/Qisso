@@ -1,20 +1,22 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CONTENT_LANGUAGES, DEFAULT_LOCALE, SYSTEM_LANGUAGES } from '@qisso/shared';
+import { CONTENT_LANGUAGES, DEFAULT_LOCALE, SYSTEM_LANGUAGES, type StringKey } from '@qisso/shared';
 import { Icon } from '../components/Icon';
 import { Alert, Avatar, EmptyState } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { usePrefs } from '../lib/prefs';
 
 type Gender = 'FEMALE' | 'MALE' | 'OTHER';
 
-const GENDERS: Array<{ id: Gender; label: string }> = [
-  { id: 'FEMALE', label: 'स्त्री' },
-  { id: 'MALE', label: 'पुरुष' },
-  { id: 'OTHER', label: 'Other' },
+const GENDERS: Array<{ id: Gender; key: StringKey }> = [
+  { id: 'FEMALE', key: 'genderFemale' },
+  { id: 'MALE', key: 'genderMale' },
+  { id: 'OTHER', key: 'genderOther' },
 ];
 
 export function Account() {
+  const { t } = usePrefs();
   const { user, loading, refresh, replaceToken, signOut } = useAuth();
   const navigate = useNavigate();
 
@@ -54,10 +56,10 @@ export function Account() {
   if (!user) {
     return (
       <EmptyState
-        title="अकाउंट के लिए साइन इन करें"
+        title={t('accountSignIn')}
         action={
           <Link to="/login" className="btn-primary mt-2">
-            साइन इन
+            {t('signIn')}
           </Link>
         }
       />
@@ -81,7 +83,7 @@ export function Account() {
         gender: gender === '' ? null : gender,
       });
       await refresh();
-      setNotice('अकाउंट सहेजा गया।');
+      setNotice(t('accountSaved'));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -99,7 +101,7 @@ export function Account() {
       replaceToken(result.token);
       setCurrentPassword('');
       setNewPassword('');
-      setNotice('पासवर्ड बदल गया। बाकी डिवाइस साइन आउट हो गए।');
+      setNotice(t('passwordChanged'));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -133,7 +135,7 @@ export function Account() {
       setTotpSecret('');
       setTotpUri('');
       setTotpCode('');
-      setNotice('2FA चालू हो गया। अगली बार साइन इन में कोड माँगा जाएगा।');
+      setNotice(t('twoFactorOn'));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -150,7 +152,7 @@ export function Account() {
       await refresh();
       setTotpPassword('');
       setTotpCode('');
-      setNotice('2FA बंद कर दिया। बाकी डिवाइस साइन आउट हो गए।');
+      setNotice(t('twoFactorOff'));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -166,9 +168,9 @@ export function Account() {
       const result = await api.requestEmailVerification();
       if (result.devLink) {
         setVerifyLink(result.devLink);
-        setNotice('मेल सर्वर सेट नहीं है — नीचे दिए लिंक से सत्यापित करें।');
+        setNotice(t('verifyDevLink'));
       } else {
-        setNotice('सत्यापन लिंक आपके ईमेल पर भेज दिया गया।');
+        setNotice(t('verifySent'));
       }
     } catch (err) {
       setError(errorMessage(err));
@@ -203,7 +205,7 @@ export function Account() {
       anchor.download = `qisso-data-${user?.id ?? 'export'}.json`;
       anchor.click();
       URL.revokeObjectURL(url);
-      setNotice('डेटा डाउनलोड हो गया।');
+      setNotice(t('dataDownloaded'));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -228,12 +230,12 @@ export function Account() {
   return (
     <div className="mx-auto max-w-2xl space-y-4 pb-8">
       <div className="flex items-center gap-3">
-        <button onClick={() => navigate(-1)} className="btn-quiet -ml-2 px-2" aria-label="वापस">
+        <button onClick={() => navigate(-1)} className="btn-quiet -ml-2 px-2" aria-label={t('back')}>
           <Icon name="arrowLeft" size={18} />
         </button>
-        <h1 className="font-display text-lg font-semibold text-ink-900">अकाउंट</h1>
+        <h1 className="font-display text-lg font-semibold text-ink-900">{t('account')}</h1>
         <button onClick={() => void save()} disabled={busy} className="ml-auto btn-primary px-3 py-1.5 text-xs">
-          <Icon name="check" size={14} /> सहेजें
+          <Icon name="check" size={14} /> {t('save')}
         </button>
       </div>
 
@@ -249,18 +251,18 @@ export function Account() {
       {error && <Alert>{error}</Alert>}
 
       <section className="card p-4">
-        <h2 className="text-sm font-semibold text-ink-900">पहला नाम</h2>
-        <input className="field mt-2" value={firstName} onChange={(e) => setFirstName(e.target.value)} placeholder="पहला नाम" />
+        <h2 className="text-sm font-semibold text-ink-900">{t('firstName')}</h2>
+        <input className="field mt-2" value={firstName} onChange={(e) => setFirstName(e.target.value)} placeholder={t('firstName')} />
       </section>
 
       <section className="card p-4">
-        <h2 className="text-sm font-semibold text-ink-900">अंतिम नाम</h2>
-        <input className="field mt-2" value={lastName} onChange={(e) => setLastName(e.target.value)} placeholder="अंतिम नाम" />
+        <h2 className="text-sm font-semibold text-ink-900">{t('lastName')}</h2>
+        <input className="field mt-2" value={lastName} onChange={(e) => setLastName(e.target.value)} placeholder={t('lastName')} />
       </section>
 
       <section className="card p-4">
-        <h2 className="text-sm font-semibold text-ink-900">सिस्टम भाषा</h2>
-        <p className="text-[11px] text-ink-500">मेन्यू, बटन और संदेश इस भाषा में दिखेंगे।</p>
+        <h2 className="text-sm font-semibold text-ink-900">{t('systemLanguage')}</h2>
+        <p className="text-[11px] text-ink-500">{t('systemLanguageHint')}</p>
         <select className="field mt-2" value={locale} onChange={(e) => setLocale(e.target.value)}>
           {SYSTEM_LANGUAGES.map((language) => (
             <option key={language.code} value={language.code}>
@@ -271,8 +273,8 @@ export function Account() {
       </section>
 
       <section className="card p-4">
-        <h2 className="text-sm font-semibold text-ink-900">रचना की भाषा</h2>
-        <p className="text-[11px] text-ink-500">आप किस भाषा में लिखेंगे और पढ़ना चाहेंगे।</p>
+        <h2 className="text-sm font-semibold text-ink-900">{t('contentLanguage')}</h2>
+        <p className="text-[11px] text-ink-500">{t('contentLanguageHint')}</p>
         <select
           className="field mt-2"
           value={contentLocale}
@@ -287,18 +289,18 @@ export function Account() {
       </section>
 
       <section className="card p-4">
-        <h2 className="text-sm font-semibold text-ink-900">Phone Number</h2>
+        <h2 className="text-sm font-semibold text-ink-900">{t('phoneNumber')}</h2>
         <input
           className="field mt-2"
           value={phone}
           onChange={(e) => setPhone(e.target.value.replace(/[^0-9]/g, '').slice(0, 10))}
-          placeholder="10 अंकों का मोबाइल नंबर"
+          placeholder={t('phonePlaceholder')}
           inputMode="numeric"
         />
       </section>
 
       <section className="card p-4">
-        <h2 className="text-sm font-semibold text-ink-900">जन्मतिथि</h2>
+        <h2 className="text-sm font-semibold text-ink-900">{t('birthDate')}</h2>
         <div className="mt-2 flex items-center gap-2">
           <input
             type="date"
@@ -313,7 +315,7 @@ export function Account() {
       </section>
 
       <section className="card p-4">
-        <h2 className="text-sm font-semibold text-ink-900">लिंग</h2>
+        <h2 className="text-sm font-semibold text-ink-900">{t('gender')}</h2>
         <div className="mt-3 flex flex-wrap gap-5">
           {GENDERS.map((option) => (
             <button
@@ -328,17 +330,17 @@ export function Account() {
               >
                 {gender === option.id && <span className="h-2.5 w-2.5 rounded-full bg-saffron-500" />}
               </span>
-              {option.label}
+              {t(option.key)}
             </button>
           ))}
         </div>
       </section>
 
       <section className="card space-y-3 p-4">
-        <h2 className="text-sm font-semibold text-ink-900">Email</h2>
+        <h2 className="text-sm font-semibold text-ink-900">{t('email')}</h2>
         <input className="field" value={user.email} readOnly disabled />
         <p className="text-[11px] text-ink-500">
-          ईमेल बदलने के लिए सहायता टीम से संपर्क करें — पहचान सत्यापन ज़रूरी है।
+          {t('emailChangeNote')}
         </p>
 
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-ink-200 px-3 py-2.5">
@@ -346,7 +348,7 @@ export function Account() {
             <Icon name={user.emailVerified ? 'check' : 'alert'} size={16} />
           </span>
           <p className="text-xs text-ink-700">
-            {user.emailVerified ? 'ईमेल सत्यापित है।' : 'ईमेल अभी सत्यापित नहीं है।'}
+            {user.emailVerified ? t('emailVerified') : t('emailUnverified')}
           </p>
           {!user.emailVerified && (
             <button
@@ -354,7 +356,7 @@ export function Account() {
               disabled={busy}
               className="btn-quiet ml-auto px-2 py-1 text-xs"
             >
-              सत्यापन लिंक भेजें
+              {t('sendVerifyLink')}
             </button>
           )}
         </div>
@@ -369,25 +371,25 @@ export function Account() {
           disabled={busy}
           className="btn-quiet w-full py-2 text-xs"
         >
-          सभी डिवाइस से साइन आउट करें
+          {t('signOutEverywhere')}
         </button>
 
         <div className="border-t border-ink-200 pt-3">
-          <h3 className="text-sm font-semibold text-ink-900">पासवर्ड बदलें</h3>
+          <h3 className="text-sm font-semibold text-ink-900">{t('changePassword')}</h3>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             <input
               type="password"
               className="field"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="मौजूदा पासवर्ड"
+              placeholder={t('currentPassword')}
             />
             <input
               type="password"
               className="field"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="नया पासवर्ड (8+ अक्षर)"
+              placeholder={t('newPasswordHint')}
             />
           </div>
           <button
@@ -395,7 +397,7 @@ export function Account() {
             disabled={busy || currentPassword.length < 8 || newPassword.length < 8}
             className="btn-accent mt-2 w-full py-2.5 text-sm"
           >
-            पासवर्ड बदलें
+            {t('changePassword')}
           </button>
         </div>
       </section>
@@ -403,9 +405,9 @@ export function Account() {
       <section className="card space-y-3 p-4">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-ink-900">दो-चरणीय सुरक्षा (2FA)</h2>
+            <h2 className="text-sm font-semibold text-ink-900">{t('twoFactorTitle')}</h2>
             <p className="text-[11px] text-ink-500">
-              ऑथेंटिकेटर ऐप से साइन इन में एक अतिरिक्त कोड माँगा जाएगा।
+              {t('twoFactorHint')}
             </p>
           </div>
           <span
@@ -413,20 +415,20 @@ export function Account() {
               user.twoFactorEnabled ? 'bg-emerald-500/15 text-emerald-400' : 'bg-ink-200 text-ink-600'
             }`}
           >
-            {user.twoFactorEnabled ? 'चालू' : 'बंद'}
+            {user.twoFactorEnabled ? t('on') : t('off')}
           </span>
         </div>
 
         {!user.twoFactorEnabled && !totpSecret && (
           <button onClick={() => void startTotp()} disabled={busy} className="btn-quiet w-full py-2 text-xs">
-            <Icon name="shield" size={14} /> 2FA सेट करें
+            <Icon name="shield" size={14} /> {t('twoFactorSetup')}
           </button>
         )}
 
         {!user.twoFactorEnabled && totpSecret && (
           <div className="space-y-2 rounded-xl bg-ink-100 px-3 py-2">
             <p className="text-[11px] text-ink-600">
-              ऐप में यह कुंजी जोड़ें, फिर 6 अंकों का कोड डालें।
+              {t('twoFactorKeyHint')}
             </p>
             <p className="break-all font-mono text-xs text-ink-900">{totpSecret}</p>
             <p className="break-all text-[10px] text-ink-500">{totpUri}</p>
@@ -436,14 +438,14 @@ export function Account() {
                 value={totpCode}
                 onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 inputMode="numeric"
-                placeholder="6 अंकों का कोड"
+                placeholder={t('codePlaceholder')}
               />
               <button
                 onClick={() => void enableTotp()}
                 disabled={busy || totpCode.length !== 6}
                 className="btn-accent px-3 py-2 text-xs"
               >
-                चालू करें
+                {t('enable')}
               </button>
             </div>
           </div>
@@ -456,68 +458,65 @@ export function Account() {
               className="field"
               value={totpPassword}
               onChange={(e) => setTotpPassword(e.target.value)}
-              placeholder="पासवर्ड"
+              placeholder={t('password')}
             />
             <input
               className="field"
               value={totpCode}
               onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
               inputMode="numeric"
-              placeholder="ऑथेंटिकेटर का कोड"
+              placeholder={t('authenticatorCode')}
             />
             <button
               onClick={() => void disableTotp()}
               disabled={busy || totpPassword.length < 8 || totpCode.length !== 6}
               className="btn-quiet w-full py-2 text-xs text-coral-400"
             >
-              2FA बंद करें
+              {t('twoFactorDisable')}
             </button>
           </div>
         )}
       </section>
 
       <section className="card space-y-3 p-4">
-        <h2 className="text-sm font-semibold text-ink-900">आपका डेटा (DPDP)</h2>
+        <h2 className="text-sm font-semibold text-ink-900">{t('yourData')}</h2>
         <p className="text-[11px] text-ink-500">
-          आपके अकाउंट, रचनाओं, टिप्पणियों और कमाई की पूरी कॉपी JSON फ़ाइल में डाउनलोड करें।
+          {t('yourDataHint')}
         </p>
         <button
           onClick={() => void downloadData()}
           disabled={busy}
           className="btn-quiet w-full py-2 text-xs"
         >
-          <Icon name="download" size={14} /> मेरा डेटा डाउनलोड करें
+          <Icon name="download" size={14} /> {t('downloadMyData')}
         </button>
       </section>
 
       <section className="card space-y-3 p-4">
-        <h2 className="text-sm font-semibold text-coral-400">अकाउंट डिलीट करें</h2>
+        <h2 className="text-sm font-semibold text-coral-400">{t('deleteAccountTitle')}</h2>
         <div className="flex items-start gap-2 text-[11px] text-ink-500">
           <Icon name="trash" size={16} className="mt-0.5 shrink-0 text-coral-400" />
-          <p>
-            डिलीट करने पर ईमेल, फ़ोन और बैंक विवरण तुरंत हट जाते हैं और साइन इन बंद हो जाता है।
-            भुगतान और टैक्स रिकॉर्ड कानूनी कारणों से सुरक्षित रहते हैं।
-          </p>
+          <p>{t('deleteAccountHint')}</p>
         </div>
         <input
           type="password"
           className="field"
           value={deletePassword}
           onChange={(e) => setDeletePassword(e.target.value)}
-          placeholder="पासवर्ड"
+          placeholder={t('password')}
         />
         <input
           className="field"
           value={deleteConfirm}
           onChange={(e) => setDeleteConfirm(e.target.value.toUpperCase())}
-          placeholder="पुष्टि के लिए DELETE लिखें"
+          placeholder={t('deleteConfirmPlaceholder')}
         />
         <button
           onClick={() => void deleteAccount()}
           disabled={busy || deletePassword.length < 8 || deleteConfirm !== 'DELETE'}
           className="w-full rounded-xl border border-coral-500/50 py-2 text-xs font-semibold text-coral-400 disabled:opacity-40"
         >
-          अकाउंट हमेशा के लिए डिलीट करें
+          {t('deleteForever')}
         </button>
       </section>
     </div>

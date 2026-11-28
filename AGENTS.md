@@ -205,9 +205,12 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 - The hi and en tables must carry the same key set (`apps/api/test/i18n.test.ts`). A key added to one
   block only fails the suite.
 - Migrated to `t()` so far: Layout chrome, SupportBot, Home (Discover), Feed, Library,
-  Notifications, Profile, Wallet, Settings, Auth, Reader, StoryPage, Membership, 404. Still hard-code
-  Hindi copy: Account, Dashboard, WriterDashboard, StoryEditor, Chat, Admin, Legal, GiftSheet —
+  Notifications, Profile, Wallet, Settings, Auth, Reader, StoryPage, Membership, Account, 404. Still
+  hard-code Hindi copy: Dashboard, WriterDashboard, StoryEditor, Chat, Admin, Legal, GiftSheet —
   migrate one page per change, adding the hi and en keys together.
+- The eleven regional tables are stubs: a few dozen keys each, everything else falls back to English.
+  `appName` is `Qisso` in every one — the brand is never translated — and language names stay in
+  their own script, so a Devanagari `हिन्दी` inside the English language picker is correct.
 - `MEMBERSHIP_PLANS` in `packages/shared/src/constants.ts` carries Hindi-only `label`/`perks` that the
   API returns as-is, so web renders plan names and perks from the tier id (`TIER_NAME`/`TIER_PERKS`
   in `apps/web/src/pages/Membership.tsx`). The server copy is still used for Razorpay order notes and
