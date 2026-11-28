@@ -11,6 +11,7 @@ import {
 import { Icon } from '../components/Icon';
 import { Alert, Button, Field, Spinner, TextArea } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
+import { categoryLabel } from '../lib/format';
 import { useAuth } from '../lib/auth';
 import { usePrefs } from '../lib/prefs';
 
@@ -27,7 +28,7 @@ export function StoryEditor() {
   const isNew = storyId === 'new';
   const navigate = useNavigate();
   const { user, loading: authLoading, refresh } = useAuth();
-  const { contentLocale } = usePrefs();
+  const { t, contentLocale } = usePrefs();
 
   const [meta, setMeta] = useState<{
     title: string;
@@ -68,12 +69,12 @@ export function StoryEditor() {
       canvas.width = Math.round(bitmap.width * scale);
       canvas.height = Math.round(bitmap.height * scale);
       const context = canvas.getContext('2d');
-      if (!context) throw new Error('इस ब्राउज़र में इमेज नहीं बन सकती');
+      if (!context) throw new Error(t('canvasUnsupported'));
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
       const uploaded = await api.uploadCover(dataUrl);
       setMeta((current) => ({ ...current, coverUrl: uploaded.url }));
-      setNotice('कवर फोटो अपलोड हो गई — नीचे “सहेजें” दबाएँ।');
+      setNotice(t('coverUploaded'));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -86,7 +87,7 @@ export function StoryEditor() {
     if (isNew) return;
     const mine = await api.myStories();
     const found = mine.find((item) => item.id === storyId);
-    if (!found) throw new Error('कहानी नहीं मिली');
+    if (!found) throw new Error(t('storyNotFoundEditor'));
     const detail = await api.getStory(found.slug);
     setStory(detail);
     setMeta({
@@ -105,7 +106,7 @@ export function StoryEditor() {
         status: chapter.publishedAt ? 'PUBLISHED' : 'DRAFT',
       })),
     );
-  }, [isNew, storyId]);
+  }, [isNew, storyId, t]);
 
   useEffect(() => {
     if (!user) return;
@@ -116,11 +117,11 @@ export function StoryEditor() {
   if (!user) {
     return (
       <div className="card p-6 text-sm text-ink-600">
-        पहले{' '}
+        {t('signInBefore')}{' '}
         <Link className="font-medium text-saffron-700 underline" to="/login">
-          साइन इन
+          {t('signIn')}
         </Link>{' '}
-        करें।
+        {t('signInAfter')}
       </div>
     );
   }
@@ -150,7 +151,7 @@ export function StoryEditor() {
     setError('');
     try {
       await api.updateStory(storyId, { ...meta, coverUrl: meta.coverUrl.trim() || null });
-      setNotice('कहानी की जानकारी सहेजी गई।');
+      setNotice(t('storySavedNotice'));
       await load();
     } catch (err) {
       setError(errorMessage(err));
@@ -170,7 +171,7 @@ export function StoryEditor() {
         coinPrice: Number(draft.coinPrice) || 0,
       });
       setDraft({ title: '', body: '', coinPrice: '0' });
-      setNotice('अध्याय जुड़ गया।');
+      setNotice(t('chapterAdded'));
       await load();
     } catch (err) {
       setError(errorMessage(err));
@@ -195,7 +196,7 @@ export function StoryEditor() {
     setBusy(true);
     try {
       await api.publishStory(storyId);
-      setNotice('कहानी प्रकाशित हो गई!');
+      setNotice(t('storyPublished'));
       await load();
     } catch (err) {
       setError(errorMessage(err));
@@ -207,27 +208,27 @@ export function StoryEditor() {
   if (isNew) {
     return (
       <div className="mx-auto max-w-2xl space-y-4">
-        <h1 className="text-2xl font-semibold">नई कहानी</h1>
+        <h1 className="text-2xl font-semibold">{t('newStoryHeading')}</h1>
         <form className="card space-y-4 p-6" onSubmit={createStory}>
           <Field
-            label="शीर्षक"
+            label={t('titleLabel')}
             value={meta.title}
             onChange={(event) => setMeta({ ...meta, title: event.target.value })}
-            placeholder="कहानी का नाम"
+            placeholder={t('storyNamePlaceholder')}
             required
             minLength={2}
           />
           <TextArea
-            label="परिचय"
+            label={t('blurbLabel')}
             value={meta.description}
             onChange={(event) => setMeta({ ...meta, description: event.target.value })}
-            placeholder="कहानी किस बारे में है? 10–2000 अक्षर।"
+            placeholder={t('blurbPlaceholder')}
             required
             minLength={10}
           />
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
-              <span className="label">भाषा</span>
+              <span className="label">{t('language')}</span>
               <select
                 className="field"
                 value={meta.language}
@@ -243,7 +244,7 @@ export function StoryEditor() {
               </select>
             </label>
             <label className="block">
-              <span className="label">श्रेणी</span>
+              <span className="label">{t('categoryField')}</span>
               <select
                 className="field"
                 value={meta.category}
@@ -251,7 +252,7 @@ export function StoryEditor() {
               >
                 {CATEGORIES.map((category) => (
                   <option key={category.slug} value={category.slug}>
-                    {category.label}
+                    {categoryLabel(category.slug)}
                   </option>
                 ))}
               </select>
@@ -259,7 +260,7 @@ export function StoryEditor() {
           </div>
           {error && <Alert>{error}</Alert>}
           <Button type="submit" className="w-full" disabled={busy}>
-            कहानी बनाएँ
+            {t('createStory')}
           </Button>
         </form>
       </div>
@@ -271,14 +272,14 @@ export function StoryEditor() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <Link to="/write" className="text-xs text-ink-400 hover:text-ink-700">
-            ← लेखक डेस्क
+            {t('writerDeskBack')}
           </Link>
-          <h1 className="mt-1 text-2xl font-semibold">{meta.title || 'कहानी'}</h1>
+          <h1 className="mt-1 text-2xl font-semibold">{meta.title || t('storyFallback')}</h1>
         </div>
         <div className="flex gap-2">
           {story && (
             <Link to={`/story/${story.slug}`} className="btn-ghost">
-              पाठक की तरह देखें
+              {t('readAsReader')}
             </Link>
           )}
           {story?.status !== 'PUBLISHED' && (
@@ -288,11 +289,11 @@ export function StoryEditor() {
               disabled={busy || !chapters.some((chapter) => chapter.status === 'PUBLISHED')}
               title={
                 chapters.length === 0
-                  ? 'पहले एक अध्याय जोड़ें, फिर उसे प्रकाशित करें।'
-                  : 'अध्याय की “प्रकाशित” पर टैप करें, फिर कहानी प्रकाशित करें।'
+                  ? t('publishNeedsChapter')
+                  : t('publishNeedsLive')
               }
             >
-              कहानी प्रकाशित करें
+              {t('publishStory')}
             </Button>
           )}
         </div>
@@ -303,20 +304,20 @@ export function StoryEditor() {
 
       <div className="grid gap-5 lg:grid-cols-[1fr_1.1fr]">
         <form className="card space-y-4 p-5" onSubmit={saveMeta}>
-          <h2 className="font-display text-lg font-semibold">कहानी की जानकारी</h2>
+          <h2 className="font-display text-lg font-semibold">{t('storyDetails')}</h2>
           <Field
-            label="शीर्षक"
+            label={t('titleLabel')}
             value={meta.title}
             onChange={(event) => setMeta({ ...meta, title: event.target.value })}
           />
           <TextArea
-            label="परिचय"
+            label={t('blurbLabel')}
             value={meta.description}
             onChange={(event) => setMeta({ ...meta, description: event.target.value })}
           />
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
-              <span className="label">भाषा</span>
+              <span className="label">{t('language')}</span>
               <select
                 className="field"
                 value={meta.language}
@@ -332,7 +333,7 @@ export function StoryEditor() {
               </select>
             </label>
             <label className="block">
-              <span className="label">श्रेणी</span>
+              <span className="label">{t('categoryField')}</span>
               <select
                 className="field"
                 value={meta.category}
@@ -340,23 +341,23 @@ export function StoryEditor() {
               >
                 {CATEGORIES.map((category) => (
                   <option key={category.slug} value={category.slug}>
-                    {category.label}
+                    {categoryLabel(category.slug)}
                   </option>
                 ))}
               </select>
             </label>
           </div>
           <div>
-            <span className="label">कवर फोटो</span>
+            <span className="label">{t('coverPhoto')}</span>
             <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => setCoverSheet(true)}
                 className="relative grid h-20 w-16 shrink-0 place-items-center overflow-hidden rounded-lg border border-dashed border-ink-300 bg-ink-200/60"
-                aria-label="कवर फोटो चुनें"
+                aria-label={t('chooseCover')}
               >
                 {meta.coverUrl ? (
-                  <img src={meta.coverUrl} alt="कवर" className="h-full w-full object-cover" />
+                  <img src={meta.coverUrl} alt={t('coverAlt')} className="h-full w-full object-cover" />
                 ) : (
                   <Icon name="camera" size={20} className="text-ink-400" />
                 )}
@@ -368,13 +369,13 @@ export function StoryEditor() {
                   disabled={uploading}
                   className="btn-quiet w-full justify-start px-3 py-1.5 text-xs"
                 >
-                  {uploading ? 'अपलोड हो रही है…' : meta.coverUrl ? 'कवर बदलें' : 'गैलरी से चुनें'}
+                  {uploading ? t('uploadingCover') : meta.coverUrl ? t('changeCover') : t('pickFromGallery')}
                 </button>
                 <input
                   className="field !py-1.5 text-[11px]"
                   value={meta.coverUrl}
                   onChange={(event) => setMeta({ ...meta, coverUrl: event.target.value })}
-                  placeholder="या इमेज URL चिपकाएँ"
+                  placeholder={t('coverUrlPlaceholder')}
                 />
               </div>
             </div>
@@ -393,42 +394,42 @@ export function StoryEditor() {
               <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center">
                 <div className="w-full max-w-sm animate-fade-up overflow-hidden rounded-2xl bg-ink-100 shadow-lift">
                   <p className="border-b border-ink-200 px-4 py-3 text-sm font-semibold text-ink-900">
-                    कवर फोटो
+                    {t('coverPhoto')}
                   </p>
                   <button
                     className="flex w-full items-center gap-3 px-4 py-3.5 text-left text-sm text-ink-800 hover:bg-ink-200"
                     onClick={() => fileRef.current?.click()}
                   >
-                    <Icon name="camera" size={17} /> गैलरी
+                    <Icon name="camera" size={17} /> {t('gallery')}
                   </button>
                   <button
                     className="flex w-full items-center gap-3 px-4 py-3.5 text-left text-sm text-ink-800 hover:bg-ink-200"
                     onClick={() => {
                       setMeta((current) => ({ ...current, coverUrl: '' }));
-                      setNotice('कवर हटा दिया — ऐप अपनी डिफ़ॉल्ट कवर आर्ट लगाएगा।');
+                      setNotice(t('coverRemoved'));
                       setCoverSheet(false);
                     }}
                   >
-                    <Icon name="edit" size={17} /> कवर फोटो बनाएँ (डिफ़ॉल्ट आर्ट)
+                    <Icon name="edit" size={17} /> {t('defaultCoverArt')}
                   </button>
                   <button
                     className="w-full border-t border-ink-200 px-4 py-3 text-sm text-ink-500"
                     onClick={() => setCoverSheet(false)}
                   >
-                    रद्द करें
+                    {t('cancel')}
                   </button>
                 </div>
               </div>
             )}
           </div>
           <Button type="submit" className="w-full" disabled={busy}>
-            सहेजें
+            {t('save')}
           </Button>
         </form>
 
         <div className="space-y-4">
           <div className="card p-5">
-            <h2 className="font-display text-lg font-semibold">अध्याय</h2>
+            <h2 className="font-display text-lg font-semibold">{t('chaptersHeading')}</h2>
             <ul className="mt-3 divide-y divide-ink-100">
               {chapters.map((chapter) => (
                 <li key={chapter.id} className="flex items-center gap-3 py-2.5 text-sm">
@@ -438,12 +439,12 @@ export function StoryEditor() {
                   <span className="min-w-0 flex-1 truncate">{chapter.title}</span>
                   <span className="text-xs text-ink-400">
                     {chapter.coinPrice > 0 && chapter.index > CHAPTER_ACCESS.freeChapters
-                      ? `${chapter.coinPrice} कॉइन`
-                      : 'मुफ़्त'}
+                      ? t('earningRowCoins', { count: chapter.coinPrice })
+                      : t('free')}
                   </span>
                   {chapter.status === 'PUBLISHED' ? (
                     <span className="rounded-full bg-leaf-400/20 px-2 py-0.5 text-[10px] text-leaf-600">
-                      लाइव
+                      {t('chapterLive')}
                     </span>
                   ) : (
                     <button
@@ -451,43 +452,46 @@ export function StoryEditor() {
                       onClick={() => publishChapter(chapter.id)}
                       disabled={busy}
                     >
-                      प्रकाशित
+                      {t('publishAction')}
                     </button>
                   )}
                 </li>
               ))}
               {chapters.length === 0 && (
-                <li className="py-3 text-xs text-ink-400">पहला अध्याय जोड़ें।</li>
+                <li className="py-3 text-xs text-ink-400">{t('firstChapterEmpty')}</li>
               )}
             </ul>
           </div>
 
           <form className="card space-y-3 p-5" onSubmit={addChapter}>
-            <h2 className="font-display text-lg font-semibold">नया अध्याय</h2>
+            <h2 className="font-display text-lg font-semibold">{t('newChapter')}</h2>
             <Field
-              label="अध्याय का शीर्षक"
+              label={t('chapterTitleLabel')}
               value={draft.title}
               onChange={(event) => setDraft({ ...draft, title: event.target.value })}
               required
               minLength={1}
             />
             <TextArea
-              label="पाठ"
+              label={t('bodyLabel')}
               value={draft.body}
               onChange={(event) => setDraft({ ...draft, body: event.target.value })}
-              placeholder="कहानी यहाँ लिखें…"
+              placeholder={t('bodyPlaceholder')}
               required
               minLength={20}
             />
             {nextChapterIndex <= CHAPTER_ACCESS.freeChapters ? (
               <p className="rounded-xl border border-ink-200 bg-ink-100 px-3 py-2 text-xs text-ink-500">
-                भाग {nextChapterIndex} पहले {CHAPTER_ACCESS.freeChapters} भागों में आता है, इसलिए यह
-                मुफ़्त रहेगा। कीमत भाग {CHAPTER_ACCESS.freeChapters + 1} से लगाई जा सकती है।
+                {t('freePartNote', {
+                  index: nextChapterIndex,
+                  free: CHAPTER_ACCESS.freeChapters,
+                  next: CHAPTER_ACCESS.freeChapters + 1,
+                })}
               </p>
             ) : (
               <>
                 <Field
-                  label={`कॉइन कीमत (0 = मुफ़्त, अधिकतम ${ECONOMY.maxChapterPrice})`}
+                  label={t('priceLabel', { max: ECONOMY.maxChapterPrice })}
                   type="number"
                   min={0}
                   max={ECONOMY.maxChapterPrice}
@@ -495,13 +499,12 @@ export function StoryEditor() {
                   onChange={(event) => setDraft({ ...draft, coinPrice: event.target.value })}
                 />
                 <p className="text-xs text-ink-400">
-                  प्रीमियम अध्याय कॉइन, विज्ञापन या {CHAPTER_ACCESS.autoFreeAfterHours} घंटे बाद
-                  अपने आप खुलता है।
+                  {t('premiumNote', { hours: CHAPTER_ACCESS.autoFreeAfterHours })}
                 </p>
               </>
             )}
             <Button type="submit" className="w-full" disabled={busy}>
-              अध्याय जोड़ें
+              {t('addChapter')}
             </Button>
           </form>
         </div>

@@ -4,9 +4,11 @@ import type { EarningsSummary, KycView, StorySummary, TdsSummary } from '@qisso/
 import { Alert, Button, EmptyState, Field, Spinner, Stat } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { usePrefs } from '../lib/prefs';
 import { categoryLabel, coinRupees, languageLabel, relativeDate } from '../lib/format';
 
 export function WriterDashboard() {
+  const { t } = usePrefs();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
 
@@ -50,11 +52,11 @@ export function WriterDashboard() {
   if (!user) {
     return (
       <EmptyState
-        title="लिखने के लिए साइन इन करें"
-        hint="साइन इन कर के आप कहानियाँ लिख सकते हैं और कमाई देख सकते हैं।"
+        title={t('writerSignIn')}
+        hint={t('writerSignInHint')}
         action={
           <Link to="/login" className="btn-primary mt-2">
-            साइन इन
+            {t('signIn')}
           </Link>
         }
       />
@@ -68,7 +70,7 @@ export function WriterDashboard() {
     try {
       setKyc(await api.submitKyc(pan.trim().toUpperCase()));
       setPan('');
-      setNotice('KYC जानकारी सुरक्षित रूप से सहेजी गई।');
+      setNotice(t('kycSaved'));
       await load();
     } catch (err) {
       setNotice(errorMessage(err));
@@ -84,7 +86,7 @@ export function WriterDashboard() {
         ifsc: payout.ifsc.toUpperCase(),
         accountHolderName: payout.accountHolderName,
       });
-      setNotice(`${coinRupees(result.coins)} की निकासी दर्ज हुई (${result.status}).`);
+      setNotice(t('payoutRequested', { amount: coinRupees(result.coins), status: result.status }));
       setPayout({ coins: '', bankAccount: '', ifsc: '', accountHolderName: '' });
       await load();
     } catch (err) {
@@ -98,30 +100,30 @@ export function WriterDashboard() {
     <div className="space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="eyebrow">लेखक डेस्क</p>
-          <h1 className="mt-1 text-2xl font-semibold">आपकी कहानियाँ</h1>
+          <p className="eyebrow">{t('writerDesk')}</p>
+          <h1 className="mt-1 text-2xl font-semibold">{t('writerStories')}</h1>
         </div>
         <Button variant="accent" onClick={() => navigate('/write/new')}>
-          नई कहानी लिखें
+          {t('writeNewStory')}
         </Button>
       </div>
 
       {notice && <Alert tone="info">{notice}</Alert>}
 
       <section className="grid gap-3 sm:grid-cols-4">
-        <Stat label="कहानियाँ" value={stories.length} />
-        <Stat label="प्रकाशित" value={stories.length - drafts.length} />
-        <Stat label="कुल कमाई" value={coinRupees(earnings?.totalAuthorCoins ?? 0)} />
-        <Stat label="निकाल सकते हैं" value={coinRupees(earnings?.availableCoins ?? 0)} />
+        <Stat label={t('storiesStat')} value={stories.length} />
+        <Stat label={t('published')} value={stories.length - drafts.length} />
+        <Stat label={t('totalEarningsLabel')} value={coinRupees(earnings?.totalAuthorCoins ?? 0)} />
+        <Stat label={t('withdrawableLabel')} value={coinRupees(earnings?.availableCoins ?? 0)} />
       </section>
 
       {stories.length === 0 ? (
         <EmptyState
-          title="अभी कोई कहानी नहीं"
-          hint="पहला अध्याय लिखिए, फिर कहानी प्रकाशित कीजिए।"
+          title={t('noWorks')}
+          hint={t('writerEmptyHint')}
           action={
             <Button variant="accent" className="mt-2" onClick={() => navigate('/write/new')}>
-              शुरू करें
+              {t('startNow')}
             </Button>
           }
         />
@@ -133,7 +135,7 @@ export function WriterDashboard() {
                 <p className="truncate font-medium text-ink-900">{story.title}</p>
                 <p className="text-xs text-ink-400">
                   {languageLabel(story.language)} · {categoryLabel(story.category)} ·{' '}
-                  {story.chapterCount} अध्याय · {relativeDate(story.publishedAt)}
+                  {t('writerChapterCount', { count: story.chapterCount })} · {relativeDate(story.publishedAt)}
                 </p>
               </div>
               <span
@@ -143,14 +145,14 @@ export function WriterDashboard() {
                     : 'bg-ink-100 text-ink-500'
                 }`}
               >
-                {story.status === 'PUBLISHED' ? 'प्रकाशित' : 'ड्राफ़्ट'}
+                {story.status === 'PUBLISHED' ? t('published') : t('draft')}
               </span>
               <Link to={`/write/${story.id}`} className="btn-ghost text-xs">
-                संपादित करें
+                {t('editAction')}
               </Link>
               {story.status === 'PUBLISHED' && (
                 <Link to={`/story/${story.slug}`} className="btn-quiet text-xs">
-                  देखें
+                  {t('viewAction')}
                 </Link>
               )}
             </li>
@@ -160,7 +162,7 @@ export function WriterDashboard() {
 
       {!isWriter && (
         <div className="card px-5 py-4 text-sm text-ink-600">
-          पहली कहानी लिखते ही आप लेखक बन जाते हैं — उसके बाद कमाई और निकासी यहीं दिखेगी।
+          {t('firstStoryNote')}
         </div>
       )}
 
@@ -168,38 +170,40 @@ export function WriterDashboard() {
         <section className="grid gap-4 lg:grid-cols-2">
           <div className="card space-y-4 p-5">
             <div>
-              <h2 className="text-lg font-semibold">कमाई</h2>
+              <h2 className="text-lg font-semibold">{t('earnings')}</h2>
               <p className="text-xs text-ink-400">
-                हर अनलॉक और भेंट का 70% लेखक को, 30% प्लेटफ़ॉर्म को।
+                {t('earningsSplit')}
               </p>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <Stat label="कुल" value={earnings?.totalAuthorCoins ?? 0} />
-              <Stat label="उपलब्ध" value={earnings?.availableCoins ?? 0} />
-              <Stat label="लंबित निकासी" value={earnings?.pendingPayoutCoins ?? 0} />
-              <Stat label="भुगतान हो चुका" value={earnings?.paidOutCoins ?? 0} />
+              <Stat label={t('statTotal')} value={earnings?.totalAuthorCoins ?? 0} />
+              <Stat label={t('statAvailable')} value={earnings?.availableCoins ?? 0} />
+              <Stat label={t('statPending')} value={earnings?.pendingPayoutCoins ?? 0} />
+              <Stat label={t('statPaidOut')} value={earnings?.paidOutCoins ?? 0} />
             </div>
             <div className="space-y-1">
               {(earnings?.recent ?? []).slice(0, 5).map((row) => (
                 <div key={row.id} className="flex justify-between text-xs text-ink-500">
-                  <span>{row.source === 'UNLOCK' ? 'अध्याय अनलॉक' : 'पाठक की भेंट'}</span>
-                  <span className="text-ink-800">+{row.authorCoins} कॉइन</span>
+                  <span>{row.source === 'UNLOCK' ? t('earningUnlock') : t('earningGift')}</span>
+                  <span className="text-ink-800">{t('earningRowCoins', { count: row.authorCoins })}</span>
                 </div>
               ))}
               {(earnings?.recent.length ?? 0) === 0 && (
-                <p className="text-xs text-ink-400">अभी कोई कमाई नहीं।</p>
+                <p className="text-xs text-ink-400">{t('noEarningsYet')}</p>
               )}
             </div>
             {tds && (
               <div className="rounded-xl border border-ink-100 bg-ink-50/60 px-3 py-2 text-[11px] text-ink-600">
                 <p className="font-semibold text-ink-800">
-                  TDS {tds.financialYear} · धारा {tds.section}
+                  {t('tdsHeading', { year: tds.financialYear, section: tds.section })}
                 </p>
                 <p className="mt-1">
-                  इस वित्त वर्ष अब तक {coinRupees(tds.paidThisYearCoins)} का भुगतान हुआ। ₹
-                  {tds.thresholdCoins.toLocaleString('en-IN')} पार होने पर{' '}
-                  {Math.round(tds.rate * 100)}% TDS कटेगा
-                  {tds.panOnFile ? '।' : ' (PAN सत्यापित नहीं — दर दोगुनी)।'}
+                  {t('tdsNote', {
+                    paid: coinRupees(tds.paidThisYearCoins),
+                    threshold: tds.thresholdCoins.toLocaleString('en-IN'),
+                    rate: Math.round(tds.rate * 100),
+                  })}{' '}
+                  {tds.panOnFile ? t('tdsPanOk') : t('tdsPanMissing')}
                 </p>
               </div>
             )}
@@ -207,26 +211,25 @@ export function WriterDashboard() {
 
         <div className="card space-y-4 p-5">
           <div>
-            <h2 className="text-lg font-semibold">KYC और निकासी</h2>
+            <h2 className="text-lg font-semibold">{t('kycAndPayout')}</h2>
             <p className="text-xs text-ink-400">
-              निकासी के लिए PAN सत्यापन ज़रूरी है। PAN एन्क्रिप्ट होकर सुरक्षित रहता है।
+              {t('kycHint')}
             </p>
             <p className="mt-2 rounded-xl bg-gold-500/10 px-3 py-2 text-xs text-ink-700">
-              ₹{earnings?.minPayoutCoins ?? 100} से ऊपर कमाई होने पर Qisso हर महीने की 30 तारीख़ को
-              अपने आप निकासी कर देता है। नीचे बैंक जानकारी सहेजें, फिर 30 तारीख़ का इंतज़ार करें।
+              {t('wPayoutRule', { min: earnings?.minPayoutCoins ?? 100 })} {t('payoutRuleExtra')}
             </p>
           </div>
 
           <div className="rounded-xl border border-ink-100 bg-ink-50/60 px-4 py-3 text-sm">
-            स्थिति:{' '}
+            {t('kycStatus')}:{' '}
             <span className="font-medium text-ink-900">
               {kyc?.status === 'VERIFIED'
-                ? 'सत्यापित'
-                : kyc?.status === 'PENDING'
-                  ? 'जाँच में'
-                  : kyc?.status === 'REJECTED'
-                    ? 'अस्वीकृत'
-                    : 'शुरू नहीं'}
+                  ? t('kycVerified')
+                  : kyc?.status === 'PENDING'
+                    ? t('kycInReview')
+                    : kyc?.status === 'REJECTED'
+                      ? t('kycRejected')
+                      : t('kycNotStarted')}
             </span>
             {kyc?.panLast4 && <span className="text-ink-400"> · PAN ••••{kyc.panLast4}</span>}
           </div>
@@ -241,21 +244,21 @@ export function WriterDashboard() {
                 maxLength={10}
               />
               <Button className="mt-6 shrink-0" onClick={submitKyc} disabled={pan.length !== 10}>
-                सत्यापित करें
+                {t('kycVerify')}
               </Button>
             </div>
           )}
 
           <div className="grid grid-cols-2 gap-2">
             <Field
-              label="निकासी रकम (कॉइन)"
+              label={t('payoutCoins')}
               type="number"
               value={payout.coins}
               onChange={(event) => setPayout({ ...payout, coins: event.target.value })}
               placeholder="200"
             />
             <Field
-              label="खाता संख्या"
+              label={t('bankAccountNumber')}
               value={payout.bankAccount}
               onChange={(event) => setPayout({ ...payout, bankAccount: event.target.value })}
               placeholder="123456789012"
@@ -267,14 +270,14 @@ export function WriterDashboard() {
               placeholder="HDFC0001234"
             />
             <Field
-              label="खाताधारक"
+              label={t('accountHolderName')}
               value={payout.accountHolderName}
               onChange={(event) => setPayout({ ...payout, accountHolderName: event.target.value })}
-              placeholder="पूरा नाम"
+              placeholder={t('fullNamePlaceholder')}
             />
           </div>
           <Button variant="accent" className="w-full" onClick={submitPayout}>
-            निकासी का अनुरोध करें
+            {t('requestPayout')}
           </Button>
         </div>
       </section>

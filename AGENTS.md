@@ -205,9 +205,12 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 - The hi and en tables must carry the same key set (`apps/api/test/i18n.test.ts`). A key added to one
   block only fails the suite.
 - Migrated to `t()` so far: Layout chrome, SupportBot, Home (Discover), Feed, Library,
-  Notifications, Profile, Wallet, Settings, Auth, Reader, StoryPage, Membership, Account, 404. Still
-  hard-code Hindi copy: Dashboard, WriterDashboard, StoryEditor, Chat, Admin, Legal, GiftSheet —
-  migrate one page per change, adding the hi and en keys together.
+  Notifications, Profile, Wallet, Settings, Auth, Reader, StoryPage, Membership, Account,
+  WriterDashboard, StoryEditor, 404. Still hard-code Hindi copy: Dashboard, Chat, Admin, Legal,
+  GiftSheet — migrate one page per change, adding the hi and en keys together.
+- The story editor's category and language `<option>`s read `categoryLabel()` / `languageLabel()`
+  from `apps/web/src/lib/format.ts`, not `category.label`, because `CATEGORIES` carries a Hindi
+  label next to its English one.
 - The eleven regional tables are stubs: a few dozen keys each, everything else falls back to English.
   `appName` is `Qisso` in every one — the brand is never translated — and language names stay in
   their own script, so a Devanagari `हिन्दी` inside the English language picker is correct.
