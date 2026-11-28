@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/db.js';
 import { isFreeTierChapter } from './chapterAccess.js';
-import { notFound } from '../lib/errors.js';
+import { AppError, notFound } from '../lib/errors.js';
 import { randomId } from '../lib/crypto.js';
 
 const authorSelect = { id: true, displayName: true, avatarUrl: true, verified: true, verifiedTier: true } as const;
@@ -40,7 +40,7 @@ export async function findStoryBySlugForViewer(slug: string, viewerId: string | 
 
 export async function findStoryOrThrow(id: string) {
   const story = await prisma.story.findUnique({ where: { id }, include: storyInclude });
-  if (!story) throw notFound('Story not found');
+  if (!story) throw new AppError(404, 'story_not_found', 'Story not found');
   return story;
 }
 

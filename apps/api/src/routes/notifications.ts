@@ -14,6 +14,10 @@ export async function notificationRoutes(app: FastifyInstance): Promise<void> {
     return rows.map((row) => ({
       id: row.id,
       type: row.type,
+      titleKey: row.titleKey,
+      params: readParams(row.params),
+      bodyKey: row.bodyKey,
+      bodyParams: readParams(row.bodyParams),
       title: row.title,
       body: row.body,
       href: row.href,
@@ -59,4 +63,15 @@ export async function notificationRoutes(app: FastifyInstance): Promise<void> {
     await prisma.pushToken.deleteMany({ where: { userId: auth.id, token: input.token } });
     return { removed: true };
   });
+}
+
+/** Params ride as JSON text; a row written before keys existed has none. */
+function readParams(raw: string | null): Record<string, string | number> | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string | number>) : null;
+  } catch {
+    return null;
+  }
 }

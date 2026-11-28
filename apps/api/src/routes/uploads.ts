@@ -67,7 +67,7 @@ export async function uploadRoutes(app: FastifyInstance): Promise<void> {
     const buffer = Buffer.from(base64, 'base64');
     if (buffer.byteLength === 0) throw badRequest('empty_image', 'Image is empty');
     if (buffer.byteLength > MAX_BYTES) {
-      throw badRequest('image_too_large', 'कवर इमेज 1.2 MB से छोटी होनी चाहिए');
+      throw badRequest('image_too_large', 'Cover image must be under 1.2 MB');
     }
 
     const signature = SIGNATURES.find((candidate) => candidate.test(buffer));
@@ -94,14 +94,14 @@ export async function uploadRoutes(app: FastifyInstance): Promise<void> {
 
       const found = sniff(buffer);
       if (!found) {
-        throw badRequest('unsupported_media', 'पोस्ट में सिर्फ़ png, jpeg, webp, gif, mp4 या webm चलेगा');
+        throw badRequest('unsupported_media', 'Post media must be png, jpeg, webp, gif, mp4 or webm');
       }
 
       const limit = found.kind === 'video' ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
       if (buffer.byteLength > limit) {
         throw badRequest(
           'media_too_large',
-          found.kind === 'video' ? 'वीडियो 8 MB तक ही चलेगा' : 'इमेज 5 MB तक ही चलेगी',
+          found.kind === 'video' ? 'Video must be under 8 MB' : 'Image must be under 5 MB',
         );
       }
 

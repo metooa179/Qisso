@@ -96,7 +96,7 @@ async function assertCanPost(roomId: string, viewerId: string): Promise<void> {
   if (!room) throw notFound('Room not found');
 
   if (room.kind === 'SUPERFAN' && !(await hasActiveMembership(viewerId))) {
-    throw forbidden('सुपरफैन चैटरूम में लिखने के लिए मेंबरशिप लें');
+    throw forbidden('Superfan room membership is required to post', 'membership_required');
   }
 
   if (room.kind === 'PUBLIC' || room.kind === 'SUPERFAN') {
@@ -169,7 +169,7 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       throw forbidden('This conversation is private');
     }
     if (room.kind === 'SUPERFAN' && !(await hasActiveMembership(viewer.id))) {
-      throw forbidden('सुपरफैन चैटरूम पढ़ने के लिए मेंबरशिप लें');
+      throw forbidden('Superfan room membership is required to read', 'membership_required');
     }
 
     const messages = await prisma.chatMessage.findMany({
@@ -236,7 +236,8 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
         void notify({
           userId: member.userId,
           type: 'MESSAGE',
-          title: `${viewer.displayName} का नया संदेश`,
+          titleKey: 'notifNewMessage',
+          params: { name: viewer.displayName },
           body: input.body.slice(0, 80),
           href: `/chat/${id}`,
         });
@@ -285,13 +286,13 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     if (!target) throw notFound('User not found');
 
     if (target.messagePrivacy === 'NOBODY') {
-      throw forbidden('इस उपयोगकर्ता ने संदेश बंद कर रखे हैं');
+      throw forbidden('This user does not accept messages', 'messages_closed');
     }
     if (target.messagePrivacy === 'FOLLOWERS') {
       const follows = await prisma.follow.findUnique({
         where: { followerId_followingId: { followerId: target.id, followingId: viewer.id } },
       });
-      if (!follows) throw forbidden('सिर्फ़ फ़ॉलोअर ही संदेश भेज सकते हैं');
+      if (!follows) throw forbidden('Only followers can send messages', 'followers_only');
     }
 
     const existing = await prisma.chatRoom.findFirst({

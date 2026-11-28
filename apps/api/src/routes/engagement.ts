@@ -135,11 +135,11 @@ export async function engagementRoutes(app: FastifyInstance): Promise<void> {
     const input = parse(giftSchema, req.body);
 
     const sticker = input.giftId ? findGiftSticker(input.giftId) : undefined;
-    if (input.giftId && !sticker) throw badRequest('unknown_gift', 'यह स्टिकर उपलब्ध नहीं है');
+    if (input.giftId && !sticker) throw badRequest('unknown_gift', 'Unknown sticker');
     const coins = sticker?.coins ?? input.coins;
-    if (!coins) throw badRequest('gift_required', 'giftId या coins ज़रूरी है');
+    if (!coins) throw badRequest('gift_required', 'giftId or coins is required');
     if (coins > ECONOMY.maxGiftCoins) {
-      throw badRequest('gift_too_large', 'एक बार में ₹' + ECONOMY.maxGiftCoins + ' तक का प्रोत्साहन भेजा जा सकता है');
+      throw badRequest('gift_too_large', 'A single gift can be up to ₹' + ECONOMY.maxGiftCoins);
     }
 
     const story = await prisma.story.findUnique({ where: { id }, include: storyInclude });

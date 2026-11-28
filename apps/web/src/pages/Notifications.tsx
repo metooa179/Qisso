@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { NotificationView } from '@qisso/shared';
+import { notificationBody, notificationTitle, type NotificationView } from '@qisso/shared';
 import { Icon, type IconName } from '../components/Icon';
 import { EmptyState, Spinner } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
@@ -17,7 +17,7 @@ const ICONS: Record<string, IconName> = {
 };
 
 export function Notifications() {
-  const { t } = usePrefs();
+  const { t, locale } = usePrefs();
   const [items, setItems] = useState<NotificationView[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -75,6 +75,8 @@ export function Notifications() {
       ) : (
         <div className="card divide-y divide-ink-200">
           {items.map((item) => {
+            const title = notificationTitle(locale, item);
+            const text = notificationBody(locale, item);
             const body = (
               <div className="flex items-start gap-3 px-4 py-3">
                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-ink-200 text-ink-600">
@@ -82,9 +84,9 @@ export function Notifications() {
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className={`text-sm ${item.readAt ? 'text-ink-700' : 'font-semibold text-ink-900'}`}>
-                    {item.title}
+                    {title}
                   </p>
-                  {item.body && <p className="mt-0.5 truncate text-[12px] text-ink-500">{item.body}</p>}
+                  {text && <p className="mt-0.5 truncate text-[12px] text-ink-500">{text}</p>}
                   <p className="mt-0.5 text-[10px] text-ink-400">{formatWhen(item.createdAt)}</p>
                 </div>
                 {!item.readAt && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-coral-500" />}

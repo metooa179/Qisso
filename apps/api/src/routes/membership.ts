@@ -157,8 +157,10 @@ export async function membershipRoutes(app: FastifyInstance): Promise<void> {
     void notify({
       userId: viewer.id,
       type: 'MEMBERSHIP',
-      title: `${plan.label} मेंबरशिप चालू हो गई`,
-      body: `${plan.days} दिनों के लिए · ${plan.perks[0]}`,
+      titleKey: 'notifMembershipActive',
+      params: { plan: plan.label },
+      bodyKey: 'notifMembershipFor',
+      bodyParams: { days: plan.days, perk: plan.perks[0] ?? '' },
       href: '/membership',
     });
 

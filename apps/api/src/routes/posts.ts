@@ -143,7 +143,8 @@ export async function postRoutes(app: FastifyInstance): Promise<void> {
       void notify({
         userId: post.authorId,
         type: 'POST_LIKE',
-        title: `${viewer.displayName} ने आपकी पोस्ट पसंद की`,
+        titleKey: 'notifPostLike',
+        params: { name: viewer.displayName },
         body: post.body.slice(0, 80),
         href: '/feed',
       });
@@ -170,7 +171,8 @@ export async function postRoutes(app: FastifyInstance): Promise<void> {
       void notify({
         userId: post.authorId,
         type: 'POST_COMMENT',
-        title: `${viewer.displayName} ने आपकी पोस्ट पर टिप्पणी की`,
+        titleKey: 'notifPostComment',
+        params: { name: viewer.displayName },
         body: input.body.slice(0, 80),
         href: '/feed',
       });

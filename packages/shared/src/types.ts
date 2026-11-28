@@ -705,6 +705,12 @@ export interface ChatMessageView {
 export interface NotificationView {
   id: string;
   type: string;
+  /** Keyed copy the client renders in its own language; null for free-text broadcasts. */
+  titleKey: string | null;
+  params: Record<string, string | number> | null;
+  bodyKey: string | null;
+  bodyParams: Record<string, string | number> | null;
+  /** Hindi rendering of the key — only a fallback for clients that predate the keys. */
   title: string;
   body: string | null;
   href: string | null;

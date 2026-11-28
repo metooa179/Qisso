@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { AuthorAnalytics } from '@qisso/shared';
-import { api } from '../lib/api';
+import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { usePrefs } from '../lib/prefs';
 import { Icon } from '../components/Icon';
@@ -93,7 +93,7 @@ export function Dashboard() {
 
   useEffect(() => {
     if (!user) return;
-    void load().catch((err) => setError(err instanceof Error ? err.message : String(err)));
+    void load().catch((err: unknown) => setError(errorMessage(err)));
   }, [user, load]);
 
   const stories = useMemo(() => {

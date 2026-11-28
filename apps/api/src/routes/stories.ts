@@ -8,7 +8,7 @@ import {
 import { config } from '../config.js';
 import { loadUserFromRequest } from '../lib/auth.js';
 import { prisma } from '../lib/db.js';
-import { conflict, forbidden, notFound } from '../lib/errors.js';
+import { AppError, conflict, forbidden, notFound } from '../lib/errors.js';
 import { decodeCursor, encodeCursor, parse } from '../lib/http.js';
 import { toChapterSummary, toStorySummary } from '../lib/serialize.js';
 import { notify } from '../services/notify.js';
@@ -129,7 +129,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
   app.get('/stories/:slug/similar', async (req) => {
     const { slug } = req.params as { slug: string };
     const story = await prisma.story.findFirst({ where: { slug } });
-    if (!story) throw notFound('यह कहानी नहीं मिली');
+    if (!story) throw new AppError(404, 'story_not_found', 'Story not found');
 
     const candidates = await prisma.story.findMany({
       where: { status: 'PUBLISHED', id: { not: story.id } },
@@ -221,8 +221,8 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
       await notify({
         userId: auth.id,
         type: 'SYSTEM',
-        title: 'कहानी समीक्षा में भेजी गई',
-        body: 'हमारी टीम जाँच करेगी; मंज़ूरी के बाद कहानी दिखने लगेगी।',
+        titleKey: 'notifStoryReviewTitle',
+        bodyKey: 'notifStoryReviewBody',
         href: `/story/${updated.slug}`,
       });
     }

@@ -90,13 +90,13 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       include: { membership: true },
     });
     if (!user || !verifyPassword(input.password, user.passwordHash)) {
-      throw unauthorized('Email or password is incorrect');
+      throw new AppError(401, 'bad_credentials', 'Email or password is incorrect');
     }
     if (isSuspended(user)) {
       const until = user.bannedUntil ? ` until ${user.bannedUntil.toISOString().slice(0, 10)}` : '';
       throw forbidden(`This account has been suspended${until}${user.banReason ? `: ${user.banReason}` : ''}`);
     }
-    if (user.deletedAt) throw forbidden('This account was deleted');
+    if (user.deletedAt) throw new AppError(403, 'account_deleted', 'This account was deleted');
 
     // Two-factor is checked only after the password, so a wrong password never
     // reveals that an account has 2FA on.

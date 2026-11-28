@@ -1,4 +1,4 @@
-import { QissoClient, t } from '@qisso/shared';
+import { QissoClient, errorText } from '@qisso/shared';
 import { uiLocale } from './format';
 
 export const TOKEN_KEY = 'qisso.token';
@@ -25,9 +25,7 @@ export const api = new QissoClient({
   },
 });
 
+/** The API sends a code, never a sentence: the reader picks the language. */
 export function errorMessage(error: unknown): string {
-  if (error && typeof error === 'object' && 'message' in error) {
-    return String((error as { message: unknown }).message);
-  }
-  return t(uiLocale(), 'genericError');
+  return errorText(uiLocale(), error);
 }

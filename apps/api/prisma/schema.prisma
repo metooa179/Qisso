@@ -576,8 +576,13 @@ model Notification {
   id        String    @id @default(cuid())
   userId    String
   type      String // POST_LIKE | POST_COMMENT | FOLLOW | MESSAGE | MEMBERSHIP | SYSTEM
-  title     String
+  title     String // Hindi rendering, kept for clients that do not know the key
   body      String?
+  // Copy that the client translates: the inbox is read in the user's language.
+  titleKey   String?
+  params     String? // JSON, fills {placeholders} in titleKey
+  bodyKey    String?
+  bodyParams String?
   href      String?
   readAt    DateTime?
   createdAt DateTime  @default(now())
