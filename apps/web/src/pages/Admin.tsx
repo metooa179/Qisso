@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ADMIN_ROLES, PAYOUT, canAdmin, type AdminCapability } from '@qisso/shared';
+import { ADMIN_ROLES, PAYOUT, canAdmin, type AdminCapability, type StringKey } from '@qisso/shared';
 import { coinRupees } from '../lib/format';
 import { Link } from 'react-router-dom';
 import type {
@@ -27,6 +27,7 @@ import {
 } from '../components/AdminPanels';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { usePrefs } from '../lib/prefs';
 import { categoryLabel, compactNumber, languageLabel, relativeDate, rupees } from '../lib/format';
 
 type Tab =
@@ -47,36 +48,36 @@ type Tab =
   | 'system';
 
 /** Every tab declares the capability it needs; the server enforces the same map. */
-const TABS: Array<{ id: Tab; label: string; icon: IconName; capability: AdminCapability }> = [
-  { id: 'overview', label: 'अवलोकन', icon: 'chart', capability: 'SUPPORT' },
-  { id: 'payments', label: 'भुगतान', icon: 'coin', capability: 'FINANCE' },
-  { id: 'payouts', label: 'पेआउट', icon: 'send', capability: 'FINANCE' },
-  { id: 'settlements', label: 'सेटलमेंट', icon: 'calendar', capability: 'FINANCE' },
-  { id: 'kyc', label: 'KYC', icon: 'shield', capability: 'FINANCE' },
-  { id: 'moderation', label: 'समीक्षा', icon: 'eye', capability: 'CONTENT' },
-  { id: 'users', label: 'उपयोगकर्ता', icon: 'users', capability: 'SUPPORT' },
-  { id: 'stories', label: 'कहानियाँ', icon: 'book', capability: 'CONTENT' },
-  { id: 'reports', label: 'रिपोर्ट', icon: 'alert', capability: 'MODERATION' },
-  { id: 'comments', label: 'टिप्पणी/चैट', icon: 'help', capability: 'MODERATION' },
-  { id: 'writers', label: 'लेखक', icon: 'pen', capability: 'FINANCE' },
-  { id: 'broadcast', label: 'घोषणा', icon: 'bell', capability: 'CONTENT' },
-  { id: 'audit', label: 'ऑडिट', icon: 'shield', capability: 'AUDIT' },
-  { id: 'ads', label: 'विज्ञापन', icon: 'chart', capability: 'FINANCE' },
-  { id: 'system', label: 'सिस्टम', icon: 'settings', capability: 'SYSTEM' },
+const TABS: Array<{ id: Tab; key: StringKey; icon: IconName; capability: AdminCapability }> = [
+  { id: 'overview', key: 'tabOverview', icon: 'chart', capability: 'SUPPORT' },
+  { id: 'payments', key: 'tabPayments', icon: 'coin', capability: 'FINANCE' },
+  { id: 'payouts', key: 'tabPayouts', icon: 'send', capability: 'FINANCE' },
+  { id: 'settlements', key: 'tabSettlements', icon: 'calendar', capability: 'FINANCE' },
+  { id: 'kyc', key: 'tabKyc', icon: 'shield', capability: 'FINANCE' },
+  { id: 'moderation', key: 'tabModeration', icon: 'eye', capability: 'CONTENT' },
+  { id: 'users', key: 'tabUsers', icon: 'users', capability: 'SUPPORT' },
+  { id: 'stories', key: 'tabStories', icon: 'book', capability: 'CONTENT' },
+  { id: 'reports', key: 'tabReports', icon: 'alert', capability: 'MODERATION' },
+  { id: 'comments', key: 'tabComments', icon: 'help', capability: 'MODERATION' },
+  { id: 'writers', key: 'tabWriters', icon: 'pen', capability: 'FINANCE' },
+  { id: 'broadcast', key: 'tabBroadcast', icon: 'bell', capability: 'CONTENT' },
+  { id: 'audit', key: 'tabAudit', icon: 'shield', capability: 'AUDIT' },
+  { id: 'ads', key: 'tabAds', icon: 'chart', capability: 'FINANCE' },
+  { id: 'system', key: 'tabSystem', icon: 'settings', capability: 'SYSTEM' },
 ];
 
-const PLACEMENT_LABEL: Record<string, string> = {
-  'list-banner': 'लिस्ट बैनर',
-  'story-sidebar': 'स्टोरी साइडबार',
-  'chapter-end': 'चैप्टर एंड',
-  interstitial: 'इंटरस्टिशियल',
+const PLACEMENT_LABEL: Record<string, StringKey> = {
+  'list-banner': 'placementListBanner',
+  'story-sidebar': 'placementStorySidebar',
+  'chapter-end': 'placementChapterEnd',
+  interstitial: 'placementInterstitial',
 };
 
-const PAYOUT_LABEL: Record<string, string> = {
-  REQUESTED: 'नई रिक्वेस्ट',
-  PROCESSING: 'प्रोसेसिंग',
-  PAID: 'भुगतान हो गया',
-  REJECTED: 'अस्वीकृत',
+const PAYOUT_LABEL: Record<string, StringKey> = {
+  REQUESTED: 'payoutStateRequested',
+  PROCESSING: 'payoutStateProcessing',
+  PAID: 'payoutStatePaid',
+  REJECTED: 'payoutStateRejected',
 };
 
 function Kpi({
@@ -108,6 +109,7 @@ function Kpi({
 }
 
 export function Admin() {
+  const { t } = usePrefs();
   const { user, loading } = useAuth();
   const [tab, setTab] = useState<Tab>('overview');
   const [overview, setOverview] = useState<AdminOverview | null>(null);
@@ -178,11 +180,11 @@ export function Admin() {
   if (!isStaff) {
     return (
       <EmptyState
-        title="यह पैनल सिर्फ़ स्टाफ़ के लिए है"
-        hint="एडमिन, मॉडरेटर, फ़ाइनेंस या सपोर्ट अकाउंट से साइन इन करें।"
+        title={t('adminStaffOnly')}
+        hint={t('adminStaffOnlyHint')}
         action={
           <Link to="/" className="btn-ghost mt-2">
-            होम पर लौटें
+            {t('backHome')}
           </Link>
         }
       />
@@ -212,7 +214,7 @@ export function Admin() {
     try {
       const result = await api.adminPayPayout(id);
       if (result.needsManualUtr) {
-        const utr = window.prompt('बैंक ट्रांसफ़र का UTR / संदर्भ संख्या डालें');
+        const utr = window.prompt(t('promptUtr'));
         if (utr && utr.trim().length >= 6) {
           await api.adminPayPayout(id, { utr: utr.trim() });
         }
@@ -228,7 +230,7 @@ export function Admin() {
   async function reviewStory(id: string, status: 'APPROVED' | 'REJECTED') {
     const note =
       status === 'REJECTED'
-        ? (window.prompt('अस्वीकार का कारण (लेखक को दिखेगा)') ?? undefined)
+        ? (window.prompt(t('promptRejectNote')) ?? undefined)
         : undefined;
     await act(() => api.adminReviewStory(id, { status, note }));
   }
@@ -238,11 +240,11 @@ export function Admin() {
       <header className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-2 text-[10px] uppercase tracking-[0.22em] text-gold-400">
-            <Icon name="shield" size={12} /> Qisso कंट्रोल रूम
+            <Icon name="shield" size={12} /> {t('adminControlRoom')}
           </p>
-          <h1 className="mt-1 font-display text-2xl font-semibold text-ink-900">एडमिन पैनल</h1>
+          <h1 className="mt-1 font-display text-2xl font-semibold text-ink-900">{t('adminPanel')}</h1>
           <p className="text-xs text-ink-500">
-            प्लेटफ़ॉर्म राजस्व, लेखक भुगतान और मॉडरेशन एक जगह · {role}
+            {t('adminPanelHint')} · {role}
           </p>
         </div>
         <button
@@ -250,7 +252,7 @@ export function Admin() {
           disabled={busy}
           className="btn-ghost px-3 py-1.5 text-xs"
         >
-          <Icon name="spark" size={13} /> रीफ़्रेश
+          <Icon name="spark" size={13} /> {t('refresh')}
         </button>
       </header>
 
@@ -268,7 +270,7 @@ export function Admin() {
             }`}
           >
             <Icon name={item.icon} size={13} />
-            {item.label}
+            {t(item.key)}
           </button>
         ))}
       </nav>
@@ -280,33 +282,33 @@ export function Admin() {
           <>
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               <Kpi
-                label="कुल राजस्व"
+                label={t('kpiRevenue')}
                 value={rupees(overview.revenue.grossPaise)}
-                hint={`${overview.revenue.ordersPaid} सफल ऑर्डर`}
+                hint={t('kpiRevenueHint', { count: overview.revenue.ordersPaid })}
                 tone="gold"
               />
               <Kpi
-                label="बिके कॉइन"
+                label={t('kpiCoinsSold')}
                 value={compactNumber(overview.revenue.coinsSold)}
-                hint={`खर्च ${compactNumber(overview.revenue.coinsSpent)}`}
+                hint={t('kpiCoinsSoldHint', { count: compactNumber(overview.revenue.coinsSpent) })}
                 tone="aqua"
               />
               <Kpi
-                label="उपयोगकर्ता"
+                label={t('kpiUsers')}
                 value={compactNumber(overview.users.total)}
-                hint={`${overview.users.newThisWeek} नए · ${overview.users.writers} लेखक`}
+                hint={t('kpiUsersHint', { fresh: overview.users.newThisWeek, writers: overview.users.writers })}
               />
               <Kpi
-                label="प्रकाशित कहानियाँ"
+                label={t('kpiStories')}
                 value={compactNumber(overview.content.publishedStories)}
-                hint={`${overview.content.chapters} भाग`}
+                hint={t('kpiStoriesHint', { count: overview.content.chapters })}
               />
             </div>
 
             <section className="card p-4">
               <div className="flex items-center justify-between">
-                <h2 className="font-display text-base font-semibold text-ink-900">14 दिन का राजस्व</h2>
-                <span className="text-[11px] text-ink-500">₹ में · प्रतिदिन</span>
+                <h2 className="font-display text-base font-semibold text-ink-900">{t('revenue14')}</h2>
+                <span className="text-[11px] text-ink-500">{t('revenue14Unit')}</span>
               </div>
               <div className="mt-4 flex h-32 items-end gap-1.5">
                 {chart.series.map((point) => (
@@ -323,19 +325,19 @@ export function Admin() {
               <div className="mt-3 grid grid-cols-3 gap-2 border-t border-ink-200 pt-3 text-center">
                 <div>
                   <p className="text-sm font-semibold text-emerald-400">{overview.revenue.authorCoins}</p>
-                  <p className="text-[10px] text-ink-500">लेखक हिस्सा (कॉइन)</p>
+                  <p className="text-[10px] text-ink-500">{t('shareAuthor')}</p>
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-saffron-600">
                     {overview.revenue.platformCoins}
                   </p>
-                  <p className="text-[10px] text-ink-500">प्लेटफ़ॉर्म हिस्सा</p>
+                  <p className="text-[10px] text-ink-500">{t('sharePlatform')}</p>
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-coral-400">
                     {overview.moderation.openReports}
                   </p>
-                  <p className="text-[10px] text-ink-500">खुली रिपोर्ट</p>
+                  <p className="text-[10px] text-ink-500">{t('openReports')}</p>
                 </div>
               </div>
             </section>
@@ -350,10 +352,10 @@ export function Admin() {
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-ink-900">
-                    {overview.payouts.pendingCount} पेआउट लंबित
+                    {t('payoutsPending', { count: overview.payouts.pendingCount })}
                   </p>
                   <p className="text-[11px] text-ink-500">
-                    {overview.payouts.pendingCoins} कॉइन · स्वीकृति बाक़ी
+                    {t('payoutsPendingMeta', { coins: overview.payouts.pendingCoins })}
                   </p>
                 </div>
                 <Icon name="chevronRight" size={14} className="text-ink-500" />
@@ -367,9 +369,9 @@ export function Admin() {
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-ink-900">
-                    {overview.moderation.openReports} मॉडरेशन रिपोर्ट
+                    {t('moderationReports', { count: overview.moderation.openReports })}
                   </p>
-                  <p className="text-[11px] text-ink-500">कॉपीराइट, दुरुपयोग, स्पैम</p>
+                  <p className="text-[11px] text-ink-500">{t('moderationReportsHint')}</p>
                 </div>
                 <Icon name="chevronRight" size={14} className="text-ink-500" />
               </button>
@@ -377,7 +379,7 @@ export function Admin() {
 
             <section className="card overflow-hidden">
               <h2 className="px-4 pt-4 font-display text-base font-semibold text-ink-900">
-                सबसे ज़्यादा पढ़ी गई कहानियाँ
+                {t('topStories')}
               </h2>
               <ul className="mt-2 divide-y divide-ink-200">
                 {overview.topStories.map((story, position) => (
@@ -386,7 +388,7 @@ export function Admin() {
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm text-ink-800">{story.title}</p>
                       <p className="text-[11px] text-ink-500">
-                        {story.chapterCount} भाग · {compactNumber(story.likeCount)} लाइक
+                        {t('partsLikes', { parts: story.chapterCount, likes: compactNumber(story.likeCount) })}
                       </p>
                     </div>
                     <span className="text-xs text-ink-600">{compactNumber(story.readCount)}</span>
@@ -400,12 +402,12 @@ export function Admin() {
       {tab === 'payments' && (
         <section className="card overflow-hidden">
           <div className="flex items-center justify-between px-4 pt-4">
-            <h2 className="font-display text-base font-semibold text-ink-900">भुगतान ऑर्डर</h2>
-            <span className="text-[11px] text-ink-500">{payments.length} ऑर्डर</span>
+            <h2 className="font-display text-base font-semibold text-ink-900">{t('paymentOrders')}</h2>
+            <span className="text-[11px] text-ink-500">{t('ordersCount', { count: payments.length })}</span>
           </div>
           <div className="mt-2 divide-y divide-ink-200">
             {payments.length === 0 && (
-              <p className="px-4 py-8 text-center text-sm text-ink-500">कोई ऑर्डर नहीं।</p>
+              <p className="px-4 py-8 text-center text-sm text-ink-500">{t('noOrders')}</p>
             )}
             {payments.map((order) => (
               <div key={order.id} className="flex items-center gap-3 px-4 py-3">
@@ -422,7 +424,7 @@ export function Admin() {
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm text-ink-800">
-                    {order.user.displayName} · {order.coins} कॉइन
+                    {order.user.displayName} · {t('coinCount', { count: order.coins })}
                   </p>
                   <p className="truncate text-[11px] text-ink-500">
                     {order.providerOrderId} · {relativeDate(order.createdAt)}
@@ -440,13 +442,13 @@ export function Admin() {
                   {order.status === 'PAID' && (
                     <button
                       onClick={() => {
-                        const reason = window.prompt('रिफ़ंड का कारण (लॉग में दर्ज होगा)');
+                        const reason = window.prompt(t('promptRefundReason'));
                         if (!reason || reason.trim().length < 3) return;
                         void act(async () => {
                           const result = await api.adminRefundPayment(order.id, reason.trim());
                           setError(
                             result.shortfallCoins > 0
-                              ? `${result.coinsClawedBack} कॉइन वापस लिए; ${result.shortfallCoins} कॉइन पहले ही खर्च हो चुके थे।`
+                              ? t('refundClawback', { back: result.coinsClawedBack, short: result.shortfallCoins })
                               : '',
                           );
                         });
@@ -454,7 +456,7 @@ export function Admin() {
                       disabled={busy}
                       className="mt-1 text-[10px] font-semibold text-coral-400"
                     >
-                      रिफ़ंड
+                      {t('refund')}
                     </button>
                   )}
                 </div>
@@ -467,25 +469,24 @@ export function Admin() {
       {tab === 'payouts' && (
         <section className="card overflow-hidden">
           <div className="px-4 pt-4">
-            <h2 className="font-display text-base font-semibold text-ink-900">लेखक पेआउट</h2>
-            <p className="text-[11px] text-ink-500">स्वीकृति के बाद बैंक ट्रांसफ़र 3–5 कार्यदिवस में</p>
+            <h2 className="font-display text-base font-semibold text-ink-900">{t('authorPayouts')}</h2>
+            <p className="text-[11px] text-ink-500">{t('payoutsTransferNote')}</p>
             <div className="mt-3 flex items-center gap-2 rounded-xl bg-ink-100 px-3 py-2">
               <p className="flex-1 text-[11px] text-ink-600">
-                हर महीने की 30 तारीख़ को ₹{PAYOUT.minCoins} से ऊपर की कमाई अपने आप निकल जाती है।
-                छूटी हुई तारीख़ के लिए यहाँ से दोबारा चलाएँ।
+                {t('settlementNote', { min: PAYOUT.minCoins })}
               </p>
               <button
                 onClick={() => void act(() => api.adminRunSettlement())}
                 disabled={busy}
                 className="btn-ghost shrink-0 px-3 py-1.5 text-[11px]"
               >
-                सेटलमेंट चलाएँ
+                {t('runSettlement')}
               </button>
             </div>
           </div>
           <div className="mt-2 divide-y divide-ink-200">
             {payouts.length === 0 && (
-              <p className="px-4 py-8 text-center text-sm text-ink-500">कोई पेआउट रिक्वेस्ट नहीं।</p>
+              <p className="px-4 py-8 text-center text-sm text-ink-500">{t('noPayouts')}</p>
             )}
             {payouts.map((payout) => (
               <div key={payout.id} className="px-4 py-3">
@@ -501,10 +502,10 @@ export function Admin() {
                       {coinRupees(payout.netCoins)}
                     </p>
                     <p className="text-[10px] text-ink-500">
-                      {coinRupees(payout.grossCoins)} में से TDS {coinRupees(payout.tdsCoins)}
+                      {t('payoutTdsLine', { gross: coinRupees(payout.grossCoins), tds: coinRupees(payout.tdsCoins) })}
                     </p>
                     <p className="text-[10px] text-ink-500">
-                      {PAYOUT_LABEL[payout.status] ?? payout.status}
+                      {PAYOUT_LABEL[payout.status] ? t(PAYOUT_LABEL[payout.status]!) : payout.status}
                       {payout.utr ? ` · ${payout.utr}` : ''}
                     </p>
                   </div>
@@ -517,7 +518,7 @@ export function Admin() {
                         disabled={busy}
                         className="btn-ghost px-3 py-1.5 text-[11px]"
                       >
-                        प्रोसेसिंग
+                        {t('markProcessing')}
                       </button>
                     )}
                     <button
@@ -525,14 +526,14 @@ export function Admin() {
                       disabled={busy}
                       className="btn-primary px-3 py-1.5 text-[11px]"
                     >
-                      भुगतान करें
+                      {t('releasePayment')}
                     </button>
                     <button
                       onClick={() => void act(() => api.adminUpdatePayout(payout.id, 'REJECTED'))}
                       disabled={busy}
                       className="btn-quiet px-3 py-1.5 text-[11px] text-coral-400"
                     >
-                      अस्वीकार
+                      {t('rejectAction')}
                     </button>
                   </div>
                 )}
@@ -545,14 +546,14 @@ export function Admin() {
       {tab === 'kyc' && (
         <section className="card overflow-hidden">
           <div className="px-4 pt-4">
-            <h2 className="font-display text-base font-semibold text-ink-900">KYC समीक्षा</h2>
+            <h2 className="font-display text-base font-semibold text-ink-900">{t('kycReview')}</h2>
             <p className="text-[11px] text-ink-500">
-              PAN का आख़िरी 4 अंक देखकर मैन्युअल सत्यापन करें। मंज़ूरी के बाद लेखक पेआउट माँग सकता है।
+              {t('kycReviewHint')}
             </p>
           </div>
           <div className="mt-2 divide-y divide-ink-200">
             {kycQueue.length === 0 && (
-              <p className="px-4 py-8 text-center text-sm text-ink-500">कोई KYC लंबित नहीं।</p>
+              <p className="px-4 py-8 text-center text-sm text-ink-500">{t('noKycPending')}</p>
             )}
             {kycQueue.map((row) => (
               <div key={row.id} className="px-4 py-3">
@@ -560,7 +561,7 @@ export function Admin() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm text-ink-800">{row.user.displayName}</p>
                     <p className="truncate text-[11px] text-ink-500">
-                      {row.user.email} · PAN ••••{row.panLast4} · कोशिश {row.attempts}
+                      {row.user.email} · PAN ••••{row.panLast4} · {t('kycAttempts', { count: row.attempts })}
                     </p>
                   </div>
                   <p className="text-[10px] text-ink-500">{relativeDate(row.createdAt)}</p>
@@ -573,11 +574,11 @@ export function Admin() {
                     disabled={busy}
                     className="btn-primary px-3 py-1.5 text-[11px]"
                   >
-                    मंज़ूर करें
+                    {t('approveAction')}
                   </button>
                   <button
                     onClick={() => {
-                      const note = window.prompt('अस्वीकार का कारण') ?? undefined;
+                      const note = window.prompt(t('promptRejectReason')) ?? undefined;
                       void act(() =>
                         api.adminReviewKyc(row.id, { status: 'REJECTED', note }),
                       );
@@ -585,7 +586,7 @@ export function Admin() {
                     disabled={busy}
                     className="btn-quiet px-3 py-1.5 text-[11px] text-coral-400"
                   >
-                    अस्वीकार
+                    {t('rejectAction')}
                   </button>
                 </div>
               </div>
@@ -597,14 +598,14 @@ export function Admin() {
       {tab === 'moderation' && (
         <section className="card overflow-hidden">
           <div className="px-4 pt-4">
-            <h2 className="font-display text-base font-semibold text-ink-900">प्रकाशन समीक्षा</h2>
+            <h2 className="font-display text-base font-semibold text-ink-900">{t('publishingReview')}</h2>
             <p className="text-[11px] text-ink-500">
-              मंज़ूरी के बाद कहानी सार्वजनिक होती है; अस्वीकार होने पर ड्राफ़्ट रहती है।
+              {t('publishingReviewHint')}
             </p>
           </div>
           <div className="mt-2 divide-y divide-ink-200">
             {moderationQueue.length === 0 && (
-              <p className="px-4 py-8 text-center text-sm text-ink-500">कतार खाली है।</p>
+              <p className="px-4 py-8 text-center text-sm text-ink-500">{t('queueEmpty')}</p>
             )}
             {moderationQueue.map((story) => (
               <div key={story.id} className="px-4 py-3">
@@ -615,7 +616,7 @@ export function Admin() {
                     </Link>
                     <p className="truncate text-[11px] text-ink-500">
                       {story.author.displayName} · {languageLabel(story.language)} ·{' '}
-                      {story.chapterCount} अध्याय
+                      {t('writerChapterCount', { count: story.chapterCount })}
                     </p>
                   </div>
                   <p className="text-[10px] text-ink-500">{relativeDate(story.updatedAt)}</p>
@@ -626,14 +627,14 @@ export function Admin() {
                     disabled={busy}
                     className="btn-primary px-3 py-1.5 text-[11px]"
                   >
-                    प्रकाशित करें
+                    {t('publishNow')}
                   </button>
                   <button
                     onClick={() => void reviewStory(story.id, 'REJECTED')}
                     disabled={busy}
                     className="btn-quiet px-3 py-1.5 text-[11px] text-coral-400"
                   >
-                    अस्वीकार
+                    {t('rejectAction')}
                   </button>
                 </div>
               </div>
@@ -652,14 +653,14 @@ export function Admin() {
               onKeyDown={(event) => {
                 if (event.key === 'Enter') void loadTab('users');
               }}
-              placeholder="नाम या ईमेल से खोजें"
+              placeholder={t('searchByNameOrEmail')}
               className="w-full bg-transparent text-sm text-ink-900 placeholder:text-ink-400 focus:outline-none"
             />
             <button
               onClick={() => void loadTab('users')}
               className="text-xs font-semibold text-saffron-600"
             >
-              खोजें
+              {t('searchAction')}
             </button>
           </div>
           <div className="card divide-y divide-ink-200 overflow-hidden">
@@ -668,28 +669,28 @@ export function Admin() {
                 <button
                   onClick={() => setOpenUser(row.id)}
                   className="min-w-0 flex-1 text-left"
-                  title="पूरा अकाउंट देखें"
+                  title={t('openFullAccount')}
                 >
                   <p className="flex items-center gap-1 truncate text-sm text-ink-800">
                     {row.displayName}
                     {row.verified && <VerifiedBadge size={12} tier={(row.verifiedTier ?? 'SILVER') as 'SILVER' | 'GOLD' | 'DIAMOND'} />}
-                    {row.banned && <span className="ml-1 text-[10px] text-coral-400">निलंबित</span>}
+                    {row.banned && <span className="ml-1 text-[10px] text-coral-400">{t('suspended')}</span>}
                   </p>
                   <p className="truncate text-[11px] text-ink-500">
-                    {row.email} · {row.role} · {row.coins} कॉइन
+                    {row.email} · {row.role} · {t('coinCount', { count: row.coins })}
                   </p>
                 </button>
                 <button
                   onClick={() => void act(() => api.verifyUser(row.id, !row.verified))}
                   disabled={busy}
-                  title="ब्लू टिक दें या हटाएँ"
+                  title={t('verifyToggleHint')}
                   className={`rounded-full px-3 py-1.5 text-[11px] font-semibold ${
                     row.verified
                       ? 'bg-sky-500/15 text-sky-400'
                       : 'bg-ink-200 text-ink-500 hover:text-ink-800'
                   }`}
                 >
-                  {row.verified ? '✓ सत्यापित' : 'ब्लू टिक'}
+                  {row.verified ? t('tickVerified') : t('giveTick')}
                 </button>
                 <button
                   onClick={() => void act(() => api.adminUpdateUser(row.id, { banned: !row.banned }))}
@@ -698,7 +699,7 @@ export function Admin() {
                     row.banned ? 'bg-emerald-500/15 text-emerald-400' : 'bg-coral-500/15 text-coral-400'
                   }`}
                 >
-                  {row.banned ? 'चालू करें' : 'निलंबित करें'}
+                  {row.banned ? t('reinstate') : t('suspendAction')}
                 </button>
               </div>
             ))}
@@ -710,7 +711,7 @@ export function Admin() {
         <section className="space-y-3">
           {selectedStories.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded-xl border border-ink-300 bg-ink-100 px-3 py-2">
-              <p className="flex-1 text-[11px] text-ink-600">{selectedStories.length} चुनी गईं</p>
+              <p className="flex-1 text-[11px] text-ink-600">{t('selectedCount', { count: selectedStories.length })}</p>
               <button
                 onClick={() =>
                   void act(async () => {
@@ -721,7 +722,7 @@ export function Admin() {
                 disabled={busy}
                 className="btn-ghost px-3 py-1.5 text-[11px]"
               >
-                प्रकाशित
+                {t('publishNow')}
               </button>
               <button
                 onClick={() =>
@@ -733,13 +734,13 @@ export function Admin() {
                 disabled={busy}
                 className="btn-quiet px-3 py-1.5 text-[11px] text-coral-400"
               >
-                संग्रहित
+                {t('archived')}
               </button>
               <button
                 onClick={() => setSelectedStories([])}
                 className="text-[11px] text-ink-500"
               >
-                हटाएँ
+                {t('clearSelection')}
               </button>
             </div>
           )}
@@ -763,7 +764,7 @@ export function Admin() {
                   <p className="truncate text-sm text-ink-800">{story.title}</p>
                   <p className="truncate text-[11px] text-ink-500">
                     {story.author.displayName} · {categoryLabel(story.category)} ·{' '}
-                    {languageLabel(story.language)} · {compactNumber(story.readCount)} पाठ
+                    {languageLabel(story.language)} · {t('readCount', { count: compactNumber(story.readCount) })}
                   </p>
                 </div>
                 <span
@@ -780,7 +781,7 @@ export function Admin() {
               </div>
               <div className="mt-2 flex gap-2">
                 <Link to={`/story/${story.slug}`} className="btn-ghost px-3 py-1.5 text-[11px]">
-                  देखें
+                  {t('viewAction')}
                 </Link>
                 <button
                   onClick={() =>
@@ -794,11 +795,11 @@ export function Admin() {
                   disabled={busy}
                   className="btn-quiet px-3 py-1.5 text-[11px]"
                 >
-                  {story.status === 'PUBLISHED' ? 'हटाएँ' : 'प्रकाशित करें'}
+                  {story.status === 'PUBLISHED' ? t('unpublish') : t('publishNow')}
                 </button>
                 <button
                   onClick={() => {
-                    const day = window.prompt('कब प्रकाशित करें? YYYY-MM-DD (ख़ाली = अभी)', '');
+                    const day = window.prompt(t('promptSchedule'), '');
                     if (day === null) return;
                     const at = day.trim() ? new Date(`${day.trim()}T09:00:00`) : new Date();
                     if (Number.isNaN(at.getTime())) return;
@@ -807,11 +808,11 @@ export function Admin() {
                   disabled={busy}
                   className="btn-quiet px-3 py-1.5 text-[11px]"
                 >
-                  शेड्यूल
+                  {t('scheduleAction')}
                 </button>
                 <button
                   onClick={() => {
-                    const rank = window.prompt('फ़ीचर्ड रैंक (1 = सबसे ऊपर, ख़ाली = हटाएँ)', '1');
+                    const rank = window.prompt(t('promptFeatured'), '1');
                     if (rank === null) return;
                     void act(() =>
                       api.adminScheduleStory(story.id, {
@@ -822,7 +823,7 @@ export function Admin() {
                   disabled={busy}
                   className="btn-quiet px-3 py-1.5 text-[11px]"
                 >
-                  फ़ीचर्ड
+                  {t('featuredAction')}
                 </button>
               </div>
             </div>
@@ -834,7 +835,7 @@ export function Admin() {
       {tab === 'reports' && (
         <section className="card divide-y divide-ink-200 overflow-hidden">
           {reports.length === 0 && (
-            <p className="px-4 py-8 text-center text-sm text-ink-500">कोई खुली रिपोर्ट नहीं 🎉</p>
+            <p className="px-4 py-8 text-center text-sm text-ink-500">{t('noOpenReports')}</p>
           )}
           {reports.map((report) => (
             <div key={report.id} className="px-4 py-3">
@@ -861,21 +862,21 @@ export function Admin() {
                   disabled={busy}
                   className="btn-quiet px-3 py-1.5 text-[11px]"
                 >
-                  ख़ारिज करें
+                  {t('dismissAction')}
                 </button>
                 <button
                   onClick={() => void act(() => api.adminResolveReport(report.id, 'HIDE_TARGET'))}
                   disabled={busy}
                   className="btn-ghost px-3 py-1.5 text-[11px]"
                 >
-                  सामग्री छिपाएँ
+                  {t('hideContent')}
                 </button>
                 <button
                   onClick={() => void act(() => api.adminResolveReport(report.id, 'BAN_AUTHOR'))}
                   disabled={busy}
                   className="btn-primary px-3 py-1.5 text-[11px]"
                 >
-                  लेखक निलंबित करें
+                  {t('suspendAuthor')}
                 </button>
               </div>
             </div>
@@ -886,19 +887,19 @@ export function Admin() {
       {tab === 'ads' && (
         <section className="space-y-3">
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            <Kpi label="कुल इंप्रेशन" value={compactNumber(ads?.total ?? 0)} tone="aqua" />
-            <Kpi label="14 दिन रीच" value={compactNumber(ads?.reach ?? 0)} hint="अलग पाठक" />
+            <Kpi label={t('totalImpressions')} value={compactNumber(ads?.total ?? 0)} tone="aqua" />
+            <Kpi label={t('adsReach14')} value={compactNumber(ads?.reach ?? 0)} hint={t('adsReachHint')} />
             {(ads?.byPlacement ?? []).slice(0, 3).map((row) => (
               <Kpi
                 key={row.placement}
-                label={PLACEMENT_LABEL[row.placement] ?? row.placement}
+                label={PLACEMENT_LABEL[row.placement] ? t(PLACEMENT_LABEL[row.placement]!) : row.placement}
                 value={compactNumber(row.impressions)}
               />
             ))}
           </div>
 
           <div className="card p-4">
-            <h2 className="text-sm font-semibold text-ink-900">पिछले 14 दिन के इंप्रेशन</h2>
+            <h2 className="text-sm font-semibold text-ink-900">{t('impressions14')}</h2>
             <div className="mt-3 flex h-32 items-end gap-1.5">
               {daily.map((row) => (
                 <div
@@ -920,8 +921,7 @@ export function Admin() {
               ))}
             </div>
             <p className="mt-3 text-[11px] text-ink-500">
-              AdSense क्लाइंट आईडी सेट करने पर यही स्लॉट असली विज्ञापन दिखाएँगे
-              (VITE_ADSENSE_CLIENT).
+              {t('adsenseNote')}
             </p>
           </div>
         </section>

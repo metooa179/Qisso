@@ -206,8 +206,11 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   block only fails the suite.
 - Migrated to `t()` so far: Layout chrome, SupportBot, Home (Discover), Feed, Library,
   Notifications, Profile, Wallet, Settings, Auth, Reader, StoryPage, Membership, Account,
-  WriterDashboard, StoryEditor, 404. Still hard-code Hindi copy: Dashboard, Chat, Admin, Legal,
-  GiftSheet — migrate one page per change, adding the hi and en keys together.
+  WriterDashboard, StoryEditor, Admin (page + `AdminPanels.tsx`), 404. Still hard-code Hindi copy:
+  Dashboard, Chat, Legal, GiftSheet — migrate one page per change, adding the hi and en keys
+  together.
+- Admin's tab list, ad-placement names and payout states are `StringKey`s in lookup records, not
+  strings: `t(item.key)`, `t(PLACEMENT_LABEL[placement])`.
 - The story editor's category and language `<option>`s read `categoryLabel()` / `languageLabel()`
   from `apps/web/src/lib/format.ts`, not `category.label`, because `CATEGORIES` carries a Hindi
   label next to its English one.

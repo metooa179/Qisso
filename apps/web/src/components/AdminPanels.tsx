@@ -13,6 +13,7 @@ import { ROLES } from '@qisso/shared';
 import { Icon } from './Icon';
 import { Alert, Spinner } from './UI';
 import { api, errorMessage } from '../lib/api';
+import { usePrefs } from '../lib/prefs';
 import { compactNumber, relativeDate, rupees } from '../lib/format';
 
 function PanelHeader({ title, hint, action }: { title: string; hint?: string; action?: React.ReactNode }) {
@@ -36,6 +37,7 @@ function Empty({ text }: { text: string }) {
 }
 
 export function AuditPanel() {
+  const { t } = usePrefs();
   const [rows, setRows] = useState<AdminAuditRow[]>([]);
   const [action, setAction] = useState('');
   const [loading, setLoading] = useState(true);
@@ -59,7 +61,7 @@ export function AuditPanel() {
 
   return (
     <section className="card overflow-hidden">
-      <PanelHeader title="ऑडिट ट्रेल" hint="किसने क्या बदला — निलंबन, भूमिका, भुगतान, KYC" />
+      <PanelHeader title={t('auditTrail')} hint={t('auditTrailHint')} />
       <div className="mt-3 flex items-center gap-2 px-4">
         <div className="flex flex-1 items-center gap-2 rounded-full border border-ink-300 bg-ink-100 px-3 py-2">
           <Icon name="search" size={14} className="text-ink-500" />
@@ -69,18 +71,18 @@ export function AuditPanel() {
             onKeyDown={(event) => {
               if (event.key === 'Enter') void load(action.trim());
             }}
-            placeholder="ACTION से छाँटें, जैसे USER_SUSPENDED"
+            placeholder={t('auditFilterPlaceholder')}
             className="w-full bg-transparent text-xs text-ink-900 placeholder:text-ink-400 focus:outline-none"
           />
         </div>
         <button onClick={() => void load(action.trim())} className="btn-ghost px-3 py-1.5 text-[11px]">
-          छाँटें
+          {t('filterAction')}
         </button>
       </div>
       {error && <div className="px-4 pt-3"><Alert>{error}</Alert></div>}
       <div className="mt-2 divide-y divide-ink-200">
         {loading && <div className="px-4 py-6"><Spinner /></div>}
-        {!loading && rows.length === 0 && <Empty text="इस फ़िल्टर पर कोई गतिविधि नहीं।" />}
+        {!loading && rows.length === 0 && <Empty text={t('noActivityForFilter')} />}
         {rows.map((row) => (
           <Row key={row.id}>
             <div className="flex items-start gap-2">
@@ -90,7 +92,7 @@ export function AuditPanel() {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm text-ink-800">{row.action}</p>
                 <p className="truncate text-[11px] text-ink-500">
-                  {row.actor?.displayName ?? 'सिस्टम'} · {row.targetType} {row.targetId.slice(0, 10)}
+                  {row.actor?.displayName ?? t('systemActor')} · {row.targetType} {row.targetId.slice(0, 10)}
                 </p>
                 {row.metadata && (
                   <p className="mt-1 break-all text-[10px] text-ink-500">{row.metadata}</p>
@@ -106,6 +108,7 @@ export function AuditPanel() {
 }
 
 export function CommentsPanel() {
+  const { t } = usePrefs();
   const [comments, setComments] = useState<AdminCommentRow[]>([]);
   const [chat, setChat] = useState<AdminChatRow[]>([]);
   const [query, setQuery] = useState('');
@@ -145,8 +148,8 @@ export function CommentsPanel() {
   return (
     <section className="card overflow-hidden">
       <PanelHeader
-        title="टिप्पणी व चैट"
-        hint="रिपोर्ट किए गए संदेश यहाँ से छिपाएँ या देखें"
+        title={t('commentsAndChat')}
+        hint={t('commentsAndChatHint')}
         action={
           <div className="flex gap-1">
             {(['comments', 'chat'] as const).map((item) => (
@@ -157,7 +160,7 @@ export function CommentsPanel() {
                   view === item ? 'bg-gold-500 text-night-950' : 'border border-ink-300 text-ink-600'
                 }`}
               >
-                {item === 'comments' ? 'टिप्पणियाँ' : 'चैट'}
+                {item === 'comments' ? t('commentsTab') : t('chatTab')}
               </button>
             ))}
           </div>
@@ -172,12 +175,12 @@ export function CommentsPanel() {
             onKeyDown={(event) => {
               if (event.key === 'Enter') void load(query.trim(), view);
             }}
-            placeholder="संदेश का हिस्सा लिखें"
+            placeholder={t('messageSearchPlaceholder')}
             className="w-full bg-transparent text-xs text-ink-900 placeholder:text-ink-400 focus:outline-none"
           />
         </div>
         <button onClick={() => void load(query.trim(), view)} className="btn-ghost px-3 py-1.5 text-[11px]">
-          खोजें
+          {t('searchAction')}
         </button>
       </div>
       {error && <div className="px-4 pt-3"><Alert>{error}</Alert></div>}
@@ -185,7 +188,7 @@ export function CommentsPanel() {
       <div className="mt-2 divide-y divide-ink-200">
         {view === 'comments' &&
           (comments.length === 0 ? (
-            <Empty text="कोई टिप्पणी नहीं मिली।" />
+            <Empty text={t('noCommentsFound')} />
           ) : (
             comments.map((row) => (
               <Row key={row.id}>
@@ -194,7 +197,7 @@ export function CommentsPanel() {
                     <p className="text-sm text-ink-800">{row.body}</p>
                     <p className="truncate text-[11px] text-ink-500">
                       {row.user.displayName} · {row.story.title}
-                      {row.reports > 0 ? ` · ${row.reports} रिपोर्ट` : ''}
+                      {row.reports > 0 ? ` · ${t('reportCount', { count: row.reports })}` : ''}
                     </p>
                   </div>
                   <button
@@ -204,7 +207,7 @@ export function CommentsPanel() {
                       row.hidden ? 'bg-emerald-500/15 text-emerald-400' : 'bg-coral-500/15 text-coral-400'
                     }`}
                   >
-                    {row.hidden ? 'वापस दिखाएँ' : 'छिपाएँ'}
+                    {row.hidden ? t('unhideAction') : t('hideAction')}
                   </button>
                 </div>
               </Row>
@@ -212,7 +215,7 @@ export function CommentsPanel() {
           ))}
         {view === 'chat' &&
           (chat.length === 0 ? (
-            <Empty text="कोई चैट संदेश नहीं मिला।" />
+            <Empty text={t('noChatFound')} />
           ) : (
             chat.map((row) => (
               <Row key={row.id}>
@@ -230,6 +233,7 @@ export function CommentsPanel() {
 }
 
 export function WritersPanel() {
+  const { t } = usePrefs();
   const [rows, setRows] = useState<AdminWriterRow[]>([]);
   const [error, setError] = useState('');
 
@@ -242,10 +246,10 @@ export function WritersPanel() {
 
   return (
     <section className="card overflow-hidden">
-      <PanelHeader title="लेखक लीडरबोर्ड" hint="पाठ, फ़ॉलोअर, कमाई — प्रोमोशन के लिए" />
+      <PanelHeader title={t('writersLeaderboard')} hint={t('writersLeaderboardHint')} />
       {error && <div className="px-4 pt-3"><Alert>{error}</Alert></div>}
       <div className="mt-2 divide-y divide-ink-200">
-        {rows.length === 0 && <Empty text="अभी कोई लेखक डेटा नहीं।" />}
+        {rows.length === 0 && <Empty text={t('noWriterData')} />}
         {rows.map((row, position) => (
           <Row key={row.id}>
             <div className="flex items-center gap-3">
@@ -255,16 +259,16 @@ export function WritersPanel() {
                   {row.displayName}
                   {row.badge && (
                     <span className="rounded-full bg-gold-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-gold-400">
-                      लेखक
+                      {t('writer')}
                     </span>
                   )}
                 </p>
                 <p className="truncate text-[11px] text-ink-500">{row.email}</p>
               </div>
               <div className="text-right text-[11px] text-ink-600">
-                <p>{compactNumber(row.reads)} पाठ</p>
-                <p>{compactNumber(row.followers)} फ़ॉलोअर</p>
-                <p className="text-gold-400">{row.earnedCoins} कॉइन</p>
+                <p>{t('readCount', { count: compactNumber(row.reads) })}</p>
+                <p>{t('followersCount', { count: compactNumber(row.followers) })}</p>
+                <p className="text-gold-400">{t('coinCount', { count: row.earnedCoins })}</p>
               </div>
             </div>
           </Row>
@@ -275,6 +279,7 @@ export function WritersPanel() {
 }
 
 export function SettlementsPanel() {
+  const { t } = usePrefs();
   const [rows, setRows] = useState<AdminSettlementRow[]>([]);
   const [error, setError] = useState('');
 
@@ -303,12 +308,12 @@ export function SettlementsPanel() {
   return (
     <section className="card overflow-hidden">
       <PanelHeader
-        title="सेटलमेंट लॉग"
-        hint="हर रन दर्ज होता है, चाहे कोई भुगतान न बना हो"
+        title={t('settlementLog')}
+        hint={t('settlementLogHint')}
         action={
           <div className="flex gap-2">
             <button onClick={() => void download('payouts')} className="btn-ghost px-3 py-1.5 text-[11px]">
-              <Icon name="download" size={12} /> पेआउट CSV
+              <Icon name="download" size={12} /> {t('payoutsCsv')}
             </button>
             <button onClick={() => void download('tds')} className="btn-ghost px-3 py-1.5 text-[11px]">
               <Icon name="download" size={12} /> TDS 194J
@@ -318,22 +323,28 @@ export function SettlementsPanel() {
       />
       {error && <div className="px-4 pt-3"><Alert>{error}</Alert></div>}
       <div className="mt-2 divide-y divide-ink-200">
-        {rows.length === 0 && <Empty text="कोई सेटलमेंट रन नहीं।" />}
+        {rows.length === 0 && <Empty text={t('noSettlementRuns')} />}
         {rows.map((row) => (
           <Row key={row.id}>
             <div className="flex items-center gap-2">
               <div className="min-w-0 flex-1">
                 <p className="text-sm text-ink-800">
-                  {row.period} · {row.trigger === 'MANUAL' ? 'मैन्युअल' : 'शेड्यूल्ड'}
+                  {row.period} · {row.trigger === 'MANUAL' ? t('triggerManual') : t('triggerScheduled')}
                 </p>
                 <p className="text-[11px] text-ink-500">
-                  {row.payoutCount} भुगतान · {row.skipped} छोड़े · शुरू {relativeDate(row.startedAt)}
-                  {row.finishedAt ? ` · पूरा ${relativeDate(row.finishedAt)}` : ' · चल रहा है'}
+                  {t('settlementRunMeta', {
+                    payouts: row.payoutCount,
+                    skipped: row.skipped,
+                    started: relativeDate(row.startedAt),
+                  })}
+                  {row.finishedAt
+                    ? t('settlementFinished', { at: relativeDate(row.finishedAt) })
+                    : t('settlementRunning')}
                 </p>
                 {row.failure && <p className="mt-1 text-[11px] text-coral-400">{row.failure}</p>}
               </div>
               <div className="text-right text-[11px]">
-                <p className="text-gold-400">{row.netCoins} कॉइन</p>
+                <p className="text-gold-400">{t('coinCount', { count: row.netCoins })}</p>
                 <p className="text-ink-500">TDS {row.tdsCoins}</p>
               </div>
             </div>
@@ -345,6 +356,7 @@ export function SettlementsPanel() {
 }
 
 export function BroadcastPanel() {
+  const { t } = usePrefs();
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [href, setHref] = useState('');
@@ -377,7 +389,7 @@ export function BroadcastPanel() {
         segment,
         ...(href.trim() ? { href: href.trim() } : {}),
       });
-      setResult(`${sent.recipients} लोगों तक भेजा गया · ${sent.pushed} डिवाइस पर पुश`);
+      setResult(t('broadcastSent', { recipients: sent.recipients, pushed: sent.pushed }));
       setTitle('');
       setBody('');
       await load();
@@ -391,18 +403,18 @@ export function BroadcastPanel() {
   return (
     <section className="space-y-3">
       <div className="card p-4">
-        <PanelHeader title="घोषणा भेजें" hint="चुने हुए समूह के इनबॉक्स में जाएगी, और पुश भी" />
+        <PanelHeader title={t('broadcastSend')} hint={t('broadcastSendHint')} />
         <div className="mt-3 space-y-2 px-4 pb-1">
           <input
             value={title}
             onChange={(event) => setTitle(event.target.value)}
-            placeholder="शीर्षक"
+            placeholder={t('titleLabel')}
             className="w-full rounded-xl border border-ink-300 bg-ink-100 px-3 py-2 text-sm text-ink-900 placeholder:text-ink-400 focus:outline-none"
           />
           <textarea
             value={body}
             onChange={(event) => setBody(event.target.value)}
-            placeholder="संदेश"
+            placeholder={t('messagePlaceholder')}
             rows={3}
             className="w-full rounded-xl border border-ink-300 bg-ink-100 px-3 py-2 text-sm text-ink-900 placeholder:text-ink-400 focus:outline-none"
           />
@@ -410,28 +422,28 @@ export function BroadcastPanel() {
             <input
               value={href}
               onChange={(event) => setHref(event.target.value)}
-              placeholder="लिंक (वैकल्पिक) /story/..."
-              className="min-w-0 flex-1 rounded-xl border border-ink-300 bg-ink-100 px-3 py-2 text-xs text-ink-900 placeholder:text-ink-400 focus:outline-none"
+              placeholder={t('linkOptionalPlaceholder')}
+              className="min-w-[10rem] flex-1 rounded-xl border border-ink-300 bg-ink-100 px-3 py-2 text-xs text-ink-900 placeholder:text-ink-400 focus:outline-none"
             />
             <select
               value={segment}
               onChange={(event) => setSegment(event.target.value)}
               className="rounded-xl border border-ink-300 bg-ink-100 px-3 py-2 text-xs text-ink-900"
             >
-              <option value="all">सभी</option>
-              <option value="writers">लेखक</option>
-              <option value="readers">पाठक</option>
-              <option value="language:hi">हिंदी</option>
+              <option value="all">{t('segmentAll')}</option>
+              <option value="writers">{t('writer')}</option>
+              <option value="readers">{t('reader')}</option>
+              <option value="language:hi">{t('segmentHindi')}</option>
               <option value="language:en">English</option>
-              <option value="tier:GOLD">गोल्ड सदस्य</option>
-              <option value="tier:DIAMOND">डायमंड सदस्य</option>
+              <option value="tier:GOLD">{t('segmentGold')}</option>
+              <option value="tier:DIAMOND">{t('segmentDiamond')}</option>
             </select>
             <button
               onClick={() => void send()}
               disabled={busy || title.trim().length < 3 || body.trim().length < 3}
               className="btn-primary px-4 py-2 text-xs"
             >
-              भेजें
+              {t('sendAction')}
             </button>
           </div>
           {result && <Alert tone="info">{result}</Alert>}
@@ -440,14 +452,14 @@ export function BroadcastPanel() {
       </div>
 
       <div className="card overflow-hidden">
-        <PanelHeader title="पिछली घोषणाएँ" />
+        <PanelHeader title={t('pastBroadcasts')} />
         <div className="mt-2 divide-y divide-ink-200">
-          {rows.length === 0 && <Empty text="अभी कोई घोषणा नहीं भेजी गई।" />}
+          {rows.length === 0 && <Empty text={t('noBroadcastsYet')} />}
           {rows.map((row) => (
             <Row key={row.id}>
               <p className="text-sm text-ink-800">{row.title}</p>
               <p className="text-[11px] text-ink-500">
-                {row.segment} · {row.recipients} लोग · {relativeDate(row.createdAt)}
+                {row.segment} · {t('broadcastRowMeta', { people: row.recipients })} · {relativeDate(row.createdAt)}
               </p>
               <p className="mt-0.5 text-xs text-ink-600">{row.body}</p>
             </Row>
@@ -459,6 +471,7 @@ export function BroadcastPanel() {
 }
 
 export function SystemPanel() {
+  const { t } = usePrefs();
   const [view, setView] = useState<AdminSystemView | null>(null);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
@@ -478,8 +491,8 @@ export function SystemPanel() {
       const result = await api.adminAlertTest();
       setNote(
         result.configured
-          ? 'टेस्ट अलर्ट भेज दिया गया।'
-          : 'ALERT_WEBHOOK_URL सेट नहीं है — अलर्ट कहीं नहीं जाएगा।',
+          ? t('alertTestSent')
+          : t('alertTestMissing'),
       );
     } catch (err) {
       setError(errorMessage(err));
@@ -492,28 +505,28 @@ export function SystemPanel() {
   if (!view) return <Spinner />;
 
   const statEntries: Array<[string, number]> = [
-    ['उपयोगकर्ता', view.counts.users],
-    ['निलंबित', view.counts.banned],
-    ['लेखक', view.counts.writers],
-    ['कहानियाँ', view.counts.stories],
-    ['अध्याय', view.counts.chapters],
-    ['समीक्षा बाक़ी', view.counts.pendingReview],
-    ['खुली रिपोर्ट', view.counts.openReports],
-    ['KYC बाक़ी', view.counts.pendingKyc],
-    ['पेआउट बाक़ी', view.counts.pendingPayouts],
-    ['पुश डिवाइस', view.counts.pushDevices],
-    ['ईमेल सत्यापित', view.counts.emailVerified],
+    [t('kpiUsers'), view.counts.users],
+    [t('suspended'), view.counts.banned],
+    [t('writer'), view.counts.writers],
+    [t('storiesStat'), view.counts.stories],
+    [t('chaptersHeading'), view.counts.chapters],
+    [t('pendingReview'), view.counts.pendingReview],
+    [t('openReports'), view.counts.openReports],
+    [t('kycPendingLabel'), view.counts.pendingKyc],
+    [t('payoutsPendingLabel'), view.counts.pendingPayouts],
+    [t('pushDevices'), view.counts.pushDevices],
+    [t('emailVerifiedLabel'), view.counts.emailVerified],
   ];
 
   return (
     <section className="space-y-3">
       <div className="card p-4">
         <PanelHeader
-          title="सिस्टम स्थिति"
+          title={t('systemStatus')}
           hint={`${view.environment} · ${view.databaseProvider} · v${view.version}`}
           action={
             <button onClick={() => void testAlert()} disabled={busy} className="btn-ghost px-3 py-1.5 text-[11px]">
-              अलर्ट टेस्ट
+              {t('alertTest')}
             </button>
           }
         />
@@ -534,7 +547,7 @@ export function SystemPanel() {
                 on ? 'bg-sky-500/15 text-sky-400' : 'bg-ink-300 text-ink-600'
               }`}
             >
-              {key} {on ? 'चालू' : 'बंद'}
+              {key} {on ? t('on') : t('off')}
             </span>
           ))}
         </div>
@@ -561,13 +574,17 @@ export function SystemPanel() {
 
       <div className="card p-4">
         <p className="text-[11px] text-ink-500">
-          आख़िरी सेटलमेंट:{' '}
+          {t('lastSettlement')}:{' '}
           {view.lastSettlement
-            ? `${view.lastSettlement.period} · ${view.lastSettlement.payoutCount} भुगतान · ${relativeDate(view.lastSettlement.startedAt)}`
-            : 'अभी तक कोई नहीं'}
+            ? t('settlementLastMeta', {
+                period: view.lastSettlement.period,
+                payouts: view.lastSettlement.payoutCount,
+                date: relativeDate(view.lastSettlement.startedAt),
+              })
+            : t('noneYet')}
         </p>
         <p className="mt-1 text-[11px] text-ink-500">
-          शेड्यूलर हर {view.settlementIntervalHours} घंटे में जाँचता है
+          {t('schedulerEvery', { hours: view.settlementIntervalHours })}
         </p>
       </div>
     </section>
@@ -585,6 +602,7 @@ export function UserDrawer({
   onClose: () => void;
   onChanged: () => void;
 }) {
+  const { t } = usePrefs();
   const [detail, setDetail] = useState<AdminUserDetail | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -636,14 +654,14 @@ export function UserDrawer({
       <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-ink-300 bg-night-900 p-4 sm:rounded-2xl">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <p className="text-[10px] uppercase tracking-[0.18em] text-gold-400">अकाउंट 360</p>
+            <p className="text-[10px] uppercase tracking-[0.18em] text-gold-400">{t('account360')}</p>
             <h2 className="truncate font-display text-lg font-semibold text-ink-900">
-              {detail?.user.displayName ?? 'लोड हो रहा है…'}
+              {detail?.user.displayName ?? t('loadingNow')}
             </h2>
             <p className="truncate text-[11px] text-ink-500">{detail?.user.email}</p>
           </div>
           <button onClick={onClose} className="btn-quiet px-3 py-1.5 text-[11px]">
-            बंद
+            {t('closeAction')}
           </button>
         </div>
 
@@ -656,11 +674,11 @@ export function UserDrawer({
               <span className="rounded-full bg-ink-200 px-2 py-0.5 text-[10px] text-ink-600">{detail.user.role}</span>
               {detail.user.banned && (
                 <span className="rounded-full bg-coral-500/15 px-2 py-0.5 text-[10px] text-coral-400">
-                  निलंबित {detail.user.bannedUntil ? `· ${detail.user.bannedUntil.slice(0, 10)}` : ''}
+                  {t('suspended')} {detail.user.bannedUntil ? `· ${detail.user.bannedUntil.slice(0, 10)}` : ''}
                 </span>
               )}
               {detail.user.emailVerified && (
-                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-400">ईमेल ✓</span>
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-400">{t('emailVerifiedBadge')}</span>
               )}
               <span className="rounded-full bg-ink-200 px-2 py-0.5 text-[10px] text-ink-600">
                 2FA {detail.user.twoFactorEnabled ? 'on' : 'off'}
@@ -674,45 +692,50 @@ export function UserDrawer({
 
             <div className="grid grid-cols-3 gap-2">
               <div className="stat-tile">
-                <p className="text-[10px] text-ink-400">वॉलेट</p>
+                <p className="text-[10px] text-ink-400">{t('walletLabel')}</p>
                 <p className="font-display text-base text-gold-400">{detail.wallet.coinBalance}</p>
               </div>
               <div className="stat-tile">
-                <p className="text-[10px] text-ink-400">कमाई</p>
+                <p className="text-[10px] text-ink-400">{t('earnings')}</p>
                 <p className="font-display text-base text-ink-900">{detail.counts.earnings}</p>
               </div>
               <div className="stat-tile">
-                <p className="text-[10px] text-ink-400">रिपोर्ट</p>
+                <p className="text-[10px] text-ink-400">{t('tabReports')}</p>
                 <p className="font-display text-base text-ink-900">{detail.counts.reportsAgainst}</p>
               </div>
             </div>
 
             <p className="text-[11px] text-ink-500">
-              {detail.counts.stories} कहानी · {detail.counts.chapters} अध्याय · {detail.counts.comments} टिप्पणी ·{' '}
-              {detail.counts.unlocks} अनलॉक · {detail.counts.reportsFiled} उसकी रिपोर्ट
+              {t('accountCounts', {
+                stories: detail.counts.stories,
+                chapters: detail.counts.chapters,
+                comments: detail.counts.comments,
+                unlocks: detail.counts.unlocks,
+                reports: detail.counts.reportsFiled,
+              })}
             </p>
 
             {detail.user.banReason && (
               <p className="rounded-xl bg-coral-500/10 px-3 py-2 text-[11px] text-coral-400">
-                अंतिम निलंबन कारण: {detail.user.banReason}
+                {t('banReasonLast', { reason: detail.user.banReason })}
               </p>
             )}
 
             {canFinance && (
               <div className="rounded-xl border border-ink-300 p-3">
-                <p className="text-[11px] font-semibold text-ink-700">वॉलेट सुधार</p>
+                <p className="text-[11px] font-semibold text-ink-700">{t('walletAdjust')}</p>
                 <div className="mt-2 flex gap-2">
                   <input
                     value={delta}
                     onChange={(event) => setDelta(event.target.value)}
                     inputMode="numeric"
-                    placeholder="+50 या -20"
+                    placeholder={t('deltaPlaceholder')}
                     className="w-24 rounded-lg border border-ink-300 bg-ink-100 px-2 py-1.5 text-xs text-ink-900"
                   />
                   <input
                     value={reason}
                     onChange={(event) => setReason(event.target.value)}
-                    placeholder="कारण (टिकट #)"
+                    placeholder={t('reasonPlaceholder')}
                     className="min-w-0 flex-1 rounded-lg border border-ink-300 bg-ink-100 px-2 py-1.5 text-xs text-ink-900"
                   />
                   <button
@@ -726,19 +749,19 @@ export function UserDrawer({
                     disabled={busy}
                     className="btn-ghost px-3 py-1.5 text-[11px]"
                   >
-                    लागू
+                    {t('applyAction')}
                   </button>
                 </div>
               </div>
             )}
 
             <div className="rounded-xl border border-ink-300 p-3">
-              <p className="text-[11px] font-semibold text-ink-700">निलंबन</p>
+              <p className="text-[11px] font-semibold text-ink-700">{t('suspensionTitle')}</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <input
                   value={banReason}
                   onChange={(event) => setBanReason(event.target.value)}
-                  placeholder="कारण (उपयोगकर्ता को दिखेगा)"
+                  placeholder={t('banReasonPlaceholder')}
                   className="min-w-0 flex-1 rounded-lg border border-ink-300 bg-ink-100 px-2 py-1.5 text-xs text-ink-900"
                 />
                 <input
@@ -747,7 +770,7 @@ export function UserDrawer({
                   inputMode="numeric"
                   className="w-16 rounded-lg border border-ink-300 bg-ink-100 px-2 py-1.5 text-xs text-ink-900"
                 />
-                <span className="self-center text-[10px] text-ink-500">दिन</span>
+                <span className="self-center text-[10px] text-ink-500">{t('daysLabel')}</span>
               </div>
               <div className="mt-2 flex gap-2">
                 <button
@@ -755,7 +778,7 @@ export function UserDrawer({
                     void run(() =>
                       api.adminUpdateUser(id, {
                         banned: true,
-                        banReason: banReason.trim() || 'समुदाय नियमों का उल्लंघन',
+                        banReason: banReason.trim() || t('defaultBanReason'),
                         bannedUntil: until,
                       }),
                     )
@@ -763,14 +786,14 @@ export function UserDrawer({
                   disabled={busy}
                   className="btn-quiet px-3 py-1.5 text-[11px] text-coral-400"
                 >
-                  निलंबित करें
+                  {t('suspendAction')}
                 </button>
                 <button
                   onClick={() => void run(() => api.adminUpdateUser(id, { banned: false }))}
                   disabled={busy}
                   className="btn-ghost px-3 py-1.5 text-[11px]"
                 >
-                  बहाल करें
+                  {t('restoreAction')}
                 </button>
               </div>
               {canSystem && (
@@ -789,14 +812,14 @@ export function UserDrawer({
                       </option>
                     ))}
                   </select>
-                  <span className="text-[10px] text-ink-500">भूमिका बदलते ही लागू</span>
+                  <span className="text-[10px] text-ink-500">{t('roleAppliesNow')}</span>
                 </div>
               )}
             </div>
 
             {livePayouts.length > 0 && (
               <div>
-                <p className="mb-1 text-[11px] font-semibold text-ink-700">हाल के पेआउट</p>
+                <p className="mb-1 text-[11px] font-semibold text-ink-700">{t('recentPayouts')}</p>
                 <ul className="space-y-1 text-[11px] text-ink-600">
                   {livePayouts.map((payout) => (
                     <li key={payout.id} className="flex justify-between gap-2">
@@ -811,7 +834,7 @@ export function UserDrawer({
             )}
 
             <div>
-              <p className="mb-1 text-[11px] font-semibold text-ink-700">कॉइन लेजर</p>
+              <p className="mb-1 text-[11px] font-semibold text-ink-700">{t('coinLedger')}</p>
               <ul className="max-h-40 space-y-1 overflow-y-auto text-[11px] text-ink-600">
                 {detail.ledger.map((row) => (
                   <li key={row.id} className="flex justify-between gap-2">
@@ -824,23 +847,23 @@ export function UserDrawer({
                     </span>
                   </li>
                 ))}
-                {detail.ledger.length === 0 && <li>कोई लेनदेन नहीं।</li>}
+                {detail.ledger.length === 0 && <li>{t('noTransactions')}</li>}
               </ul>
             </div>
 
             {detail.devices.length > 0 && (
               <p className="text-[11px] text-ink-500">
-                डिवाइस: {detail.devices.map((device) => `${device.platform} (${relativeDate(device.lastSeenAt)})`).join(', ')}
+                {t('devicesLabel')}: {detail.devices.map((device) => `${device.platform} (${relativeDate(device.lastSeenAt)})`).join(', ')}
               </p>
             )}
 
             {detail.audit.length > 0 && (
               <div>
-                <p className="mb-1 text-[11px] font-semibold text-ink-700">इस अकाउंट पर कार्रवाई</p>
+                <p className="mb-1 text-[11px] font-semibold text-ink-700">{t('actionsOnAccount')}</p>
                 <ul className="space-y-1 text-[11px] text-ink-600">
                   {detail.audit.map((row) => (
                     <li key={row.id}>
-                      {row.action} · {row.actor?.displayName ?? 'सिस्टम'} · {relativeDate(row.createdAt)}
+                      {row.action} · {row.actor?.displayName ?? t('systemActor')} · {relativeDate(row.createdAt)}
                     </li>
                   ))}
                 </ul>
