@@ -122,6 +122,10 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   (`badgeCapability()` in `routes/admin.ts`, applied to both `/verify` and the user PATCH).
 - Any `findMany` on a user-controlled list needs a `take` (see `/me/stories` limit+cursor,
   the admin order ledger, and the CSV exports' `EXPORT_ROW_LIMIT`).
+- Payout rail recipients are long-lived: `PayoutAccount.railContactId/railFundAccountId` hold the
+  RazorpayX ids and `railBankFingerprint` (sha256 of ifsc|account) decides whether the fund account
+  is still current. Never create a contact per payout — `transferToBank` takes the stored ids and
+  returns the ones to save.
 - Logout must revoke, not just forget: web and mobile call `logoutAll`/`logoutEverywhere`
   before clearing their stored token.
 - 2FA codes are single-use: login burns the matched TOTP step through a conditional

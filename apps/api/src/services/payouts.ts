@@ -1,5 +1,5 @@
 import { PAYOUT, isPayoutDay } from '@qisso/shared';
-import { decrypt } from '../lib/crypto.js';
+import { bankAccountFingerprint, decrypt } from '../lib/crypto.js';
 import { prisma } from '../lib/db.js';
 import { alert, captureError } from '../lib/observability.js';
 import { availableAuthorCoins } from './coins.js';
@@ -180,6 +180,8 @@ export async function executePayout(payoutId: string): Promise<ExecuteResult> {
     authTag: account.bankAccountAuthTag,
   });
 
+  const fingerprint = bankAccountFingerprint(account.ifsc, accountNumber);
+
   try {
     const transfer = await transferToBank({
       authorId: payout.authorId,
@@ -190,6 +192,19 @@ export async function executePayout(payoutId: string): Promise<ExecuteResult> {
       ifsc: account.ifsc,
       amountInPaise: Math.round((payout.netCoins || payout.coins) * 100),
       reference: `payout-${payout.id}`,
+      contactId: account.railContactId,
+      fundAccountId: account.railBankFingerprint === fingerprint ? account.railFundAccountId : null,
+    });
+
+    // Saved before the payout row so a failed DB write cannot orphan the recipients
+    // and make the next attempt create them again.
+    await prisma.payoutAccount.update({
+      where: { authorId: payout.authorId },
+      data: {
+        railContactId: transfer.contactId,
+        railFundAccountId: transfer.fundAccountId,
+        railBankFingerprint: fingerprint,
+      },
     });
 
     const updated = await prisma.payoutRequest.update({

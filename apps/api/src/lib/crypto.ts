@@ -37,6 +37,11 @@ export function verifyPassword(password: string, stored: string): boolean {
 /** Derive a fixed 32-byte key from the configured secret. */
 const dataKey = createHash('sha256').update(config.dataKey).digest();
 
+/** Identity of a bank account, so a rail fund account is minted once and reused. */
+export function bankAccountFingerprint(ifsc: string, accountNumber: string): string {
+  return createHash('sha256').update(`${ifsc.trim().toUpperCase()}|${accountNumber.trim()}`).digest('hex');
+}
+
 export interface EncryptedValue {
   ciphertext: string;
   iv: string;

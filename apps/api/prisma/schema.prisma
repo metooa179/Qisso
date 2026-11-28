@@ -352,6 +352,13 @@ model PayoutAccount {
   bankAccountAuthTag    String?
   ifsc                  String
   accountHolderName     String
+  /// RazorpayX recipient ids, reused across payouts so the rail is not littered with
+  /// a fresh contact and fund account per transfer.
+  railContactId         String?
+  railFundAccountId     String?
+  /// SHA-256 of the bank details these ids were minted for; a changed account number
+  /// or IFSC needs a new fund account (the contact stays).
+  railBankFingerprint   String?
   updatedAt             DateTime @updatedAt
 
   author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
