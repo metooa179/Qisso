@@ -11,9 +11,18 @@ import { payoutRailConfigured, payoutStatus } from '../services/payoutTransfer.j
 import { financialYear } from '../services/tds.js';
 import { refundPayment } from '../services/razorpay.js';
 
-/** One CSV cell: quoted, with embedded quotes doubled so Excel does not mangle it. */
+/** A leading one of these makes Excel and Sheets run the cell as a formula. */
+const FORMULA_START = /^[=+\-@\t\r]/;
+
+/**
+ * One CSV cell: quoted, with embedded quotes doubled so Excel does not mangle it, and
+ * text that looks like a formula defused with a leading apostrophe. Names and emails
+ * are writer-supplied, so `=HYPERLINK(...)` must open as text in a finance machine.
+ * Numbers are ours, so they never reach the guard (a negative amount stays a number).
+ */
 function cell(value: string | number | null | undefined): string {
-  const text = value === null || value === undefined ? '' : String(value);
+  let text = value === null || value === undefined ? '' : String(value);
+  if (typeof value === 'string' && FORMULA_START.test(text)) text = `'${text}`;
   return `"${text.replace(/"/g, '""')}"`;
 }
 

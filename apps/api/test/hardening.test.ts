@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import { buildApp } from '../src/app.js';
+import { config } from '../src/config.js';
 import { prisma } from '../src/lib/db.js';
 import {
   createStory,
@@ -21,6 +23,30 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await resetDb();
+});
+
+describe('failure reporting', () => {
+  it('keeps exception text out of a 500 even when NODE_ENV is not production', async () => {
+    expect(config.isProduction).toBe(false);
+    expect(config.exposeErrorDetails).toBe(false);
+
+    const probe = await buildApp({ logger: false });
+    probe.get('/__boom', async () => {
+      throw new Error('Invalid `prisma.story.findMany()` at /srv/qisso/dev.db: SELECT * FROM "Story"');
+    });
+    await probe.ready();
+    try {
+      const res = await probe.inject({ method: 'GET', url: '/__boom' });
+      expect(res.statusCode).toBe(500);
+      expect(res.json()).toEqual({
+        error: { code: 'internal_error', message: 'Something went wrong' },
+      });
+      expect(res.body).not.toContain('SELECT');
+      expect(res.body).not.toContain('/srv/qisso');
+    } finally {
+      await probe.close();
+    }
+  });
 });
 
 async function staff(role: 'ADMIN' | 'MODERATOR'): Promise<{ id: string; auth: { authorization: string } }> {

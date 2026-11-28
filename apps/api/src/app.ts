@@ -80,7 +80,7 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
     reply.code(500).send({
       error: {
         code: 'internal_error',
-        message: config.isProduction ? 'Something went wrong' : error.message,
+        message: config.exposeErrorDetails ? error.message : 'Something went wrong',
       },
     });
   });

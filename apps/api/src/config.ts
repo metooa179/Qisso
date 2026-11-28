@@ -60,6 +60,12 @@ export const config = {
   allowDevPayments: flag('ALLOW_DEV_PAYMENTS', false) || isTest,
   /** Demo social/OTP shortcuts. Never on in production. */
   allowDemoAuth: !isProduction && flag('ALLOW_DEMO_AUTH', !isTest),
+  /**
+   * Echo the raw exception text in 500s. Off by default even outside production:
+   * a staging box with NODE_ENV unset would otherwise hand Prisma queries, table
+   * names and file paths to whoever can reach it.
+   */
+  exposeErrorDetails: !isProduction && flag('EXPOSE_ERROR_DETAILS', false),
   adminEmails: (process.env.ADMIN_EMAILS ?? '')
     .split(',')
     .map((e) => e.trim().toLowerCase())

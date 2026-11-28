@@ -129,6 +129,11 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   RazorpayX ids and `railBankFingerprint` (sha256 of ifsc|account) decides whether the fund account
   is still current. Never create a contact per payout — `transferToBank` takes the stored ids and
   returns the ones to save.
+- CSV exports are a code-execution surface: `cell()` in `adminFinance.ts` quotes, doubles quotes, and
+  prefixes `'` on text starting with `= + - @ tab CR`, because writer display names land in a finance
+  machine's spreadsheet. Numbers skip the guard so amounts stay numeric.
+- 500s never carry the raw exception text: `config.exposeErrorDetails` (env `EXPOSE_ERROR_DETAILS`)
+  is the only switch, and it is off by default outside production too.
 - A dead token must end the UI session: `QissoClient` calls `onUnauthorized` (option) on any 401
   that carried a token, and the web app clears `qisso.token` + shows the sign-in wall with the
   `sessionExpired` notice. Credential paths (`/auth/login`, `/auth/register`, `/auth/2fa/*`, …) are
