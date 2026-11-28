@@ -6,7 +6,8 @@ import { prisma } from '../lib/db.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
 import { toWalletView } from '../lib/serialize.js';
-import { creditCoins, pendingPayoutCoins } from '../services/coins.js';
+import { pendingPayoutCoins } from '../services/coins.js';
+import { fulfillPaymentOrder } from '../services/orderFulfillment.js';
 import { createProviderOrder } from '../services/razorpay.js';
 import { isUniqueViolation } from './chapters.js';
 
@@ -139,28 +140,18 @@ export async function commerceRoutes(app: FastifyInstance): Promise<void> {
     if (typeof entity.amount === 'number' && entity.amount !== order.amountInPaise) {
       throw badRequest('amount_mismatch', 'Paid amount does not match the order');
     }
-    if (order.status === 'PAID') return { status: 'duplicate' };
 
     try {
-      await prisma.$transaction(async (tx) => {
-        await tx.paymentOrder.update({
-          where: { id: order.id },
-          data: { status: 'PAID', providerPaymentId: entity.id, paidAt: new Date() },
-        });
-        await creditCoins(tx, {
-          userId: order.userId,
-          amount: order.coins,
-          type: 'PURCHASE',
-          reference: order.id,
-          idempotencyKey: `razorpay:${entity.id}`,
-        });
-      });
+      const result = await fulfillPaymentOrder(order.id, entity.id);
+      if (result.status === 'unknown_order') return { status: 'ignored', reason: 'unknown_order' };
+      if (result.status === 'duplicate') return { status: 'duplicate' };
+      return result.status === 'membership_activated'
+        ? { status: 'membership_activated', tier: order.packId }
+        : { status: 'credited', coins: result.coins };
     } catch (error) {
       if (isUniqueViolation(error)) return { status: 'duplicate' };
       throw error;
     }
-
-    return { status: 'credited', coins: order.coins };
   });
 
   /**
@@ -179,24 +170,16 @@ export async function commerceRoutes(app: FastifyInstance): Promise<void> {
     if (!safeEqual(input.signature, expected)) {
       throw badRequest('signature_mismatch', 'Payment signature did not match');
     }
-    if (order.status === 'PAID') {
-      return { status: 'already_paid', coins: order.coins };
-    }
 
-    const wallet = await prisma.$transaction(async (tx) => {
-      await tx.paymentOrder.update({
-        where: { id: order.id },
-        data: { status: 'PAID', providerPaymentId: input.paymentId, paidAt: new Date() },
-      });
-      await creditCoins(tx, {
-        userId: order.userId,
-        amount: order.coins,
-        type: 'PURCHASE',
-        reference: order.id,
-        idempotencyKey: `razorpay:${input.paymentId}`,
-      });
-      return tx.wallet.findUniqueOrThrow({ where: { userId: order.userId } });
-    });
+    const result = await fulfillPaymentOrder(order.id, input.paymentId);
+    const wallet = await prisma.wallet.findUniqueOrThrow({ where: { userId: order.userId } });
+
+    if (result.status === 'membership_activated') {
+      return { status: 'membership_activated', coins: 0, wallet: toWalletView(wallet, 0) };
+    }
+    if (result.status === 'duplicate') {
+      return { status: 'already_paid', coins: order.coins, wallet: toWalletView(wallet, 0) };
+    }
 
     return {
       status: 'credited',
@@ -225,29 +208,23 @@ export async function commerceRoutes(app: FastifyInstance): Promise<void> {
   /** Local-only shortcut so the coin flow can be exercised without a Razorpay account. */
   app.post('/payments/dev-capture', async (req) => {
     if (!config.allowDevPayments) throw forbidden('dev payments are disabled');
+    const auth = await app.authenticate(req);
     const { orderId } = req.body as { orderId?: string };
     if (!orderId) throw badRequest('order_required', 'orderId is required');
 
     const order = await prisma.paymentOrder.findUnique({ where: { id: orderId } });
     if (!order) throw notFound('Order not found');
-    if (order.status === 'PAID') throw conflict('already_paid', 'This order is already paid');
+    if (order.userId !== auth.id) throw forbidden('This order belongs to another account');
+    if (order.status !== 'CREATED') throw conflict('already_paid', 'This order is already paid');
 
-    const wallet = await prisma.$transaction(async (tx) => {
-      await tx.paymentOrder.update({
-        where: { id: order.id },
-        data: { status: 'PAID', providerPaymentId: `dev_${order.id}`, paidAt: new Date() },
-      });
-      const result = await creditCoins(tx, {
-        userId: order.userId,
-        amount: order.coins,
-        type: 'PURCHASE',
-        reference: order.id,
-        idempotencyKey: `dev:${order.id}`,
-      });
-      await result;
-      return tx.wallet.findUniqueOrThrow({ where: { userId: order.userId } });
-    });
+    const result = await fulfillPaymentOrder(order.id, `dev_${order.id}`);
+    if (result.status === 'duplicate') throw conflict('already_paid', 'This order is already paid');
 
-    return { status: 'credited', coins: order.coins, wallet: toWalletView(wallet, 0) };
+    const wallet = await prisma.wallet.findUniqueOrThrow({ where: { userId: order.userId } });
+    return {
+      status: result.status,
+      coins: result.coins ?? 0,
+      wallet: toWalletView(wallet, 0),
+    };
   });
 }

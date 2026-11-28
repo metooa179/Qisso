@@ -1,10 +1,19 @@
+import { MEMBERSHIP_PLANS, membershipSchema, membershipOrderSchema, type TickTier } from '@qisso/shared';
 import type { FastifyInstance } from 'fastify';
-import { MEMBERSHIP_PLANS, membershipSchema, type TickTier } from '@qisso/shared';
 import type { Membership } from '@prisma/client';
+import { config } from '../config.js';
 import { prisma } from '../lib/db.js';
-import { badRequest, notFound } from '../lib/errors.js';
+import { badRequest, forbidden, notFound, paymentRequired } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
+import {
+  activatePaidOrder,
+  membershipPackId,
+  planForTier,
+  type MembershipPlan,
+} from '../services/membership.js';
 import { notify } from '../services/notify.js';
+import { fulfillPaymentOrder } from '../services/orderFulfillment.js';
+import { createProviderOrder } from '../services/razorpay.js';
 
 function toView(row: Membership | null) {
   if (!row) {
@@ -32,6 +41,35 @@ function toView(row: Membership | null) {
   };
 }
 
+function requirePlan(tier: TickTier): MembershipPlan {
+  const plan = planForTier(tier);
+  if (!plan) throw badRequest('unknown_plan', 'Unknown membership plan');
+  return plan;
+}
+
+async function currentView(userId: string) {
+  return toView(await prisma.membership.findUnique({ where: { userId } }));
+}
+
+async function openOrder(userId: string, plan: MembershipPlan) {
+  const providerOrder = await createProviderOrder({
+    amountInPaise: plan.priceInPaise,
+    receipt: `mbr_${userId.slice(-6)}_${Date.now()}`,
+    notes: { userId, tier: plan.tier, kind: 'membership' },
+  });
+  return prisma.paymentOrder.create({
+    data: {
+      userId,
+      packId: membershipPackId(plan),
+      coins: 0,
+      amountInPaise: plan.priceInPaise,
+      provider: 'razorpay',
+      providerOrderId: providerOrder.providerOrderId,
+      status: 'CREATED',
+    },
+  });
+}
+
 export async function membershipRoutes(app: FastifyInstance): Promise<void> {
   app.get('/membership/plans', async () =>
     MEMBERSHIP_PLANS.map((plan) => ({
@@ -46,69 +84,75 @@ export async function membershipRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/membership', async (req) => {
     const viewer = await app.authenticate(req);
-    const row = await prisma.membership.findUnique({ where: { userId: viewer.id } });
-    return toView(row);
+    return currentView(viewer.id);
   });
 
   /**
-   * Demo checkout: the plan is activated immediately. A production build routes
-   * this through Razorpay and only flips the tier from the payment webhook.
+   * Opens a Razorpay order for one membership period. The same checkout sheet
+   * that buys coins pays for this, and only the verified payment activates the
+   * tier — the client can never talk the server into a free month.
    */
+  app.post(
+    '/membership/orders',
+    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      const viewer = await app.authenticate(req);
+      const input = parse(membershipOrderSchema, req.body);
+      const plan = requirePlan(input.tier);
+      const order = await openOrder(viewer.id, plan);
+
+      reply.code(201);
+      return {
+        orderId: order.id,
+        provider: 'razorpay' as const,
+        providerOrderId: order.providerOrderId,
+        amountInPaise: order.amountInPaise,
+        coins: 0,
+        currency: 'INR' as const,
+        keyId: config.razorpay.keyId,
+        status: 'CREATED' as const,
+      };
+    },
+  );
+
   app.post('/membership', async (req, reply) => {
     const viewer = await app.authenticate(req);
     const input = parse(membershipSchema, req.body);
-    const plan = MEMBERSHIP_PLANS.find((candidate) => candidate.tier === input.tier);
-    if (!plan) throw badRequest('unknown_plan', 'Unknown membership plan');
+    const plan = requirePlan(input.tier);
 
-    const existing = await prisma.membership.findUnique({ where: { userId: viewer.id } });
-    const startsAt =
-      existing && existing.expiresAt.getTime() > Date.now() ? existing.expiresAt : new Date();
-    const expiresAt = new Date(startsAt.getTime() + plan.days * 24 * 60 * 60 * 1000);
-
-    const row = await prisma.membership.upsert({
-      where: { userId: viewer.id },
-      create: {
-        userId: viewer.id,
-        tier: plan.tier,
-        priceInPaise: plan.priceInPaise,
-        startedAt: new Date(),
-        expiresAt,
-      },
-      update: {
-        tier: plan.tier,
-        status: 'ACTIVE',
-        priceInPaise: plan.priceInPaise,
-        expiresAt,
-      },
-    });
-
-    // The tick is the visible half of a membership, so keep it in step.
-    await prisma.user.update({
-      where: { id: viewer.id },
-      data: { verified: true, verifiedTier: plan.tier, verifiedAt: new Date() },
-    });
-
-    if (plan.tier === 'DIAMOND') {
-      const wallet = await prisma.wallet.findUnique({ where: { userId: viewer.id } });
-      if (wallet) {
-        const balanceAfter = wallet.coinBalance + 100;
-        await prisma.$transaction([
-          prisma.wallet.update({
-            where: { userId: viewer.id },
-            data: { coinBalance: balanceAfter },
-          }),
-          prisma.coinTransaction.create({
-            data: {
-              userId: viewer.id,
-              delta: 100,
-              type: 'ADJUSTMENT',
-              balanceAfter,
-              reference: 'membership:diamond',
-            },
-          }),
-        ]);
+    if (input.orderId) {
+      const order = await prisma.paymentOrder.findUnique({ where: { id: input.orderId } });
+      if (!order) throw notFound('Order not found');
+      if (order.userId !== viewer.id) throw forbidden('This order belongs to another account');
+      if (order.packId !== membershipPackId(plan)) {
+        throw badRequest('order_mismatch', 'This order is for a different plan');
       }
+
+      if (order.status === 'CONSUMED') {
+        reply.code(200);
+        return currentView(viewer.id);
+      }
+      if (order.status !== 'PAID') {
+        throw paymentRequired('payment_pending', 'This order has not been paid yet');
+      }
+
+      await activatePaidOrder(order);
+      reply.code(200);
+      return currentView(viewer.id);
     }
+
+    if (!config.allowDevPayments) {
+      throw paymentRequired(
+        'payment_required',
+        'Membership starts after a payment. Open checkout with POST /membership/orders.',
+      );
+    }
+
+    // Dev shortcut: settle a local order through the real fulfillment path so a
+    // demo box behaves exactly like a paid one. ALLOW_DEV_PAYMENTS is off in prod.
+    const before = await prisma.membership.findUnique({ where: { userId: viewer.id } });
+    const order = await openOrder(viewer.id, plan);
+    await fulfillPaymentOrder(order.id, `dev_${order.id}`);
 
     void notify({
       userId: viewer.id,
@@ -118,8 +162,8 @@ export async function membershipRoutes(app: FastifyInstance): Promise<void> {
       href: '/membership',
     });
 
-    reply.code(existing ? 200 : 201);
-    return toView(row);
+    reply.code(before ? 200 : 201);
+    return currentView(viewer.id);
   });
 
   app.delete('/membership', async (req) => {

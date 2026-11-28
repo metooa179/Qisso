@@ -6,6 +6,7 @@ import { Spinner } from '../components/UI';
 import { TickTierLegend, VerifiedBadge } from '../components/VerifiedBadge';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { CheckoutCancelled, openCheckout } from '../lib/razorpay';
 import { formatRupees } from '../lib/time';
 
 const TIER_RING: Record<string, string> = {
@@ -33,13 +34,36 @@ export function Membership() {
   }, []);
 
   async function subscribe(tier: string) {
+    if (!user) return;
     setBusy(tier);
     setError('');
     try {
-      setMine(await api.subscribeMembership(tier));
+      const order = await api.createMembershipOrder(tier);
+
+      // No live Razorpay key configured: settle locally so the flow stays testable.
+      if (order.providerOrderId.startsWith('order_local_')) {
+        await api.devCapture(order.orderId);
+      } else {
+        const payment = await openCheckout({
+          key: order.keyId,
+          amount: order.amountInPaise,
+          order_id: order.providerOrderId,
+          description: `${tier} मेंबरशिप · ${formatRupees(order.amountInPaise)}`,
+          prefill: { name: user.displayName, email: user.email },
+          notes: { tier, userId: user.id },
+          theme: { color: '#ff5f63' },
+        });
+        await api.verifyPayment({
+          orderId: order.orderId,
+          paymentId: payment.razorpay_payment_id,
+          signature: payment.razorpay_signature,
+        });
+      }
+
+      setMine(await api.myMembership());
       await refresh();
     } catch (err) {
-      setError(errorMessage(err));
+      setError(err instanceof CheckoutCancelled ? 'भुगतान रद्द हुआ — कोई पैसा नहीं कटा।' : errorMessage(err));
     } finally {
       setBusy(null);
     }

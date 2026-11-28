@@ -106,12 +106,15 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   because the project is not composite.
 - Tailwind only picks up classes from files it has already scanned; after adding a new component or
   utility class to a running `vite` dev server, restart it, otherwise the class silently misses.
-- Known gap: `POST /membership` activates a paid tier with no payment step, while coin packs go
-  through `/payments/orders` + webhook/verify. Membership must move behind the same order flow
-  before launch.
+- Membership is sold like coins: `POST /membership/orders` opens a Razorpay order whose `packId` is
+  `membership:<TIER>`; the shared `services/orderFulfillment.ts` settles it in the webhook, in
+  `/payments/verify` and in `/payments/dev-capture`. The PAID → CONSUMED flip on the order is the
+  claim, so a tier (and the DIAMOND 100-coin bonus) lands once per payment. `POST /membership`
+  without an `orderId` is a dev-only shortcut (402 `payment_required` in production).
 - Long heredocs in one shell call can be truncated, leaving a file untouched. Verify with `grep`
   after writing large files.
-- `ALLOW_DEV_PAYMENTS` gates `POST /payments/dev-capture`; keep it off in production.
+- `ALLOW_DEV_PAYMENTS` gates `POST /payments/dev-capture` and the order-less `POST /membership`
+  shortcut; keep it off in production.
 - `@fastify/rate-limit` rewrites every 429 body into `{statusCode:429,error:'Too Many Requests'}`,
   which the global error handler turns into a 500 `internal_error`. `buildApp` therefore registers an
   `onSend` hook that restores the `{error:{code:'rate_limited'}}` envelope; keep it above the plugins.

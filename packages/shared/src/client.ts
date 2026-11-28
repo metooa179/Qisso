@@ -596,8 +596,20 @@ export class QissoClient {
     return this.request<MembershipView>('GET', '/membership');
   }
 
-  subscribeMembership(tier: string) {
-    return this.request<MembershipView>('POST', '/membership', { tier });
+  /** Opens a Razorpay order for one period of `tier`. */
+  createMembershipOrder(tier: string) {
+    return this.request<PaymentOrderView>('POST', '/membership/orders', { tier });
+  }
+
+  /**
+   * Activates a membership from a paid order. Dev boxes (`ALLOW_DEV_PAYMENTS`)
+   * may activate without an order; production answers 402 `payment_required`.
+   */
+  subscribeMembership(tier: string, orderId?: string) {
+    return this.request<MembershipView>('POST', '/membership', {
+      tier,
+      ...(orderId ? { orderId } : {}),
+    });
   }
 
   cancelMembership() {

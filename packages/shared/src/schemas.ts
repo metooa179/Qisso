@@ -317,6 +317,12 @@ export const openDirectSchema = z.object({
 
 export const membershipSchema = z.object({
   tier: z.enum(TICK_TIERS),
+  /** A paid order from POST /membership/orders. Required outside dev payments. */
+  orderId: z.string().trim().min(1).max(64).optional(),
+});
+
+export const membershipOrderSchema = z.object({
+  tier: z.enum(TICK_TIERS),
 });
 
 export const privacySchema = z.object({

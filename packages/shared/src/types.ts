@@ -193,7 +193,8 @@ export interface PaymentOrderView {
   coins: number;
   currency: 'INR';
   keyId: string;
-  status: 'CREATED' | 'PAID' | 'FAILED';
+  /** CONSUMED is a membership order whose entitlement has already landed. */
+  status: 'CREATED' | 'PAID' | 'CONSUMED' | 'FAILED';
 }
 
 export interface CoinTransactionView {
