@@ -12,6 +12,12 @@ const fallbackBaseUrl = Platform.select({
 const extra = (Constants.expoConfig?.extra ?? {}) as { apiUrl?: string };
 export const API_URL = extra.apiUrl ?? fallbackBaseUrl;
 
+// A release that still points at a laptop (or the Android emulator loopback) will
+// boot into a dead app; say so loudly instead of failing on every request.
+if (typeof __DEV__ !== 'undefined' && !__DEV__ && /localhost|127\.0\.0\.1|10\.0\.2\.2/.test(API_URL)) {
+  console.warn(`[qisso] API_URL points at a dev host in a release build: ${API_URL}`);
+}
+
 let cachedToken: string | null = null;
 
 export const tokenStore = {

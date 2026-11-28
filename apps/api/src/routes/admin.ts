@@ -15,6 +15,16 @@ import { parse } from '../lib/http.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 
+/**
+ * A silver tick is identity work any moderator can do. Gold and diamond carry
+ * perks (reach, ad-free chapters), so handing one out is a system decision.
+ */
+const PREMIUM_TIERS = new Set(['GOLD', 'DIAMOND']);
+
+function badgeCapability(tier: string | null | undefined): 'MODERATION' | 'SYSTEM' {
+  return tier && PREMIUM_TIERS.has(tier) ? 'SYSTEM' : 'MODERATION';
+}
+
 export async function adminRoutes(app: FastifyInstance): Promise<void> {
   app.get('/admin/overview', async (req) => {
     await requireCapability(app, req, 'SUPPORT');
@@ -148,8 +158,13 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   app.patch('/admin/users/:id', async (req) => {
     const { id } = req.params as { id: string };
     const input = parse(adminUserPatchSchema, req.body);
-    // A suspension is moderation work; handing out roles is not.
-    const auth = await requireCapability(app, req, input.role ? 'SYSTEM' : 'MODERATION');
+    // A suspension is moderation work; handing out roles or premium badges is not.
+    const capability = input.role
+      ? 'SYSTEM'
+      : input.verifiedTier === undefined
+        ? 'MODERATION'
+        : badgeCapability(input.verifiedTier);
+    const auth = await requireCapability(app, req, capability);
     const existing = await prisma.user.findUnique({ where: { id } });
     if (!existing) throw notFound('User not found');
     if (existing.id === auth.id && input.role && input.role !== existing.role) {
@@ -201,10 +216,10 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
   /** Blue tick queue: authors whose identity is checked get a verified badge. */
   app.post('/admin/users/:id/verify', async (req) => {
-    const auth = await requireCapability(app, req, 'MODERATION');
     const { id } = req.params as { id: string };
     const body = req.body as { verified?: boolean; tier?: 'SILVER' | 'GOLD' | 'DIAMOND' };
     const verified = body.verified ?? true;
+    const auth = await requireCapability(app, req, badgeCapability(verified ? (body.tier ?? 'SILVER') : null));
     const target = await prisma.user.findUnique({ where: { id } });
     if (!target) throw notFound('User not found');
 

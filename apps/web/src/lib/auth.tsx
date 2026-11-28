@@ -76,6 +76,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(() => {
+    // Clearing the browser copy is not enough: the token stays valid on the server
+    // for its full lifetime, so a shared machine keeps a live session behind.
+    void api.logoutEverywhere().catch(() => undefined);
     localStorage.removeItem(TOKEN_KEY);
     setUser(null);
   }, []);

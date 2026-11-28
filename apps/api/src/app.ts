@@ -6,6 +6,7 @@ import { registerAuth } from './lib/auth.js';
 import { AppError } from './lib/errors.js';
 import { prisma } from './lib/db.js';
 import { captureError } from './lib/observability.js';
+import { isTransientDbError } from './lib/retry.js';
 import { authRoutes } from './routes/auth.js';
 import { storyRoutes } from './routes/stories.js';
 import { chapterRoutes } from './routes/chapters.js';
@@ -64,6 +65,16 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
       });
       return;
     }
+    // A lock/tx timeout is not a server fault: tell the client to retry instead of
+    // dressing contention up as a 500 (a double tap used to produce five of them).
+    if (isTransientDbError(error)) {
+      reply.header('Retry-After', '1');
+      reply.code(503).send({
+        error: { code: 'db_busy', message: 'The server is busy right now. Try again in a moment.' },
+      });
+      return;
+    }
+
     req.log.error({ err: error }, 'unhandled error');
     void captureError(error, { method: req.method, url: req.url });
     reply.code(500).send({

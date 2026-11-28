@@ -231,10 +231,15 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/me/stories', async (req) => {
     const auth = await app.authenticate(req);
+    const query = req.query as { limit?: string; cursor?: string };
+    // The writer's shelf used to load every story they ever wrote; page it instead.
+    const limit = Math.min(200, Math.max(1, Number(query.limit) || 50));
     const stories = await prisma.story.findMany({
       where: { authorId: auth.id },
       include: storyInclude,
       orderBy: { updatedAt: 'desc' },
+      take: limit,
+      ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
     });
     return stories.map(toStorySummary);
   });

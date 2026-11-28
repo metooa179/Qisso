@@ -37,6 +37,9 @@ const PAYOUT_HEADER = [
   'processed_at',
 ];
 
+/** Upper bound on a CSV export so one filing does not pull the whole ledger. */
+const EXPORT_ROW_LIMIT = 20_000;
+
 /** How long a refund claim may sit before another attempt may take it over. */
 const REFUND_CLAIM_MS = 10 * 60 * 1000;
 
@@ -89,6 +92,7 @@ export async function adminFinanceRoutes(app: FastifyInstance): Promise<void> {
     const ledger = await prisma.coinTransaction.findMany({
       where: { userId: order.userId, reference: order.providerOrderId },
       orderBy: { createdAt: 'asc' },
+      take: 200,
     });
 
     return {
@@ -296,7 +300,9 @@ export async function adminFinanceRoutes(app: FastifyInstance): Promise<void> {
       where: query.period ? { period: query.period } : {},
       orderBy: { createdAt: 'asc' },
       include: { author: { select: { displayName: true, email: true } } },
+      take: EXPORT_ROW_LIMIT,
     });
+    if (rows.length === EXPORT_ROW_LIMIT) reply.header('X-Export-Truncated', 'true');
 
     const body = csv([
       PAYOUT_HEADER,
@@ -331,7 +337,9 @@ export async function adminFinanceRoutes(app: FastifyInstance): Promise<void> {
       include: {
         author: { select: { displayName: true, email: true, kyc: { select: { panLast4: true, status: true } } } },
       },
+      take: EXPORT_ROW_LIMIT,
     });
+    if (rows.length === EXPORT_ROW_LIMIT) reply.header('X-Export-Truncated', 'true');
 
     const body = csv([
       ['financial_year', 'section', 'author_name', 'author_email', 'pan_last4', 'pan_verified', ...PAYOUT_HEADER.slice(1)],

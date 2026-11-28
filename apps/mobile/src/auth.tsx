@@ -60,6 +60,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(session.user);
       },
       async signOut() {
+        // Revoke server-side first: the stored token is useless once cleared, but
+        // it would otherwise stay valid for its full lifetime on the server.
+        await api.logoutEverywhere().catch(() => undefined);
         await tokenStore.set(null);
         setUser(null);
       },

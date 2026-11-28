@@ -3,7 +3,15 @@ import { CHAPTER_ACCESS, createChapterSchema, updateChapterSchema } from '@qisso
 import { decrypt, encrypt } from '../lib/crypto.js';
 import { loadUserFromRequest } from '../lib/auth.js';
 import { prisma } from '../lib/db.js';
-import { conflict, forbidden, notFound, paymentRequired, tooManyRequests } from '../lib/errors.js';
+import {
+  conflict,
+  forbidden,
+  notFound,
+  paymentRequired,
+  serviceUnavailable,
+  tooManyRequests,
+} from '../lib/errors.js';
+import { isTransientDbError, withDbRetry } from '../lib/retry.js';
 import { parse, wordCount } from '../lib/http.js';
 import { refreshStoryCounters } from '../services/stories.js';
 import { recordAuthorEarning } from '../services/coins.js';
@@ -234,7 +242,10 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
 
     const price = chapter.coinPrice;
     try {
-      const wallet = await prisma.$transaction(async (tx) => {
+      // A second tap on the same chapter lands while the first transaction still
+      // holds SQLite's write lock; retrying the transient failure keeps it a
+      // no-op instead of a 500.
+      const wallet = await withDbRetry(() => prisma.$transaction(async (tx) => {
         const debit = await tx.wallet.updateMany({
           where: { userId: auth.id, coinBalance: { gte: price } },
           data: { coinBalance: { decrement: price }, lifetimeSpent: { increment: price } },
@@ -267,7 +278,7 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
           referenceId: id,
         });
         return updatedWallet;
-      });
+      }));
 
       return {
         unlocked: true,
@@ -291,6 +302,9 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
           freeAt: null,
           wallet: walletView(wallet),
         };
+      }
+      if (isTransientDbError(error)) {
+        throw serviceUnavailable('db_busy', 'The wallet is busy right now. Try again in a moment.');
       }
       throw error;
     }

@@ -41,7 +41,6 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
   /** Author dashboard: views, comments, shares, likes, revenue and ad reach. */
   app.get('/me/analytics', async (req) => {
     const auth = await app.authenticate(req);
-    const since = new Date(Date.now() - 14 * DAY);
 
     const stories = await prisma.story.findMany({
       where: { authorId: auth.id },
@@ -61,7 +60,38 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
 
     const storyIds = stories.map((story) => story.id);
 
-    const [followers, earnings, adImpressions, comments, shares] = await Promise.all([
+    // Counts per day instead of pulling two weeks of rows into memory: a popular
+    // writer's comment table is far too large to filter in the process.
+    const dayStart = (offset: number) =>
+      new Date(
+        Date.UTC(
+          new Date().getUTCFullYear(),
+          new Date().getUTCMonth(),
+          new Date().getUTCDate(),
+        ) -
+          offset * DAY,
+      );
+    const offsets = Array.from({ length: 14 }, (_, index) => 13 - index);
+    const countComments = (offset: number) =>
+      prisma.comment.count({
+        where: {
+          storyId: { in: storyIds },
+          deletedAt: null,
+          createdAt: { gte: dayStart(offset), lt: dayStart(offset - 1) },
+        },
+      });
+    const countShares = (offset: number) =>
+      prisma.auditLog.count({
+        where: {
+          action: 'STORY_SHARED',
+          targetType: 'STORY',
+          targetId: { in: storyIds },
+          createdAt: { gte: dayStart(offset), lt: dayStart(offset - 1) },
+        },
+      });
+    const noStories = storyIds.length === 0;
+
+    const [followers, earnings, adImpressions, commentSeries, shareSeries] = await Promise.all([
       prisma.follow.count({ where: { followingId: auth.id } }),
       prisma.authorEarning.aggregate({
         where: { authorId: auth.id },
@@ -70,33 +100,21 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
       prisma.adImpression.count({
         where: storyIds.length > 0 ? { storyId: { in: storyIds } } : { id: '__none__' },
       }),
-      prisma.comment.findMany({
-        where: { storyId: { in: storyIds }, createdAt: { gte: since }, deletedAt: null },
-        select: { createdAt: true },
-      }),
-      prisma.auditLog.findMany({
-        where: {
-          action: 'STORY_SHARED',
-          targetType: 'STORY',
-          targetId: { in: storyIds },
-          createdAt: { gte: since },
-        },
-        select: { createdAt: true },
-      }),
+      noStories ? Promise.resolve(offsets.map(() => 0)) : Promise.all(offsets.map(countComments)),
+      noStories ? Promise.resolve(offsets.map(() => 0)) : Promise.all(offsets.map(countShares)),
     ]);
 
     const daily: Array<{ day: string; views: number; shares: number; comments: number }> = [];
-    for (let offset = 13; offset >= 0; offset -= 1) {
-      const key = new Date(Date.now() - offset * DAY).toISOString().slice(0, 10);
+    offsets.forEach((offset, index) => {
       daily.push({
-        day: key,
+        day: dayStart(offset).toISOString().slice(0, 10),
         // Views are lifetime counters, so the daily series shows a share-weighted
         // proxy instead of pretending we store per-day view rows.
         views: 0,
-        shares: shares.filter((row) => row.createdAt.toISOString().slice(0, 10) === key).length,
-        comments: comments.filter((row) => row.createdAt.toISOString().slice(0, 10) === key).length,
+        shares: shareSeries[index] ?? 0,
+        comments: commentSeries[index] ?? 0,
       });
-    }
+    });
 
     const adPlacements = await prisma.adImpression.groupBy({
       by: ['placement'],

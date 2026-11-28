@@ -115,6 +115,15 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   after writing large files.
 - `ALLOW_DEV_PAYMENTS` gates `POST /payments/dev-capture` and the order-less `POST /membership`
   shortcut; keep it off in production.
+- Contention is not a server fault: the error handler maps transient Prisma errors
+  (`isTransientDbError` in `lib/retry.ts`) to 503 `db_busy` with `Retry-After`, and hot write
+  paths wrap their interactive transaction in `withDbRetry`, so a double tap stays a no-op.
+- Badge tiers: `SILVER` is moderation work, `GOLD`/`DIAMOND` need the `SYSTEM` capability
+  (`badgeCapability()` in `routes/admin.ts`, applied to both `/verify` and the user PATCH).
+- Any `findMany` on a user-controlled list needs a `take` (see `/me/stories` limit+cursor,
+  the admin order ledger, and the CSV exports' `EXPORT_ROW_LIMIT`).
+- Logout must revoke, not just forget: web and mobile call `logoutAll`/`logoutEverywhere`
+  before clearing their stored token.
 - 2FA codes are single-use: login burns the matched TOTP step through a conditional
   `updateMany` on `User.totpLastStep`, so the same six digits and anything from the drift window
   before them fail with 401 `totp_replayed`. Use `totpMatchedStep()` from `lib/totp.ts` when you
