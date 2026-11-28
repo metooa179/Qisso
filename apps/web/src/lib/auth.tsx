@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { AuthSession, PublicUser } from '@qisso/shared';
-import { api, TOKEN_KEY } from './api';
+import { api, onSessionExpired, TOKEN_KEY } from './api';
 
 interface AuthState {
   user: PublicUser | null;
@@ -29,6 +29,9 @@ interface AuthState {
   adoptSession: (session: AuthSession) => void;
   /** Swap the stored token after the server rotated it (password change). */
   replaceToken: (token: string) => void;
+  /** True when the last sign-out was the server rejecting the token, not the user. */
+  sessionExpired: boolean;
+  clearSessionExpired: () => void;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -36,6 +39,7 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<PublicUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   const refresh = useCallback(async () => {
     if (!localStorage.getItem(TOKEN_KEY)) {
@@ -54,10 +58,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refresh().finally(() => setLoading(false));
   }, [refresh]);
 
+  // Any 401 on a signed-in request ends the session here too, so the router bounces
+  // to the sign-in wall instead of leaving a shell whose every call fails.
+  useEffect(
+    () =>
+      onSessionExpired(() => {
+        setUser(null);
+        setSessionExpired(true);
+      }),
+    [],
+  );
+
   const signIn = useCallback(async (email: string, password: string, code?: string) => {
     const session = await api.login({ email, password, code });
     localStorage.setItem(TOKEN_KEY, session.token);
     setUser(session.user);
+    setSessionExpired(false);
   }, []);
 
   const signUp = useCallback<AuthState['signUp']>(async (input) => {
@@ -69,11 +85,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const adoptSession = useCallback((session: AuthSession) => {
     localStorage.setItem(TOKEN_KEY, session.token);
     setUser(session.user);
+    setSessionExpired(false);
   }, []);
 
   const replaceToken = useCallback((token: string) => {
     localStorage.setItem(TOKEN_KEY, token);
   }, []);
+
+  const clearSessionExpired = useCallback(() => setSessionExpired(false), []);
 
   const signOut = useCallback(() => {
     // Clearing the browser copy is not enough: the token stays valid on the server
@@ -84,8 +103,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, signIn, signUp, signOut, refresh, adoptSession, replaceToken }),
-    [user, loading, signIn, signUp, signOut, refresh, adoptSession, replaceToken],
+    () => ({
+      user,
+      loading,
+      signIn,
+      signUp,
+      signOut,
+      refresh,
+      adoptSession,
+      replaceToken,
+      sessionExpired,
+      clearSessionExpired,
+    }),
+    [
+      user,
+      loading,
+      signIn,
+      signUp,
+      signOut,
+      refresh,
+      adoptSession,
+      replaceToken,
+      sessionExpired,
+      clearSessionExpired,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

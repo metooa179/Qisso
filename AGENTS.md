@@ -129,6 +129,10 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   RazorpayX ids and `railBankFingerprint` (sha256 of ifsc|account) decides whether the fund account
   is still current. Never create a contact per payout — `transferToBank` takes the stored ids and
   returns the ones to save.
+- A dead token must end the UI session: `QissoClient` calls `onUnauthorized` (option) on any 401
+  that carried a token, and the web app clears `qisso.token` + shows the sign-in wall with the
+  `sessionExpired` notice. Credential paths (`/auth/login`, `/auth/register`, `/auth/2fa/*`, …) are
+  excluded — a wrong password is not an expired session.
 - Logout must revoke, not just forget: web and mobile call `logoutAll`/`logoutEverywhere`
   before clearing their stored token.
 - 2FA codes are single-use: login burns the matched TOTP step through a conditional

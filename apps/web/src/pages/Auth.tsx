@@ -16,7 +16,7 @@ type Step = 'welcome' | 'phone' | 'otp' | 'email';
  * story collage, phone / Google / Facebook, then email as the fallback.
  */
 export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup' }) {
-  const { signIn, signUp, adoptSession, user } = useAuth();
+  const { signIn, signUp, adoptSession, user, sessionExpired, clearSessionExpired } = useAuth();
   const { locale, setLocale, t } = usePrefs();
   const navigate = useNavigate();
   // Signing in always lands on the homepage, whatever page sent the reader here.
@@ -35,6 +35,10 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
   const [error, setError] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const [needsTotp, setNeedsTotp] = useState(false);
+
+  // The notice is for this arrival only: the next attempt clears it so a real error
+  // is not hidden behind a stale "session ended".
+  useEffect(() => () => clearSessionExpired(), [clearSessionExpired]);
 
   useEffect(() => {
     if (user) navigate(HOME, { replace: true });
@@ -149,6 +153,12 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
         </div>
 
         <div className="mt-8 rounded-2xl border border-white/12 bg-white/[0.04] p-4">
+          {sessionExpired && !error && (
+            <div className="mb-3">
+              <Alert>{t('sessionExpired')}</Alert>
+            </div>
+          )}
+
           {error && (
             <div className="mb-3">
               <Alert>{error}</Alert>

@@ -63,11 +63,32 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * A 401 from these paths is about the credentials the user just typed, not about
+ * the stored session, so they must not sign the user out.
+ */
+const CREDENTIAL_PATHS = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/social',
+  '/auth/phone/verify',
+  '/auth/2fa/enable',
+  '/auth/2fa/disable',
+  '/auth/password/',
+  '/auth/email/verify/confirm',
+];
+
 export interface QissoClientOptions {
   baseUrl: string;
   /** Return the current bearer token, or null when signed out. */
   getToken?: () => string | null | undefined | Promise<string | null | undefined>;
   fetchImpl?: typeof fetch;
+  /**
+   * Called when a request that carried a token comes back 401: the session is gone
+   * (expired, revoked, banned) and the caller should drop it instead of showing a
+   * signed-in shell whose every request fails.
+   */
+  onUnauthorized?: (error: ApiError) => void;
 }
 
 type Query = Record<string, string | number | boolean | undefined | null>;
@@ -127,11 +148,19 @@ export class QissoClient {
 
     if (!response.ok) {
       const error = (payload as { error?: { code?: string; message?: string } } | null)?.error;
-      throw new ApiError(
+      const apiError = new ApiError(
         response.status,
         error?.code ?? 'request_failed',
         error?.message ?? `Request failed with ${response.status}`,
       );
+      if (
+        response.status === 401 &&
+        token &&
+        !CREDENTIAL_PATHS.some((prefix) => path.startsWith(prefix))
+      ) {
+        this.options.onUnauthorized?.(apiError);
+      }
+      throw apiError;
     }
     return payload as T;
   }
