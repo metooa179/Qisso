@@ -4,7 +4,14 @@ import { sendPush } from './push.js';
 
 export interface NotifyInput {
   userId: string;
-  type: 'POST_LIKE' | 'POST_COMMENT' | 'FOLLOW' | 'MESSAGE' | 'MEMBERSHIP' | 'SYSTEM';
+  type:
+    | 'POST_LIKE'
+    | 'POST_COMMENT'
+    | 'FOLLOW'
+    | 'MESSAGE'
+    | 'CALL'
+    | 'MEMBERSHIP'
+    | 'SYSTEM';
   /**
    * Copy goes in as keys, never as a finished sentence: the inbox is read in
    * whichever of the twelve languages the reader picked, and a Hindi string

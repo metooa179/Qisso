@@ -29,10 +29,12 @@ export function isSuspended(user: { banned: boolean; bannedUntil?: Date | null }
   return !user.bannedUntil || user.bannedUntil.getTime() > Date.now();
 }
 
-export async function loadUserFromRequest(req: FastifyRequest): Promise<AuthUser | null> {
-  const header = req.headers.authorization;
-  if (!header?.startsWith('Bearer ')) return null;
-  const payload = verifyToken(header.slice(7).trim());
+/**
+ * Resolve a raw token to a live account. Shared by the HTTP bearer path and the
+ * WebSocket ticket path, so revocation rules can never drift apart.
+ */
+export async function userFromToken(token: string): Promise<AuthUser | null> {
+  const payload = verifyToken(token);
   if (!payload) return null;
 
   const user: User | null = await prisma.user.findUnique({ where: { id: payload.sub } });
@@ -45,6 +47,12 @@ export async function loadUserFromRequest(req: FastifyRequest): Promise<AuthUser
     displayName: user.displayName,
     locale: user.locale,
   };
+}
+
+export async function loadUserFromRequest(req: FastifyRequest): Promise<AuthUser | null> {
+  const header = req.headers.authorization;
+  if (!header?.startsWith('Bearer ')) return null;
+  return userFromToken(header.slice(7).trim());
 }
 
 export function registerAuth(app: FastifyInstance): void {

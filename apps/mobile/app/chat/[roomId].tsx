@@ -3,13 +3,17 @@ import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 import { useLocalSearchParams } from 'expo-router';
 import type { ChatMessageView, ChatRoomView } from '@qisso/shared';
 import { api, errorMessage } from '../../src/api';
+import { useCall } from '../../src/call';
 import { usePrefs } from '../../src/prefs';
+import { useRealtime } from '../../src/realtime';
 import { Button, ErrorNote, Loading, Tick } from '../../src/ui';
 import { colors, radius, space, type } from '../../src/theme';
 
 export default function ChatScreen() {
   const { roomId = '' } = useLocalSearchParams<{ roomId: string }>();
   const { t } = usePrefs();
+  const { on, status, presence, refreshPresence } = useRealtime();
+  const { start: startCall, phase, supported: callsSupported } = useCall();
   const [room, setRoom] = useState<ChatRoomView | null>(null);
   const [messages, setMessages] = useState<ChatMessageView[]>([]);
   const [draft, setDraft] = useState('');
@@ -33,9 +37,31 @@ export default function ChatScreen() {
 
   useEffect(() => {
     void load();
-    const timer = setInterval(() => void load(), 8000);
-    return () => clearInterval(timer);
   }, [load]);
+
+  // Live messages over the socket; the timer only covers a dropped connection.
+  useEffect(() => {
+    const off = on('message.new', (event) => {
+      const incoming = event.message as ChatMessageView | undefined;
+      if (!incoming || event.roomId !== roomId || incoming.mine) return;
+      setMessages((current) =>
+        current.some((message) => message.id === incoming.id) ? current : [...current, incoming],
+      );
+    });
+    return off;
+  }, [on, roomId]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (status !== 'online') void load();
+    }, status === 'online' ? 60_000 : 8_000);
+    return () => clearInterval(timer);
+  }, [load, status]);
+
+  const peerId = room?.peer?.id ?? null;
+  useEffect(() => {
+    if (peerId) refreshPresence([peerId]);
+  }, [peerId, refreshPresence]);
 
   async function send() {
     const body = draft.trim();
@@ -69,14 +95,39 @@ export default function ChatScreen() {
   return (
     <View style={styles.screen}>
       <View style={styles.head}>
-        <Text style={styles.title}>{room.name}</Text>
-        <Text style={type.caption}>
-          {room.kind === 'SUPERFAN'
-            ? t('superfanRoomNeedsMembership')
-            : room.kind === 'DIRECT'
-              ? t('directChat')
-              : t('chatMembersCount', { count: room.memberCount })}
-        </Text>
+        <View style={styles.headRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.title}>{room.name}</Text>
+            <Text style={type.caption}>
+              {room.kind === 'SUPERFAN'
+                ? t('superfanRoomNeedsMembership')
+                : room.kind === 'DIRECT'
+                  ? presence[peerId ?? '']
+                    ? `● ${t('online')}`
+                    : t('directChat')
+                  : t('chatMembersCount', { count: room.memberCount })}
+            </Text>
+          </View>
+          {room.kind === 'DIRECT' && peerId && callsSupported && phase === 'idle' && (
+            <View style={styles.callButtons}>
+              <Pressable
+                onPress={() => void startCall(peerId, 'AUDIO', room.id)}
+                style={styles.callButton}
+                accessibilityLabel={t('callAudio')}
+              >
+                <Text style={styles.callIcon}>📞</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => void startCall(peerId, 'VIDEO', room.id)}
+                style={styles.callButton}
+                accessibilityLabel={t('callVideo')}
+              >
+                <Text style={styles.callIcon}>🎥</Text>
+              </Pressable>
+            </View>
+          )}
+        </View>
+        {status !== 'online' && <Text style={styles.offline}>{t('realtimeOffline')}</Text>}
       </View>
 
       <FlatList
@@ -131,6 +182,20 @@ export default function ChatScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.paper, padding: space(4) },
   head: { gap: space(1), paddingBottom: space(3), borderBottomWidth: 1, borderBottomColor: colors.line },
+  headRow: { flexDirection: 'row', alignItems: 'center', gap: space(2) },
+  callButtons: { flexDirection: 'row', gap: space(2) },
+  callButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  callIcon: { fontSize: 16 },
+  offline: { color: colors.coral, fontSize: 11 },
   title: { fontSize: 17, fontWeight: '700', color: colors.ink },
   list: { gap: space(2), paddingVertical: space(3) },
   empty: { textAlign: 'center', color: colors.inkMuted, paddingVertical: space(10), fontSize: 13 },

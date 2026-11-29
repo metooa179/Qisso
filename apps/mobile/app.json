@@ -12,7 +12,9 @@
       "bundleIdentifier": "app.qisso.reader",
       "infoPlist": {
         "NSUserTrackingUsageDescription": "इसकी अनुमति से हम आपको उसी तरह के विज्ञापन दिखा पाते हैं। अनुमति न देने पर भी ऐप पूरा चलेगा।",
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSMicrophoneUsageDescription": "कॉल में बोलने के लिए माइक्रोफ़ोन चाहिए।",
+        "NSCameraUsageDescription": "वीडियो कॉल में अपना चेहरा दिखाने के लिए कैमरा चाहिए।"
       }
     },
     "android": {
@@ -20,7 +22,13 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#1b1611"
-      }
+      },
+      "permissions": [
+        "RECORD_AUDIO",
+        "CAMERA",
+        "MODIFY_AUDIO_SETTINGS",
+        "BLUETOOTH_CONNECT"
+      ]
     },
     "web": {
       "bundler": "metro",

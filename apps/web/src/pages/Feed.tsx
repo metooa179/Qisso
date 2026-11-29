@@ -267,6 +267,15 @@ export function Feed() {
         ))}
       </div>
 
+      {tab === 'messages' && (
+        <div className="flex items-center justify-between">
+          <p className="text-[11px] text-ink-500">{t('chatPrivacyNoteFooter')}</p>
+          <Link to="/calls" className="btn-quiet px-3 py-1 text-[11px]">
+            {t('calls')}
+          </Link>
+        </div>
+      )}
+
       {error && <p className="text-sm text-coral-400">{error}</p>}
       {loading ? (
         <Spinner />

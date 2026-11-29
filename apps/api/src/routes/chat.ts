@@ -8,6 +8,7 @@ import {
 } from '@qisso/shared';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/db.js';
+import { realtime } from '../lib/realtime.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
 import { notify } from '../services/notify.js';
@@ -323,6 +324,27 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
         where: { id },
         include: { members: true },
       });
+      realtime.broadcast(
+        (room?.members ?? []).map((member) => member.userId),
+        {
+          type: 'message.new',
+          roomId: id,
+          message: {
+            id: message.id,
+            roomId: id,
+            body: message.body,
+            createdAt: message.createdAt.toISOString(),
+            deleted: false,
+            author: {
+              id: message.user.id,
+              displayName: message.user.displayName,
+              avatarUrl: message.user.avatarUrl,
+              verifiedTier: message.user.verifiedTier ?? null,
+            },
+          },
+        },
+      );
+
       for (const member of room?.members ?? []) {
         if (member.userId === viewer.id) continue;
         void notify({

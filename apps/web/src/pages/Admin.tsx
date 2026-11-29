@@ -19,6 +19,7 @@ import { VerifiedBadge } from '../components/VerifiedBadge';
 import {
   AuditPanel,
   BroadcastPanel,
+  CallsPanel,
   CommentsPanel,
   SettlementsPanel,
   RolesPanel,
@@ -41,6 +42,7 @@ type Tab =
   | 'users'
   | 'stories'
   | 'reports'
+  | 'calls'
   | 'comments'
   | 'writers'
   | 'broadcast'
@@ -60,6 +62,7 @@ const TABS: Array<{ id: Tab; key: StringKey; icon: IconName; capability: AdminCa
   { id: 'users', key: 'tabUsers', icon: 'users', capability: 'SUPPORT' },
   { id: 'stories', key: 'tabStories', icon: 'book', capability: 'CONTENT' },
   { id: 'reports', key: 'tabReports', icon: 'alert', capability: 'MODERATION' },
+  { id: 'calls', key: 'tabCalls', icon: 'send', capability: 'MODERATION' },
   { id: 'comments', key: 'tabComments', icon: 'help', capability: 'MODERATION' },
   { id: 'writers', key: 'tabWriters', icon: 'pen', capability: 'FINANCE' },
   { id: 'broadcast', key: 'tabBroadcast', icon: 'bell', capability: 'CONTENT' },
@@ -880,6 +883,7 @@ export function Admin() {
       {tab === 'settlements' && <SettlementsPanel />}
       {tab === 'broadcast' && <BroadcastPanel />}
       {tab === 'system' && <SystemPanel />}
+      {tab === 'calls' && <CallsPanel />}
       {tab === 'roles' && <RolesPanel />}
 
       {openUser && (

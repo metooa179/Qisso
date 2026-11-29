@@ -326,6 +326,17 @@ export const openDirectSchema = z.object({
 });
 
 /** A creator's own community room. Direct rooms are opened per pair, not created. */
+export const startCallSchema = z.object({
+  calleeId: z.string().min(1),
+  kind: z.enum(['AUDIO', 'VIDEO']).default('AUDIO'),
+  roomId: z.string().min(1).optional(),
+});
+
+export const callSignalSchema = z.object({
+  type: z.enum(['offer', 'answer', 'ice']),
+  payload: z.unknown(),
+});
+
 export const createRoomSchema = z.object({
   name: z.string().trim().min(3).max(60),
   description: z.string().trim().max(300).optional(),

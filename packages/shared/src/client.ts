@@ -7,6 +7,9 @@ import type {
   AdUnitView,
   StoryAdSettings,
   WriterAdEarnings,
+  CallConfigView,
+  CallHistoryPage,
+  CallView,
   ChatMessageView,
   ChatRoomMemberView,
   ChatRoomView,
@@ -32,6 +35,7 @@ import type {
   AdminWriterRow,
   AdminSettlementRow,
   AdminBroadcastRow,
+  AdminCallRow,
   AdminSystemView,
   AdminPaymentDetail,
   AuthSession,
@@ -756,6 +760,69 @@ export class QissoClient {
 
   deleteChatMessage(messageId: string) {
     return this.request<{ id: string; deleted: boolean }>('DELETE', `/chat/messages/${messageId}`);
+  }
+
+  callConfig() {
+    return this.request<CallConfigView>('GET', '/calls/config');
+  }
+
+  startCall(input: { calleeId: string; kind?: 'AUDIO' | 'VIDEO'; roomId?: string }) {
+    return this.request<{ call: CallView; delivered: boolean }>('POST', '/calls', input);
+  }
+
+  call(id: string) {
+    return this.request<CallView>('GET', `/calls/${id}`);
+  }
+
+  answerCall(id: string) {
+    return this.request<CallView>('POST', `/calls/${id}/answer`);
+  }
+
+  declineCall(id: string) {
+    return this.request<CallView>('POST', `/calls/${id}/decline`);
+  }
+
+  endCall(id: string) {
+    return this.request<CallView>('POST', `/calls/${id}/end`);
+  }
+
+  sendCallSignal(id: string, input: { type: 'offer' | 'answer' | 'ice'; payload: unknown }) {
+    return this.request<{ delivered: boolean }>('POST', `/calls/${id}/signal`, input);
+  }
+
+  callHistory(cursor?: string) {
+    return this.request<CallHistoryPage>(
+      'GET',
+      `/calls/history${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
+    );
+  }
+
+  /** 60-second, single-purpose ticket for the realtime WebSocket. */
+  realtimeTicket() {
+    return this.request<{ ticket: string; expiresAt: string }>('POST', '/realtime/ticket');
+  }
+
+  presence(ids: string[]) {
+    return this.request<Record<string, boolean>>(
+      'GET',
+      `/realtime/online?ids=${encodeURIComponent(ids.join(','))}`,
+    );
+  }
+
+  adminCalls(query: { status?: string; userId?: string } = {}) {
+    const params = new URLSearchParams();
+    if (query.status) params.set('status', query.status);
+    if (query.userId) params.set('userId', query.userId);
+    const suffix = params.toString();
+    return this.request<AdminCallRow[]>('GET', `/admin/calls${suffix ? `?${suffix}` : ''}`);
+  }
+
+  adminEndCall(id: string, note?: string) {
+    return this.request<{ id: string; status: string; endedAt: string | null }>(
+      'POST',
+      `/admin/calls/${id}/end`,
+      { note },
+    );
   }
 
   createRoom(input: { name: string; description?: string }) {

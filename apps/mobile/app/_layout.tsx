@@ -5,6 +5,8 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useAppOpenAd } from '../src/ads';
 import { AuthProvider, useAuth } from '../src/auth';
+import { CallProvider } from '../src/call';
+import { RealtimeProvider } from '../src/realtime';
 import { PrefsProvider } from '../src/prefs';
 import { registerForPush, unregisterPush } from '../src/push';
 import { colors } from '../src/theme';
@@ -116,7 +118,11 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <AuthProvider>
         <PrefsProvider>
-          <Screens />
+          <RealtimeProvider>
+            <CallProvider>
+              <Screens />
+            </CallProvider>
+          </RealtimeProvider>
         </PrefsProvider>
       </AuthProvider>
     </SafeAreaProvider>

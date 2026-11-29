@@ -89,6 +89,8 @@ interface TokenPayload {
   role: string;
   /** Session generation; a mismatch with the user row revokes the token. */
   sv?: number;
+  /** Narrow tokens (a WebSocket ticket) carry a scope the normal JWT does not. */
+  scope?: string;
   iat: number;
   exp: number;
 }
@@ -104,11 +106,19 @@ export function signToken(
   role: string,
   sessionVersion = 0,
   ttlSeconds = config.jwtTtlSeconds,
+  scope?: string,
 ): string {
   const now = Math.floor(Date.now() / 1000);
   const header = b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
   const payload = b64url(
-    JSON.stringify({ sub: userId, role, sv: sessionVersion, iat: now, exp: now + ttlSeconds }),
+    JSON.stringify({
+      sub: userId,
+      role,
+      sv: sessionVersion,
+      iat: now,
+      exp: now + ttlSeconds,
+      ...(scope ? { scope } : {}),
+    }),
   );
   const signature = b64url(hmacBase64(`${header}.${payload}`, config.jwtSecret));
   return `${header}.${payload}.${signature}`;

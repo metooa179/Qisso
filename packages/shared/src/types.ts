@@ -860,6 +860,50 @@ export interface ChatRoomMemberView {
   joinedAt: string;
 }
 
+export type CallKind = 'AUDIO' | 'VIDEO';
+export type CallStatus = 'RINGING' | 'ACTIVE' | 'ENDED' | 'DECLINED' | 'MISSED' | 'FAILED';
+
+export interface CallPeerView {
+  id: string;
+  displayName: string;
+  avatarUrl: string | null;
+  verifiedTier: 'SILVER' | 'GOLD' | 'DIAMOND' | null;
+}
+
+export interface CallView {
+  id: string;
+  kind: CallKind;
+  status: CallStatus;
+  direction: 'OUTGOING' | 'INCOMING';
+  peer: CallPeerView;
+  roomId: string | null;
+  createdAt: string;
+  answeredAt: string | null;
+  endedAt: string | null;
+  endReason: string | null;
+  durationSec: number;
+}
+
+export interface CallHistoryPage {
+  items: CallView[];
+  nextCursor: string | null;
+}
+
+/** What the client needs before it builds an RTCPeerConnection. */
+export interface CallConfigView {
+  enabled: boolean;
+  ringSeconds: number;
+  maxMinutes: number;
+  iceServers: Array<{ urls: string; username?: string; credential?: string }>;
+}
+
+/** Admin view: both sides plus the note an admin left when ending a call. */
+export interface AdminCallRow extends CallView {
+  caller: CallPeerView;
+  callee: CallPeerView;
+  adminNote: string | null;
+}
+
 export interface ChatMessageView {
   id: string;
   roomId: string;

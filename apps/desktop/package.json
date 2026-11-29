@@ -30,7 +30,11 @@
     ],
     "mac": {
       "target": "dmg",
-      "category": "public.app-category.books"
+      "category": "public.app-category.books",
+      "extendInfo": {
+        "NSCameraUsageDescription": "वीडियो कॉल में अपना चेहरा दिखाने के लिए कैमरा चाहिए।",
+        "NSMicrophoneUsageDescription": "कॉल में बोलने के लिए माइक्रोफ़ोन चाहिए।"
+      }
     },
     "win": {
       "target": "nsis"

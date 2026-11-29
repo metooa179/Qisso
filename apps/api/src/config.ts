@@ -132,6 +132,32 @@ export const config = {
   push: {
     expoAccessToken: optional('EXPO_ACCESS_TOKEN'),
   },
+  /**
+   * Voice and video calls. Media is peer to peer (DTLS-SRTP); this server only
+   * relays the offer/answer and ICE candidates, so it never sees a frame.
+   */
+  calls: {
+    enabled: flag('CALLS_ENABLED', true),
+    /** How long a phone rings before the call is recorded as missed. */
+    ringSeconds: Number(process.env.CALL_RING_SECONDS ?? 45),
+    /** Hard cap so an abandoned tab cannot hold a session open all night. */
+    maxMinutes: Number(process.env.CALL_MAX_MINUTES ?? 120),
+    /** Unanswered rings one account may send the same person in an hour. */
+    spamWindowMinutes: Number(process.env.CALL_SPAM_WINDOW_MINUTES ?? 60),
+    spamMaxUnanswered: Number(process.env.CALL_SPAM_MAX_UNANSWERED ?? 5),
+    /** Public STUN by default; add TURN for readers behind strict NATs. */
+    iceServers: (process.env.CALL_ICE_SERVERS ??
+      'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302')
+      .split(',')
+      .map((url) => url.trim())
+      .filter(Boolean)
+      .map((urls) => ({ urls })),
+    turn: {
+      urls: optional('TURN_URLS'),
+      username: optional('TURN_USERNAME'),
+      credential: optional('TURN_CREDENTIAL'),
+    },
+  },
   moderation: {
     /** New stories wait for an admin before they go live. */
     requireReview: flag('MODERATION_REQUIRE_REVIEW', false),

@@ -21,6 +21,8 @@ that is what the PRD calls "असली फ़ोन पर जाँचना 
 | KYC: PAN (ज़रूरी), आधार DigiLocker (वैकल्पिक) | Code complete, sandbox only | `apps/api/src/routes/authors.ts`, `platform-hardening.test.ts` |
 | लेखक की कमाई निकालना (बैंक/UPI) | Code complete; disbursement rail not connected | `apps/api/src/routes/authors.ts` (`/payouts`), `adminFinance.ts` (`/admin/payouts/:id/pay`), `payout-rail.test.ts` |
 | अनुवाद (एक भाषा से दूसरी में) | Code complete; provider key required | `apps/api/src/routes/stories.ts` (`/stories/:id/translate`), `translateConfigured()` |
+| रीयल-टाइम चैट (सॉकेट), ऑनलाइन स्थिति | Code complete, tested | `apps/api/src/routes/realtime.ts`, `apps/api/src/lib/realtime.ts`, `apps/web/src/lib/realtime.tsx`, `apps/mobile/src/realtime.tsx` |
+| ऑडियो/वीडियो कॉल (WebRTC, P2P) | Code complete on web, Android, iOS and desktop; needs a TURN server in production | `apps/api/src/routes/calls.ts`, `apps/web/src/lib/call.tsx`, `apps/mobile/src/call.tsx`, `apps/mobile/src/call/engine*.ts`, `apps/desktop/src/main.cjs` |
 | शिकायत, मॉडरेशन, कॉपीराइट हटाने की व्यवस्था | Reports and admin review done; takedown workflow still open | `apps/api/src/routes/moderation.ts`, `apps/web/src/pages/Admin.tsx` |
 
 ## Roles (§3)
@@ -60,6 +62,12 @@ The PRD describes a mobile-only product. This repository also ships:
   rewarded unlock, app-open ads, network revenue import, writer earnings split.
 - **Qisso Premium** — paid membership with an ad-free session and a writer badge.
 - **Public profiles, "For you" feed, chat and support bot** — see `docs/API.md`.
+- **Realtime messaging and calling** — a WebSocket hub pushes new messages, typing-free presence
+  and call signals, so the chat no longer waits on an eight-second poll. Voice and video calls are
+  peer-to-peer WebRTC: the server only introduces the two sides, relays session descriptions and
+  ICE candidates, and keeps a metadata row (`CallSession`) for history and moderation. Audio and
+  video never reach our storage. Moderation can see live calls and cut one, with a reason, from
+  `/admin` → कॉल.
 
 ## Still open before launch
 
@@ -71,3 +79,5 @@ The PRD describes a mobile-only product. This repository also ships:
 | Privacy policy, terms, grievance officer (IT Rules 2021) | Required to publish in India |
 | Device testing on real phones | Nothing has been through a physical iOS/Android run yet |
 | Content moderation staffing | Reports queue exists, people do not |
+| TURN server for calls | Without one, calls fail on symmetric NATs and most mobile data networks |
+| Call safety staffing | The admin log and force-end exist; nobody is watching them |

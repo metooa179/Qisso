@@ -14,6 +14,7 @@ const AuthorProfile = lazy(() =>
 );
 const Auth = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Auth })));
 const Chat = lazy(() => import('./pages/Chat').then((m) => ({ default: m.Chat })));
+const Calls = lazy(() => import('./pages/Calls').then((m) => ({ default: m.Calls })));
 const Coins = lazy(() => import('./pages/Coins').then((m) => ({ default: m.Coins })));
 const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
 const Discover = lazy(() => import('./pages/Discover').then((m) => ({ default: m.Discover })));
@@ -70,6 +71,7 @@ export function App() {
         <Route path="/author/:id" element={<AuthorProfile />} />
         <Route path="/feed" element={<Feed />} />
         <Route path="/chat/:roomId" element={<Chat />} />
+        <Route path="/calls" element={<Calls />} />
         <Route path="/membership" element={<Membership />} />
         <Route path="/notifications" element={<Notifications />} />
         <Route path="/library" element={<Library />} />

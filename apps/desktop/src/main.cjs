@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, Menu } = require('electron');
+const { app, BrowserWindow, shell, Menu, session } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 
@@ -9,6 +9,26 @@ function resolveWebRoot() {
   const packaged = path.join(process.resourcesPath, 'web');
   if (fs.existsSync(path.join(packaged, 'index.html'))) return packaged;
   return path.join(__dirname, '../../web/dist');
+}
+
+/**
+ * Voice and video calls need the microphone and camera. Electron denies both by
+ * default, so the shell has to answer the permission prompt itself.
+ */
+const ALLOWED_PERMISSIONS = new Set([
+  'media',
+  'audioCapture',
+  'videoCapture',
+  'clipboard-sanitized-write',
+  'notifications',
+  'fullscreen',
+]);
+
+function allowCallPermissions(target) {
+  target.setPermissionRequestHandler((_contents, permission, callback) => {
+    callback(ALLOWED_PERMISSIONS.has(permission));
+  });
+  target.setPermissionCheckHandler((_contents, permission) => ALLOWED_PERMISSIONS.has(permission));
 }
 
 function createWindow() {
@@ -83,6 +103,7 @@ function buildMenu() {
 
 app.whenReady().then(() => {
   if (process.platform === 'win32') app.setAppUserModelId('app.qisso.desktop');
+  allowCallPermissions(session.defaultSession);
   buildMenu();
   createWindow();
   app.on('activate', () => {

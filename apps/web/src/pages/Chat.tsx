@@ -6,6 +6,8 @@ import { Avatar, Spinner } from '../components/UI';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { useCall } from '../lib/call';
+import { useRealtime } from '../lib/realtime';
 import { formatClock } from '../lib/time';
 import { usePrefs } from '../lib/prefs';
 
@@ -21,6 +23,9 @@ export function Chat() {
   const [members, setMembers] = useState<ChatRoomMemberView[] | null>(null);
   const navigate = useNavigate();
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const { on, status, presence, refreshPresence } = useRealtime();
+  const { start: startCall, phase } = useCall();
+  const peerId = room?.peer?.id ?? null;
 
   const load = useCallback(async () => {
     setError('');
@@ -40,13 +45,32 @@ export function Chat() {
     void load();
   }, [load]);
 
-  // Poll while the tab is visible so replies show up without a refresh.
+  // Live messages arrive over the socket; the slow poll is only a safety net for
+  // when that socket is down, so the server is not asked every eight seconds.
   useEffect(() => {
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') void load();
-    }, 8000);
+    const off = on('message.new', (event) => {
+      const incoming = event.message as ChatMessageView | undefined;
+      if (!incoming || event.roomId !== roomId || incoming.mine) return;
+      setMessages((current) =>
+        current.some((message) => message.id === incoming.id) ? current : [...current, incoming],
+      );
+    });
+    return off;
+  }, [on, roomId]);
+
+  useEffect(() => {
+    const timer = setInterval(
+      () => {
+        if (document.visibilityState === 'visible' && status !== 'online') void load();
+      },
+      status === 'online' ? 60_000 : 8_000,
+    );
     return () => clearInterval(timer);
-  }, [load]);
+  }, [load, status]);
+
+  useEffect(() => {
+    if (peerId) refreshPresence([peerId]);
+  }, [peerId, refreshPresence]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: 'end' });
@@ -132,14 +156,41 @@ export function Chat() {
             {room.name}
             {room.peer?.verified && <VerifiedBadge tier={room.peer.verifiedTier ?? 'SILVER'} size={13} />}
           </p>
-          <p className="text-[11px] text-ink-400">
+          <p className="flex items-center gap-1.5 text-[11px] text-ink-400">
+            {room.kind === 'DIRECT' && peerId && (
+              <span
+                className={`inline-block h-1.5 w-1.5 rounded-full ${presence[peerId] ? 'bg-emerald-500' : 'bg-ink-400'}`}
+              />
+            )}
             {room.kind === 'SUPERFAN'
               ? t('superfanRoomNeedsMembership')
               : room.kind === 'DIRECT'
-                ? t('directRoomHint')
+                ? presence[peerId ?? '']
+                  ? t('online')
+                  : t('directRoomHint')
                 : t('chatMembersCount', { count: room.memberCount })}
           </p>
         </div>
+        {room.kind === 'DIRECT' && peerId && phase === 'idle' && (
+          <>
+            <button
+              onClick={() => void startCall(peerId, 'AUDIO', room.id)}
+              className="grid h-9 w-9 place-items-center rounded-full bg-ink-200 text-ink-700"
+              aria-label={t('callAudio')}
+              title={t('callAudio')}
+            >
+              📞
+            </button>
+            <button
+              onClick={() => void startCall(peerId, 'VIDEO', room.id)}
+              className="grid h-9 w-9 place-items-center rounded-full bg-ink-200 text-ink-700"
+              aria-label={t('callVideo')}
+              title={t('callVideo')}
+            >
+              🎥
+            </button>
+          </>
+        )}
         {room.isOwner && (
           <>
             <button onClick={() => void showMembers()} className="btn-quiet px-2 py-1 text-[11px]">
@@ -266,6 +317,9 @@ export function Chat() {
         </>
       )}
 
+      {status !== 'online' && (
+        <p className="pb-1 text-center text-[10px] text-coral-400">{t('realtimeOffline')}</p>
+      )}
       <p className="flex items-center justify-center gap-1 pb-4 pt-1 text-center text-[10px] text-ink-400">
         <Icon name="lock" size={11} />
         {t('chatPrivacyNoteFooter')}

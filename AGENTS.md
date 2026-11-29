@@ -535,3 +535,32 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   `ios/` are prebuild output and gitignored. The AdMob `iosAppId` is still Google's sample id.
 - `expo-splash-screen` is a real dependency because the splash lives in its plugin config; the
   top-level `splash` key is deprecated and ignored.
+
+## Realtime (WebSocket) and calls (WebRTC)
+- Two layers, one rule: **the server never carries audio or video.** `apps/api/src/routes/calls.ts`
+  only introduces the two browsers, relays SDP/ICE (`POST /calls/:id/signal`) and stores a
+  `CallSession` row (who rang whom, kind, status, duration, `endReason`, `adminNote`).
+- `apps/api/src/lib/realtime.ts` is the hub: online presence, `message.new`, `call.ring`,
+  `call.answered`, `call.signal`, `call.declined`, `call.ended`. `GET /realtime/ticket` mints a
+  60-second JWT with `scope: 'realtime'`; the socket is `/realtime?ticket=…`. Both the HTTP bearer
+  path and the ticket path resolve users through `userFromToken()`, so revocation cannot drift.
+- Clients: `apps/web/src/lib/realtime.tsx` + `call.tsx`, `apps/mobile/src/realtime.tsx` +
+  `call.tsx`. Both expose the same shape (`status`, `on(type, handler)`, `presence`,
+  `refreshPresence`, plus `useCall()`), so a screen looks the same on web and native.
+- Mobile calls are the only place with a platform split: `src/call/engine.ts` (react-native-webrtc),
+  `engine.web.ts` (browser), `CallMedia.tsx` (`RTCView`) and `CallMedia.web.tsx`
+  (`createElement('video')`). Metro picks the platform file; TypeScript checks both, so a change to
+  `src/call/types.ts` must keep both engines compiling. The web export must never import
+  `react-native-webrtc` — that is what the split is for.
+- `react-native-webrtc` is a native module: calls work in a dev build or a store build, **not in
+  Expo Go**. `engine.isSupported` is false there and the UI hides the buttons instead of crashing.
+- Permissions: `apps/mobile/app.json` declares `RECORD_AUDIO`/`CAMERA`/`MODIFY_AUDIO_SETTINGS` and
+  the two iOS usage strings; `apps/desktop/src/main.cjs` answers Electron's permission prompt
+  (`setPermissionRequestHandler`), because Electron denies `media` by default.
+- Config: `config.calls` (`CALLS_ENABLED`, `CALLS_MAX_MINUTES`, `CALL_RING_SECONDS`,
+  `CALLS_ICE_SERVERS`). The kill switch is checked server-side in `/calls/config`, `start` and the
+  socket; clients read it and hide the buttons. Default ICE is Google's STUN — **production needs a
+  TURN server** or calls fail on symmetric NATs.
+- Abuse: one live call per user, direct-room calls only, 3 calls per 10 minutes per pair (see
+  `callLimit`), and every call is logged for `/admin` → कॉल, where a moderator can force-end it with
+  a note. Tests live in `apps/api/test/calls.test.ts`; `resetDb()` must keep clearing `callSession`.

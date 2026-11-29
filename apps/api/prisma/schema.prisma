@@ -54,35 +54,37 @@ model User {
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
-  wallet        Wallet?
-  kyc           Kyc?
-  stories       Story[]
-  likes         Like[]
-  ratings       Rating[]
-  comments      Comment[]
-  following     Follow[]            @relation("Follower")
-  followers     Follow[]            @relation("Following")
+  wallet          Wallet?
+  kyc             Kyc?
+  stories         Story[]
+  likes           Like[]
+  ratings         Rating[]
+  comments        Comment[]
+  following       Follow[]            @relation("Follower")
+  followers       Follow[]            @relation("Following")
   categoryFollows CategoryFollow[]
-  unlocks       Unlock[]
-  chapterWaits  ChapterUnlockWait[]
-  coinTx        CoinTransaction[]
-  orders        PaymentOrder[]
-  giftsSent     Gift[]              @relation("GiftSender")
-  giftsReceived Gift[]              @relation("GiftAuthor")
-  earnings      AuthorEarning[]
-  payouts       PayoutRequest[]
-  payoutAccount PayoutAccount?
-  reports       Report[]
-  progress      ReadProgress[]
-  posts         Post[]
-  postLikes     PostLike[]
-  postComments  PostComment[]
-  chatMembers   ChatMember[]
-  chatMessages  ChatMessage[]
-  notifications Notification[]
-  membership    Membership?
-  emailTokens   EmailToken[]
-  pushTokens    PushToken[]
+  unlocks         Unlock[]
+  chapterWaits    ChapterUnlockWait[]
+  coinTx          CoinTransaction[]
+  orders          PaymentOrder[]
+  giftsSent       Gift[]              @relation("GiftSender")
+  giftsReceived   Gift[]              @relation("GiftAuthor")
+  earnings        AuthorEarning[]
+  payouts         PayoutRequest[]
+  payoutAccount   PayoutAccount?
+  reports         Report[]
+  progress        ReadProgress[]
+  posts           Post[]
+  postLikes       PostLike[]
+  postComments    PostComment[]
+  chatMembers     ChatMember[]
+  chatMessages    ChatMessage[]
+  callsMade       CallSession[]       @relation("Caller")
+  callsReceived   CallSession[]       @relation("Callee")
+  notifications   Notification[]
+  membership      Membership?
+  emailTokens     EmailToken[]
+  pushTokens      PushToken[]
 
   @@index([role])
 }
@@ -143,39 +145,39 @@ model PaymentOrder {
 }
 
 model Story {
-  id               String    @id @default(cuid())
-  authorId         String
-  slug             String    @unique
-  title            String
-  description      String
-  language         String
+  id                 String    @id @default(cuid())
+  authorId           String
+  slug               String    @unique
+  title              String
+  description        String
+  language           String
   /// The story's shelf: the first of its three categories, kept denormalised
   /// because discover filters, indexes and the reader's affinity read it alone.
-  category         String
-  coverUrl         String?
-  status           String    @default("DRAFT") // DRAFT | PUBLISHED | ARCHIVED
+  category           String
+  coverUrl           String?
+  status             String    @default("DRAFT") // DRAFT | PUBLISHED | ARCHIVED
   /// Pre-publish review. APPROVED publishes immediately; PENDING waits for an admin.
-  reviewStatus     String    @default("APPROVED") // APPROVED | PENDING | REJECTED
-  reviewNote       String?
-  reviewedAt       DateTime?
-  readCount        Int       @default(0)
-  likeCount        Int       @default(0)
-  shareCount       Int       @default(0)
-  commentCount     Int       @default(0)
-  ratingSum        Int       @default(0)
-  ratingCount      Int       @default(0)
-  chapterCount     Int       @default(0)
-  freeChapterCount Int       @default(0)
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
-  publishedAt      DateTime?
+  reviewStatus       String    @default("APPROVED") // APPROVED | PENDING | REJECTED
+  reviewNote         String?
+  reviewedAt         DateTime?
+  readCount          Int       @default(0)
+  likeCount          Int       @default(0)
+  shareCount         Int       @default(0)
+  commentCount       Int       @default(0)
+  ratingSum          Int       @default(0)
+  ratingCount        Int       @default(0)
+  chapterCount       Int       @default(0)
+  freeChapterCount   Int       @default(0)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  publishedAt        DateTime?
   /// Scheduled release: the sweeper publishes the story once this passes.
-  publishAt        DateTime?
+  publishAt          DateTime?
   /// Curated rail position. Null keeps a story off the featured shelf.
-  featuredRank     Int?
+  featuredRank       Int?
   /// Writer-level ad switches (PRD 19.6). Delivery still follows network policy.
-  adsEnabled           Boolean @default(true)
-  rewardedAdsEnabled   Boolean @default(true)
+  adsEnabled         Boolean   @default(true)
+  rewardedAdsEnabled Boolean   @default(true)
 
   author       User               @relation(fields: [authorId], references: [id], onDelete: Cascade)
   chapters     Chapter[]
@@ -456,17 +458,17 @@ model AuditLog {
 /// One ad event. `kind` separates impressions from clicks so CTR is derived,
 /// never guessed; revenue is only ever provider-reported, never estimated here.
 model AdImpression {
-  id            String   @id @default(cuid())
-  kind          String   @default("IMPRESSION") // IMPRESSION | CLICK
-  placement     String
-  format        String   @default("banner")
-  storyId       String?
-  chapterId     String?
-  userId        String?
-  network       String   @default("house")
-  country       String?
-  revenuePaise  Int      @default(0)
-  createdAt     DateTime @default(now())
+  id           String   @id @default(cuid())
+  kind         String   @default("IMPRESSION") // IMPRESSION | CLICK
+  placement    String
+  format       String   @default("banner")
+  storyId      String?
+  chapterId    String?
+  userId       String?
+  network      String   @default("house")
+  country      String?
+  revenuePaise Int      @default(0)
+  createdAt    DateTime @default(now())
 
   @@index([placement, createdAt])
   @@index([createdAt])
@@ -476,14 +478,14 @@ model AdImpression {
 
 /// Singleton row holding the platform-wide ad switches.
 model AdSettings {
-  id                        String   @id @default("global")
-  revSharePercent           Int      @default(60)
-  premiumExcluded           Boolean  @default(true)
-  writerEligibility         Boolean  @default(true)
-  consentRequired           Boolean  @default(true)
-  rewardedPerDay            Int      @default(10)
-  interstitialEveryNChapters Int     @default(3)
-  updatedAt                 DateTime @updatedAt
+  id                         String   @id @default("global")
+  revSharePercent            Int      @default(60)
+  premiumExcluded            Boolean  @default(true)
+  writerEligibility          Boolean  @default(true)
+  consentRequired            Boolean  @default(true)
+  rewardedPerDay             Int      @default(10)
+  interstitialEveryNChapters Int      @default(3)
+  updatedAt                  DateTime @updatedAt
 }
 
 /// An ad network the Ad Manager can switch on. Approval itself stays external.
@@ -535,15 +537,15 @@ model AdRewardClaim {
 
 /// Provider-reported revenue, imported per network/day/country.
 model AdRevenueDay {
-  id            String   @id @default(cuid())
-  network       String
-  day           DateTime
-  country       String   @default("ALL")
-  impressions   Int      @default(0)
-  clicks        Int      @default(0)
-  revenuePaise  Int      @default(0)
+  id           String   @id @default(cuid())
+  network      String
+  day          DateTime
+  country      String   @default("ALL")
+  impressions  Int      @default(0)
+  clicks       Int      @default(0)
+  revenuePaise Int      @default(0)
   /// Fill rate in basis points (0-10000), as reported by the network.
-  fillRateBp    Int      @default(0)
+  fillRateBp   Int      @default(0)
 
   @@unique([network, day, country])
   @@index([day])
@@ -695,6 +697,39 @@ model ChatMessage {
   user User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([roomId, createdAt])
+}
+
+/**
+ * A call is metadata only: who rang whom, how it ended and how long it lasted.
+ * Audio and video travel peer to peer and are never recorded or stored.
+ */
+model CallSession {
+  id          String    @id @default(cuid())
+  callerId    String
+  calleeId    String
+  /// AUDIO | VIDEO
+  kind        String    @default("AUDIO")
+  /// RINGING | ACTIVE | ENDED | DECLINED | MISSED | FAILED
+  status      String    @default("RINGING")
+  /// Optional direct room the call was started from.
+  roomId      String?
+  createdAt   DateTime  @default(now())
+  answeredAt  DateTime?
+  endedAt     DateTime?
+  /// CALLER | CALLEE | SYSTEM (an admin ended it)
+  endedBy     String?
+  /// ENDED_BY_USER | DECLINED | NO_ANSWER | BUSY | ADMIN | ERROR
+  endReason   String?
+  durationSec Int       @default(0)
+  /// Why an admin terminated it, so the log explains itself later.
+  adminNote   String?
+
+  caller User @relation("Caller", fields: [callerId], references: [id], onDelete: Cascade)
+  callee User @relation("Callee", fields: [calleeId], references: [id], onDelete: Cascade)
+
+  @@index([callerId, createdAt])
+  @@index([calleeId, createdAt])
+  @@index([status, createdAt])
 }
 
 model Notification {

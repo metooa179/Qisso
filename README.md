@@ -1,7 +1,9 @@
 # Qisso
 
 A multi-language Indian storytelling platform: writers publish stories in Indian languages, readers
-read them, and coins move value from readers to writers.
+read them, and coins move value from readers to writers. Chat runs over a WebSocket hub, and voice
+or video calls run peer to peer over WebRTC — the server introduces the two sides and keeps only
+call metadata, never the media.
 
 Built from the product spec in
 [कथा ऐप PRD (प्रोडक्ट रिक्वायरमेंट डॉक्यूमेंट).md](./कथा%20ऐप%20PRD%20(प्रोडक्ट%20रिक्वायरमेंट%20डॉक्यूमेंट).md).

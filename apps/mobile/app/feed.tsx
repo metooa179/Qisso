@@ -444,6 +444,9 @@ export default function FeedScreen() {
               <Text style={styles.superfanHint}>{t('membershipCtaHint')}</Text>
             </Pressable>
           </Link>
+          <Pressable onPress={() => router.push('/calls')} style={styles.callsLink}>
+            <Text style={styles.callsLinkText}>📞 {t('callHistory')}</Text>
+          </Pressable>
           <Text style={type.caption}>{t('messagesPrivacyNote')}</Text>
           {user ? null : null}
         </ScrollView>
@@ -453,6 +456,15 @@ export default function FeedScreen() {
 }
 
 const styles = StyleSheet.create({
+  callsLink: {
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.pill,
+    paddingHorizontal: space(3),
+    paddingVertical: space(1.5),
+  },
+  callsLinkText: { color: colors.inkSoft, fontSize: 11 },
   mediaPreview: { marginTop: space(2), borderRadius: radius.md, overflow: 'hidden' },
   mediaImage: { width: '100%', height: 180, backgroundColor: '#000' },
   mediaRemove: {

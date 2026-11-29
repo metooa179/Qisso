@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   AdminBroadcastRow,
+  AdminCallRow,
   AdminRoleView,
   AdminChatRow,
   AdminCommentRow,
@@ -937,5 +938,109 @@ export function UserDrawer({
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Call safety log: who rang whom, how it ended, and a way to cut a live call.
+ * Audio and video never reach this server, so there is nothing to play here.
+ */
+export function CallsPanel() {
+  const { t } = usePrefs();
+  const [rows, setRows] = useState<AdminCallRow[] | null>(null);
+  const [status, setStatus] = useState<'ALL' | 'RINGING' | 'ACTIVE' | 'ENDED'>('ACTIVE');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      setRows(await api.adminCalls(status === 'ALL' ? {} : { status }));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, [status]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function end(id: string) {
+    setBusy(true);
+    try {
+      await api.adminEndCall(id, note.trim() || undefined);
+      setNote('');
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card p-4">
+      <PanelHeader title={t('tabCalls')} hint={t('adminCallsHint')} />
+      <div className="mt-3 flex flex-wrap gap-1.5 px-4">
+        {(['ACTIVE', 'RINGING', 'ENDED', 'ALL'] as const).map((option) => (
+          <button
+            key={option}
+            onClick={() => setStatus(option)}
+            className={`rounded-full px-3 py-1 text-[11px] ${
+              status === option ? 'bg-saffron-500 text-night-950' : 'bg-ink-200 text-ink-700'
+            }`}
+          >
+            {option === 'ALL' ? t('seeAll') : option}
+          </button>
+        ))}
+      </div>
+
+      {error && <p className="px-4 pt-2 text-xs text-coral-400">{error}</p>}
+      {!rows ? (
+        <Spinner />
+      ) : rows.length === 0 ? (
+        <Empty text={t('adminCallsEmpty')} />
+      ) : (
+        <ul className="mt-2 divide-y divide-ink-200">
+          {rows.map((row) => (
+            <li key={row.id} className="flex flex-wrap items-center gap-2 px-4 py-3 text-[11px]">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm text-ink-900">
+                  {row.caller.displayName} → {row.callee.displayName}
+                  <span className="ml-2 rounded-full bg-ink-200 px-2 py-0.5 text-[10px] text-ink-700">
+                    {row.kind}
+                  </span>
+                </p>
+                <p className="text-ink-500">
+                  {row.status} · {row.durationSec}s · {relativeDate(row.createdAt)}
+                  {row.endReason ? ` · ${row.endReason}` : ''}
+                  {row.adminNote ? ` · ${row.adminNote}` : ''}
+                </p>
+              </div>
+              {(row.status === 'RINGING' || row.status === 'ACTIVE') && (
+                <button
+                  onClick={() => void end(row.id)}
+                  disabled={busy}
+                  className="btn-quiet px-3 py-1 text-[11px] text-coral-400"
+                >
+                  {t('adminEndCall')}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="px-4 pb-4 pt-3">
+        <input
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          placeholder={t('adminEndCallNote')}
+          maxLength={300}
+          className="field text-[12px]"
+        />
+      </div>
+    </section>
   );
 }
