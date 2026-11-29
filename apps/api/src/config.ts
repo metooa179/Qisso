@@ -133,6 +133,29 @@ export const config = {
     expoAccessToken: optional('EXPO_ACCESS_TOKEN'),
   },
   /**
+   * In-app purchases. Google Play and the App Store both require their own
+   * billing for digital goods, so the native apps sell coins and memberships
+   * here and the server verifies the receipt before crediting anything.
+   */
+  storeBilling: {
+    enabled: flag('STORE_BILLING_ENABLED', false),
+    play: {
+      packageName: optional('PLAY_PACKAGE_NAME'),
+      /** Inline service-account JSON, or a path to the downloaded key file. */
+      serviceAccount: optional('PLAY_SERVICE_ACCOUNT_JSON'),
+    },
+    apple: {
+      bundleId: optional('APPLE_BUNDLE_ID'),
+      issuerId: optional('APPLE_ISSUER_ID'),
+      keyId: optional('APPLE_KEY_ID'),
+      /** .p8 contents; literal \n escapes are unescaped where it is used. */
+      privateKey: optional('APPLE_PRIVATE_KEY'),
+      environment: (optional('APPLE_STORE_ENVIRONMENT') ?? 'production').toLowerCase() as
+        | 'production'
+        | 'sandbox',
+    },
+  },
+  /**
    * Voice and video calls. Media is peer to peer (DTLS-SRTP); this server only
    * relays the offer/answer and ICE candidates, so it never sees a frame.
    */

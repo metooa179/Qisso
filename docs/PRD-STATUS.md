@@ -18,6 +18,7 @@ that is what the PRD calls "असली फ़ोन पर जाँचना 
 | विज्ञापन (AdMob) | Code complete, test units | `apps/api/src/routes/ads.ts`, `apps/mobile/src/ads.native.tsx`, `apps/web/src/components/AdSlot.tsx` |
 | कॉइन: प्रीमियम अनलॉक, लेखक को भेंट | Code complete, tested | `apps/api/src/routes/commerce.ts`, `monetization.test.ts` |
 | कॉइन ख़रीदना (Razorpay) | Code complete, sandbox only | `apps/api/src/routes/commerce.ts`, `membership-payment.test.ts` |
+| कॉइन और सदस्यता, ऐप के अंदर (Play Billing / App Store IAP) | Code complete, tested; products must be created in both consoles | `apps/api/src/routes/storeBilling.ts`, `apps/api/src/services/storeBilling.ts`, `apps/mobile/src/iap/`, `store-billing.test.ts` |
 | KYC: PAN (ज़रूरी), आधार DigiLocker (वैकल्पिक) | Code complete, sandbox only | `apps/api/src/routes/authors.ts`, `platform-hardening.test.ts` |
 | लेखक की कमाई निकालना (बैंक/UPI) | Code complete; disbursement rail not connected | `apps/api/src/routes/authors.ts` (`/payouts`), `adminFinance.ts` (`/admin/payouts/:id/pay`), `payout-rail.test.ts` |
 | अनुवाद (एक भाषा से दूसरी में) | Code complete; provider key required | `apps/api/src/routes/stories.ts` (`/stories/:id/translate`), `translateConfigured()` |
@@ -69,12 +70,21 @@ The PRD describes a mobile-only product. This repository also ships:
   video never reach our storage. Moderation can see live calls and cut one, with a reason, from
   `/admin` → कॉल.
 
+## Store billing (§4.1, §4.2)
+
+The native apps no longer send readers to Razorpay. `GET /payments/store` names the product id for
+every coin pack and membership month; the app opens the store sheet, and `POST /payments/store/verify`
+checks the receipt against Google Play or the App Store before any coin moves. The store's transaction
+id is the order's provider id, so a replayed receipt credits once and a receipt from another account
+is refused. Android purchases are consumed after crediting, which is what lets the same pack be bought
+again. Web and desktop keep Razorpay, where both stores allow it.
+
 ## Still open before launch
 
 | Item | Why it blocks |
 | --- | --- |
 | Real payout rail (bank/UPI disbursement) | Writers cannot be paid |
-| Store billing decision for coin packs | Razorpay inside Play/App Store builds risks rejection |
+| Store products in Play Console and App Store Connect | The server verifies receipts, but the products (`qisso.coins.*`, `qisso.membership.*`) must exist in both consoles before review; see `docs/PLATFORMS.md` §7 |
 | Production AdMob app and unit ids | Currently test ids; `docs/PLATFORMS.md` §3 |
 | Privacy policy, terms, grievance officer (IT Rules 2021) | Required to publish in India |
 | Device testing on real phones | Nothing has been through a physical iOS/Android run yet |

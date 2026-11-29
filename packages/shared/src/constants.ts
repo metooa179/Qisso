@@ -206,6 +206,25 @@ export const COIN_PACKS = [
   { id: 'pack-700', coins: 700, priceInPaise: 39900, label: '700 कॉइन' },
 ] as const;
 
+/**
+ * Store product ids for digital goods. Google Play and the App Store require
+ * in-app billing for coins and memberships, so each pack has one product id that
+ * both stores are configured with. The server re-derives it and refuses a
+ * purchase whose verified product does not match the pack being bought.
+ */
+export const STORE_PRODUCT_PREFIX = 'qisso';
+
+export function storeProductId(packId: string): string {
+  if (packId.startsWith('membership:')) {
+    return `${STORE_PRODUCT_PREFIX}.membership.${packId.slice('membership:'.length).toLowerCase()}`;
+  }
+  return `${STORE_PRODUCT_PREFIX}.${packId.replace(/^pack-/, 'coins.')}`;
+}
+
+/** Which store a build must use; the web keeps the normal gateway. */
+export const STORE_PLATFORMS = ['android', 'ios'] as const;
+export type StorePlatform = (typeof STORE_PLATFORMS)[number];
+
 export const ECONOMY = {
   /** Author's share of every coin a reader spends, in basis points (70.00%). */
   authorShareBps: 7000,

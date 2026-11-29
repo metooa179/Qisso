@@ -29,6 +29,7 @@ import { callRoutes } from './routes/calls.js';
 import { realtimeRoutes } from './routes/realtime.js';
 import { notificationRoutes } from './routes/notifications.js';
 import { membershipRoutes } from './routes/membership.js';
+import { storeBillingRoutes } from './routes/storeBilling.js';
 import { uploadRoutes } from './routes/uploads.js';
 
 export interface BuildOptions {
@@ -168,6 +169,7 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
   await app.register(callRoutes);
   await app.register(notificationRoutes);
   await app.register(membershipRoutes);
+  await app.register(storeBillingRoutes);
   await app.register(uploadRoutes);
   await app.register(analyticsRoutes);
   await app.register(adRoutes);

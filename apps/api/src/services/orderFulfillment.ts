@@ -44,7 +44,8 @@ export async function fulfillPaymentOrder(
       amount: order.coins,
       type: 'PURCHASE',
       reference: order.id,
-      idempotencyKey: `razorpay:${providerPaymentId}`,
+      // Provider-scoped so a Play receipt and a Razorpay payment can never share a key.
+      idempotencyKey: `${order.provider}:${providerPaymentId}`,
     });
     return { status: 'credited', coins: order.coins };
   });

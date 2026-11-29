@@ -9,6 +9,7 @@ import {
   ROLES,
   ECONOMY,
   STORY_STATUS,
+  STORE_PLATFORMS,
   TICK_TIERS,
 } from './constants.js';
 
@@ -386,6 +387,20 @@ export const verifyPaymentSchema = z.object({
   orderId: z.string().min(1).max(120),
   paymentId: z.string().min(1).max(120),
   signature: z.string().min(1).max(200),
+});
+
+/**
+ * A purchase the store has already charged for. The token is the Play purchase
+ * token or the App Store transaction id; the server verifies it before crediting.
+ */
+export const storePurchaseSchema = z.object({
+  packId: z.string().min(1).max(60),
+  platform: z.enum(STORE_PLATFORMS),
+  productId: z.string().min(1).max(120),
+  /** Play: purchase token. App Store: transaction id. */
+  token: z.string().min(1).max(4000),
+  /** Play only: which subscription/one-time product type the token belongs to. */
+  orderId: z.string().min(1).max(200).optional(),
 });
 
 export const adminStoryPatchSchema = z.object({

@@ -51,7 +51,8 @@ npx eas submit -p android
 
 - Package `app.qisso.reader`, AdMob app id in `app.json` (`androidAppId`).
 - Push needs a development or store build; Expo Go hands out no device token.
-- Coin packs cannot be sold through Razorpay inside the Play build — see "Store billing" below.
+- Coin packs and membership months are sold through Google Play Billing in this build; the server
+  verifies each purchase before crediting. See "Store billing" below.
 
 ## 3. iOS
 
@@ -92,7 +93,7 @@ npm run build:desktop              # web build + electron-builder installers
 | --- | --- | --- | --- | --- |
 | Read, unlock premium chapters | yes | yes | yes | yes |
 | Write and publish stories | yes | yes | yes | yes |
-| Wallet, coin packs, Razorpay | yes | yes | yes | yes |
+| Wallet, coin packs | Razorpay | Play Billing | App Store IAP | Razorpay |
 | Writer KYC and withdrawal requests | yes | yes | yes | yes |
 | Ads (banner, native, interstitial, rewarded, app-open) | AdSense / house | AdMob | AdMob | house |
 | Push notifications | — | yes | yes | — |
@@ -116,10 +117,47 @@ npm run build:all        # shared + API + web + mobile web export
 
 ## 7. Store billing
 
-Google Play and the App Store both require their own billing for digital goods consumed in the app,
-which includes coin packs. Two honest options, decided before submission:
+Google Play and the App Store both require their own billing for digital goods used inside the app,
+which includes coin packs and membership months. Razorpay stays for the web, where it is allowed.
 
-1. Sell coins on the web only; the apps stay read-and-spend.
-2. Add a store billing layer (RevenueCat or native IAP) and verify those receipts server-side.
+The apps therefore buy through the store and the server verifies the receipt:
 
-Razorpay inside a store build risks removal at review.
+1. `GET /payments/store?platform=android|ios` returns `enabled`, a `reason` when it is not, and the
+   pack list with the product id the store must list (`qisso.coins.50`, `qisso.membership.gold`).
+2. The app opens the store sheet (`react-native-iap`, `apps/mobile/src/iap/index.ts`).
+3. `POST /payments/store/verify` takes `{ packId, platform, productId, token }`. The server asks
+   Google Play (`androidpublisher` purchase lookup) or the App Store Server API for the transaction,
+   checks that the product matches the pack, records a `PaymentOrder` whose `providerOrderId` is the
+   store's transaction id, and credits through the same fulfillment path Razorpay uses.
+4. On Android the purchase is then consumed, so the same pack can be bought again.
+
+`providerOrderId` is unique, so a retried request or a replayed receipt returns the first order
+(`status: "already_paid"`) instead of crediting twice. A receipt presented by a different account is
+refused with `403 receipt_reused`.
+
+### Server environment
+
+| Variable | Meaning |
+| --- | --- |
+| `STORE_BILLING_ENABLED` | `true` turns the store path on. Off by default. |
+| `PLAY_PACKAGE_NAME` | `app.qisso.reader` |
+| `PLAY_SERVICE_ACCOUNT_JSON` | Service-account JSON (inline) or a path to the key file. Needs the *Manage orders and subscriptions* permission in Play Console. |
+| `APPLE_BUNDLE_ID` | `app.qisso.reader` |
+| `APPLE_ISSUER_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` | In-App Purchase key from App Store Connect (Users and Access → Integrations). Newlines may be written as `\n`. |
+| `APPLE_STORE_ENVIRONMENT` | `production` (default) or `sandbox` for TestFlight builds. |
+
+### Console setup
+
+- **Play Console** → Monetise → Products → In-app products: create one product per coin pack and per
+  membership month with the same ids the API returns. Prices must match `COIN_PACKS`; the store's
+  price is what the reader sees, the server never trusts a client-sent amount.
+- **App Store Connect** → Features → In-App Purchases: same ids, type *Consumable* for coins and
+  *Non-Consumable* for a membership month (the server stacks months, so a subscription is optional).
+- Both stores need the app's privacy policy, support URL and, for AdMob on iOS, the App Tracking
+  Transparency prompt already declared in `app.json`.
+
+### What is still missing
+
+- The product ids above must exist in both consoles; until they do, `GET /payments/store` reports the
+  store as unconfigured and the apps fall back to the web checkout wording.
+- Real device runs with live store accounts have not happened yet.

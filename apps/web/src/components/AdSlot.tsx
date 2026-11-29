@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AdFormat, AdPlacement } from '@qisso/shared';
 import { useAdConfig, usePlacement } from '../lib/adConfig';
+import { fillAdSlot, loadAdsense } from '../lib/adsense';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { usePrefs } from '../lib/prefs';
@@ -37,12 +38,6 @@ function unitFor(
       (row) => row.network === network && row.placement === placement && row.format === format,
     )?.unitId ?? null
   );
-}
-
-declare global {
-  interface Window {
-    adsbygoogle?: unknown[];
-  }
 }
 
 /**
@@ -84,11 +79,9 @@ export function AdSlot({
       })
       .catch(() => undefined);
     if (ADSENSE_CLIENT) {
-      try {
-        (window.adsbygoogle = window.adsbygoogle ?? []).push({});
-      } catch {
-        /* the script may not be loaded yet; AdSense retries on its own */
-      }
+      void loadAdsense(ADSENSE_CLIENT).then((loaded) => {
+        if (loaded) fillAdSlot();
+      });
     }
   }, [placement, format, storyId, adFree, rule.enabled, network]);
 

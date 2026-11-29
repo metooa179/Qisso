@@ -536,6 +536,23 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 - `expo-splash-screen` is a real dependency because the splash lives in its plugin config; the
   top-level `splash` key is deprecated and ignored.
 
+## Store billing (Play Billing, App Store IAP)
+- Both stores forbid Razorpay for digital goods sold inside the app, so the native builds sell coin
+  packs and membership months through `react-native-iap` and the server verifies the receipt.
+- `GET /payments/store?platform=` is the single source of product ids (`storeProductId()` in
+  `packages/shared/src/constants.ts`); the app never invents an id.
+- `POST /payments/store/verify` (`apps/api/src/routes/storeBilling.ts`) verifies against
+  `apps/api/src/services/storeBilling.ts` — Play's `androidpublisher` purchase lookup with a service
+  account, or the App Store Server API with an ES256 JWT. Then it creates a `PaymentOrder` whose
+  `providerOrderId` is the store transaction id and credits through `fulfillPaymentOrder`, the same
+  path Razorpay uses. The unique `providerOrderId` is what makes a replay a no-op.
+- Android purchases are consumed after crediting (`consumePlay`); without that, Play refuses to sell
+  the same pack twice.
+- The verifier is swappable (`setStoreVerifier`) so tests run the real route against a stand-in;
+  `store-billing.test.ts` also drives `createStoreVerifier` with a fake `fetch` and real keys.
+- `apps/mobile/src/iap/index.ts` loads `react-native-iap` lazily: the native module does not exist in
+  Expo Go or on the web, so `index.web.ts` is a stub and the screens fall back to Razorpay.
+
 ## Realtime (WebSocket) and calls (WebRTC)
 - Two layers, one rule: **the server never carries audio or video.** `apps/api/src/routes/calls.ts`
   only introduces the two browsers, relays SDP/ICE (`POST /calls/:id/signal`) and stores a

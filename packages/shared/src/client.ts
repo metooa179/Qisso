@@ -58,13 +58,15 @@ import type {
   StoryDetail,
   StoryGifterView,
   StorySummary,
+  StoreBillingView,
+  StorePurchaseResult,
   StoryTranslationsView,
   SupporterView,
   TdsSummary,
   SupportReply,
   WalletSnapshot,
 } from './types.js';
-import type { UnlockMethod } from './constants.js';
+import type { StorePlatform, UnlockMethod } from './constants.js';
 
 export class ApiError extends Error {
   constructor(
@@ -117,10 +119,16 @@ function toQuery(query?: Query): string {
   return encoded ? `?${encoded}` : '';
 }
 
-/**
- * Thin typed client shared by web, iOS/Android and desktop. It owns no state beyond
- * the token getter, so each platform can plug in its own secure storage.
- */
+/** What a store purchase looks like once the client has paid the store. */
+export interface StorePurchaseInput {
+  packId: string;
+  platform: StorePlatform;
+  productId: string;
+  /** Play: purchase token. App Store: transaction id. */
+  token: string;
+  orderId?: string;
+}
+
 export interface UnlockResult {
   unlocked: true;
   coinsSpent: number;
@@ -129,6 +137,10 @@ export interface UnlockResult {
   wallet: WalletSnapshot;
 }
 
+/**
+ * Thin typed client shared by web, iOS/Android and desktop. It owns no state beyond
+ * the token getter, so each platform can plug in its own secure storage.
+ */
 export class QissoClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
@@ -642,6 +654,24 @@ export class QissoClient {
       '/admin/ads/revenue',
       input,
     );
+  }
+
+  /** Which packs must be sold through the device's store, and under which ids. */
+  storeBilling(platform?: StorePlatform) {
+    return this.request<StoreBillingView>(
+      'GET',
+      '/payments/store',
+      undefined,
+      platform ? { platform } : undefined,
+    );
+  }
+
+  /**
+   * Hands a store purchase to the server for verification. The store already
+   * charged the reader; this call is what credits the coins.
+   */
+  verifyStorePurchase(input: StorePurchaseInput) {
+    return this.request<StorePurchaseResult>('POST', '/payments/store/verify', input);
   }
 
   /** Local-only helper that simulates a successful Razorpay capture. */

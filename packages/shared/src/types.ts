@@ -253,6 +253,25 @@ export interface PaymentOrderView {
   status: 'CREATED' | 'PAID' | 'CONSUMED' | 'FAILED';
 }
 
+/**
+ * What the client needs to sell a pack through the store that owns the device.
+ * `products` is packId → product id, so the app never guesses a store SKU.
+ */
+export interface StoreBillingView {
+  enabled: boolean;
+  /** Reason the store path is off, when it is. Shown to staff, not readers. */
+  reason: string | null;
+  products: Array<{ packId: string; productId: string; coins: number; amountInPaise: number }>;
+}
+
+/** Answer to a verified store purchase: the credit, or the reason it did not land. */
+export interface StorePurchaseResult {
+  status: 'credited' | 'membership_activated' | 'already_paid';
+  orderId: string;
+  coins: number;
+  wallet: WalletSnapshot;
+}
+
 export interface CoinTransactionView {
   id: string;
   delta: number;

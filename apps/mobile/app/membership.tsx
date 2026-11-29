@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import type { MembershipPlanView, MembershipView } from '@qisso/shared';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import type { MembershipPlanView, MembershipView, StoreBillingView } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
+import { storeBridge } from '../src/iap';
 import { BackBar, Page, useUnreadCount } from '../src/shell';
 import { useAuth } from '../src/auth';
 import { usePrefs } from '../src/prefs';
@@ -21,12 +22,18 @@ export default function MembershipScreen() {
   const [busy, setBusy] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [billing, setBilling] = useState<StoreBillingView | null>(null);
 
   useEffect(() => {
-    void Promise.all([api.membershipPlans(), api.myMembership()])
-      .then(([nextPlans, membership]) => {
+    void Promise.all([
+      api.membershipPlans(),
+      api.myMembership(),
+      api.storeBilling(Platform.OS === 'ios' ? 'ios' : 'android').catch(() => null),
+    ])
+      .then(([nextPlans, membership, store]) => {
         setPlans(nextPlans);
         setMine(membership);
+        setBilling(store);
       })
       .catch((err: unknown) => setError(errorMessage(err)))
       .finally(() => setLoading(false));
@@ -35,7 +42,24 @@ export default function MembershipScreen() {
   async function subscribe(tier: string) {
     setBusy(tier);
     try {
-      setMine(await api.subscribeMembership(tier));
+      const product = billing?.enabled
+        ? billing.products.find((p) => p.packId === `membership:${tier}`)
+        : undefined;
+
+      if (product && storeBridge.supported) {
+        const receipt = await storeBridge.buy(product.packId, product.productId);
+        if (!receipt) return;
+        await api.verifyStorePurchase({
+          packId: product.packId,
+          platform: receipt.platform,
+          productId: receipt.productId,
+          token: receipt.token,
+        });
+        await storeBridge.finish(receipt);
+        setMine(await api.myMembership());
+      } else {
+        setMine(await api.subscribeMembership(tier));
+      }
       await refresh();
     } catch (err) {
       setError(errorMessage(err));
@@ -98,7 +122,7 @@ export default function MembershipScreen() {
       ))}
 
       <Text style={type.caption}>
-        {t('membershipPaymentNote')}
+        {billing?.enabled && storeBridge.supported ? t('coinsStoreNote') : t('membershipPaymentNote')}
       </Text>
     </ScrollView>
     </Page>

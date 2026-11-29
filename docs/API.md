@@ -74,6 +74,8 @@ Errors always look like:
 | POST | `/payments/orders` | user | `{ packId }` → Razorpay order |
 | POST | `/payments/webhook` | signature | HMAC-verified capture; 403 on bad signature, 400 on amount mismatch |
 | POST | `/payments/dev-capture` | user | Dev-only shortcut, 403 unless `ALLOW_DEV_PAYMENTS` |
+| GET | `/payments/store?platform=` | — | `{ enabled, reason?, products }`; the product id each pack must use in Play or the App Store |
+| POST | `/payments/store/verify` | user | `{ packId, platform, productId, token }` → verifies the receipt with Google/Apple, then credits. Replays return `already_paid` |
 
 ## Authors
 
