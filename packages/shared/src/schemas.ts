@@ -5,11 +5,13 @@ import {
   BOT_LOCALES,
   SYSTEM_LOCALES,
   MESSAGE_PRIVACY,
+  PROFILE_VISIBILITY,
   ROLES,
   ECONOMY,
   STORY_STATUS,
   STORE_PLATFORMS,
   TICK_TIERS,
+  USERNAME_PATTERN,
 } from './constants.js';
 
 /**
@@ -56,11 +58,30 @@ export const loginSchema = z.object({
     .optional(),
 });
 
+const username = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(USERNAME_PATTERN, 'username must be 3-24 characters: a-z, 0-9, dot or underscore');
+
+/** A two-letter ISO country code, or null when the owner clears it. */
+const country = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z]{2}$/, 'country must be an ISO 3166-1 alpha-2 code')
+  .nullable();
+
 export const updateProfileSchema = z.object({
   displayName: z.string().trim().min(2).max(60).optional(),
+  username: username.nullable().optional(),
+  bio: z.string().trim().max(280).nullable().optional(),
+  country: country.optional(),
+  profileVisibility: z.enum(PROFILE_VISIBILITY).optional(),
   locale: systemLanguage.optional(),
   contentLocale: language.optional(),
   avatarUrl: z.string().url().max(500).nullable().optional(),
+  coverUrl: z.string().url().max(500).nullable().optional(),
   phone: z
     .string()
     .trim()
@@ -150,6 +171,11 @@ export const payoutSchema = z.object({
     .toUpperCase()
     .regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, 'invalid IFSC'),
   accountHolderName: z.string().trim().min(2).max(120),
+});
+
+/** The owner's answer to someone waiting on a private profile. */
+export const followRequestActionSchema = z.object({
+  action: z.enum(['ACCEPT', 'DECLINE']),
 });
 
 export const reportSchema = z.object({

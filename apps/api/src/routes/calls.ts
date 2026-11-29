@@ -6,6 +6,7 @@ import { realtime } from '../lib/realtime.js';
 import { config } from '../config.js';
 import { badRequest, conflict, forbidden, notFound, serviceUnavailable } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
+import { isBlockedEitherWay } from '../services/follows.js';
 import { notify } from '../services/notify.js';
 
 const PEER_FIELDS = {
@@ -91,6 +92,9 @@ function assertParticipant(call: CallSession, viewerId: string): 'CALLER' | 'CAL
  */
 async function assertMayRing(callerId: string, callee: { id: string; messagePrivacy: string }) {
   if (callee.id === callerId) throw badRequest('self_call', 'You cannot call yourself');
+  if (await isBlockedEitherWay(callerId, callee.id)) {
+    throw forbidden('This user is not available for calls', 'blocked');
+  }
   if (callee.messagePrivacy === 'NOBODY') {
     throw forbidden('This user does not take calls', 'calls_closed');
   }
@@ -98,7 +102,9 @@ async function assertMayRing(callerId: string, callee: { id: string; messagePriv
     const follows = await prisma.follow.findUnique({
       where: { followerId_followingId: { followerId: callee.id, followingId: callerId } },
     });
-    if (!follows) throw forbidden('Only followers can call this user', 'followers_only');
+    if (follows?.status !== 'ACCEPTED') {
+      throw forbidden('Only followers can call this user', 'followers_only');
+    }
   }
 }
 

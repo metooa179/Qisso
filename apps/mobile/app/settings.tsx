@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { SYSTEM_LANGUAGES, type Locale } from '@qisso/shared';
-import { errorMessage } from '../src/api';
+import { SYSTEM_LANGUAGES, type Locale, type BlockedUserView, type FollowRequestView } from '@qisso/shared';
+import { api, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
 import { useContentLanguages } from '../src/languages';
 import { usePrefs } from '../src/prefs';
@@ -16,11 +16,27 @@ export default function SettingsScreen() {
   const contentLanguages = useContentLanguages();
   const unread = useUnreadCount();
   const router = useRouter();
-  const { user, signOutEverywhere, deactivate } = useAuth();
+  const { user, refresh, signOutEverywhere, deactivate } = useAuth();
   const [password, setPassword] = useState('');
   const [askPassword, setAskPassword] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [requests, setRequests] = useState<FollowRequestView[]>([]);
+  const [blocked, setBlocked] = useState<BlockedUserView[]>([]);
+
+  const loadSocial = useCallback(async () => {
+    // Both lists belong to the signed-in owner only; a failure leaves them empty.
+    const [asked, banned] = await Promise.all([
+      api.followRequests().catch(() => ({ items: [] as FollowRequestView[] })),
+      api.blockedUsers().catch(() => ({ items: [] as BlockedUserView[] })),
+    ]);
+    setRequests(asked.items);
+    setBlocked(banned.items);
+  }, []);
+
+  useEffect(() => {
+    if (user) void loadSocial();
+  }, [user, loadSocial]);
 
   async function pauseAccount() {
     setBusy(true);
@@ -67,6 +83,88 @@ export default function SettingsScreen() {
 
       {user ? (
         <>
+          <Text style={[type.title, { marginTop: space(4) }]}>{t('profileVisibility')}</Text>
+          <View style={styles.row}>
+            <Chip
+              label={t('visibilityPublic')}
+              active={(user.profileVisibility ?? 'PUBLIC') === 'PUBLIC'}
+              onPress={async () => {
+                await api.updateProfile({ profileVisibility: 'PUBLIC' }).catch(() => undefined);
+                await refresh();
+              }}
+            />
+            <Chip
+              label={t('visibilityPrivate')}
+              active={(user.profileVisibility ?? 'PUBLIC') === 'PRIVATE'}
+              onPress={async () => {
+                await api.updateProfile({ profileVisibility: 'PRIVATE' }).catch(() => undefined);
+                await refresh();
+              }}
+            />
+          </View>
+          <Text style={type.caption}>
+            {(user.profileVisibility ?? 'PUBLIC') === 'PRIVATE'
+              ? t('visibilityPrivateHint')
+              : t('visibilityPublicHint')}
+          </Text>
+          <Button label={t('editProfile')} variant="ghost" onPress={() => router.push('/edit-profile')} />
+
+          {requests.length > 0 ? (
+            <>
+              <Text style={[type.title, { marginTop: space(4) }]}>{t('followRequests')}</Text>
+              <Text style={type.caption}>{t('followRequestsHint')}</Text>
+              {requests.map((person) => (
+                <View key={person.id} style={styles.personRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={type.body}>{person.displayName}</Text>
+                    {person.username ? (
+                      <Text style={type.caption}>@{person.username}</Text>
+                    ) : null}
+                  </View>
+                  <Chip
+                    label={t('accept')}
+                    onPress={() => {
+                      void api
+                        .respondFollowRequest(person.id, 'ACCEPT')
+                        .then(loadSocial)
+                        .catch((err) => setError(errorMessage(err)));
+                    }}
+                  />
+                  <Chip
+                    label={t('decline')}
+                    onPress={() => {
+                      void api
+                        .respondFollowRequest(person.id, 'DECLINE')
+                        .then(loadSocial)
+                        .catch((err) => setError(errorMessage(err)));
+                    }}
+                  />
+                </View>
+              ))}
+            </>
+          ) : null}
+
+          <Text style={[type.title, { marginTop: space(4) }]}>{t('blockedUsers')}</Text>
+          <Text style={type.caption}>{t('blockedUsersHint')}</Text>
+          {blocked.length === 0 ? <Text style={type.caption}>{t('noBlockedUsers')}</Text> : null}
+          {blocked.map((person) => (
+            <View key={person.id} style={styles.personRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={type.body}>{person.displayName}</Text>
+                {person.username ? <Text style={type.caption}>@{person.username}</Text> : null}
+              </View>
+              <Chip
+                label={t('unblock')}
+                onPress={() => {
+                  void api
+                    .unblockUser(person.id)
+                    .then(loadSocial)
+                    .catch((err) => setError(errorMessage(err)));
+                }}
+              />
+            </View>
+          ))}
+
           <Text style={[type.title, { marginTop: space(4) }]}>{t('devicesTitle')}</Text>
           <Text style={type.caption}>{t('devicesHint')}</Text>
           <Button
@@ -126,4 +224,5 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   cancel: { color: colors.muted, textAlign: 'center', fontSize: 13 },
+  personRow: { flexDirection: 'row', alignItems: 'center', gap: space(2), paddingVertical: space(1.5) },
 });

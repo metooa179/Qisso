@@ -8,7 +8,7 @@ import { prisma } from '../lib/db.js';
  */
 export async function writerStanding(authorId: string): Promise<WriterStanding> {
   const [followers, reads] = await Promise.all([
-    prisma.follow.count({ where: { followingId: authorId } }),
+    prisma.follow.count({ where: { followingId: authorId, status: 'ACCEPTED' } }),
     prisma.story.aggregate({ where: { authorId }, _sum: { readCount: true } }),
   ]);
   const views = reads._sum.readCount ?? 0;
@@ -30,7 +30,7 @@ export async function writerBadgesFor(authorIds: string[]): Promise<Map<string, 
   const [follows, reads] = await Promise.all([
     prisma.follow.groupBy({
       by: ['followingId'],
-      where: { followingId: { in: ids } },
+      where: { followingId: { in: ids }, status: 'ACCEPTED' },
       _count: { _all: true },
     }),
     prisma.story.groupBy({

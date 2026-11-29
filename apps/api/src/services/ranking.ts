@@ -18,7 +18,10 @@ async function loadViewer(userId: string | null): Promise<RankViewer | null> {
 
   const [user, follows, categoryFollows, progress] = await Promise.all([
     prisma.user.findUnique({ where: { id: userId }, select: { contentLocale: true } }),
-    prisma.follow.findMany({ where: { followerId: userId }, select: { followingId: true } }),
+    prisma.follow.findMany({
+      where: { followerId: userId, status: 'ACCEPTED' },
+      select: { followingId: true },
+    }),
     prisma.categoryFollow.findMany({ where: { userId }, select: { slug: true } }),
     prisma.readProgress.findMany({
       where: { userId },

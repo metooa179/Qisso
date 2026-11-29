@@ -39,6 +39,37 @@ export const SYSTEM_LANGUAGES = [
   { code: 'en', label: 'English', english: 'English' },
 ] as const;
 
+/**
+ * The countries a profile can name. Not the full ISO list: these are the markets
+ * the app is sold in, and a shorter list is a faster picker. Labels are native,
+ * like the language picker, so a Hindi reader reads "भारत" and an English one "India".
+ */
+export const PROFILE_COUNTRIES = [
+  { code: 'IN', name: 'India', native: 'भारत' },
+  { code: 'NP', name: 'Nepal', native: 'नेपाल' },
+  { code: 'BD', name: 'Bangladesh', native: 'बांग्लादेश' },
+  { code: 'LK', name: 'Sri Lanka', native: 'श्रीलंका' },
+  { code: 'PK', name: 'Pakistan', native: 'पाकिस्तान' },
+  { code: 'AE', name: 'United Arab Emirates', native: 'संयुक्त अरब अमीरात' },
+  { code: 'US', name: 'United States', native: 'अमेरिका' },
+  { code: 'GB', name: 'United Kingdom', native: 'ब्रिटेन' },
+  { code: 'CA', name: 'Canada', native: 'कनाडा' },
+  { code: 'AU', name: 'Australia', native: 'ऑस्ट्रेलिया' },
+  { code: 'SG', name: 'Singapore', native: 'सिंगापुर' },
+  { code: 'MU', name: 'Mauritius', native: 'मॉरीशस' },
+  { code: 'FJ', name: 'Fiji', native: 'फ़िजी' },
+  { code: 'ZA', name: 'South Africa', native: 'दक्षिण अफ़्रीका' },
+] as const;
+
+export type ProfileCountryCode = (typeof PROFILE_COUNTRIES)[number]['code'];
+
+/** One label for a country code, in the reader's own language. */
+export function countryLabel(code: string | null, locale: string): string {
+  const row = PROFILE_COUNTRIES.find((country) => country.code === code);
+  if (!row) return code ?? '';
+  return locale === 'hi' ? row.native : row.name;
+}
+
 export type SystemLocale = (typeof SYSTEM_LANGUAGES)[number]['code'];
 export const SYSTEM_LOCALES = SYSTEM_LANGUAGES.map((l) => l.code) as SystemLocale[];
 
@@ -434,6 +465,13 @@ export const MEMBERSHIP_PLANS = [
 
 export const MESSAGE_PRIVACY = ['EVERYONE', 'FOLLOWERS', 'NOBODY'] as const;
 export type MessagePrivacy = (typeof MESSAGE_PRIVACY)[number];
+
+/** PUBLIC profiles are open; PRIVATE ones hide their shelf behind a follow request. */
+export const PROFILE_VISIBILITY = ['PUBLIC', 'PRIVATE'] as const;
+export type ProfileVisibility = (typeof PROFILE_VISIBILITY)[number];
+
+/** Handles: 3–24 characters, letters, digits, dot and underscore, no leading digit. */
+export const USERNAME_PATTERN = /^[a-z][a-z0-9._]{2,23}$/;
 
 export const KYC = {
   panFormat: /^[A-Z]{5}[0-9]{4}[A-Z]$/,

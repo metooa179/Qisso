@@ -4,6 +4,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/db.js';
 import { forbidden, notFound } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
+import { canViewProfileContent } from '../services/follows.js';
 import { notify } from '../services/notify.js';
 
 const postInclude = {
@@ -65,6 +66,15 @@ export async function postRoutes(app: FastifyInstance): Promise<void> {
     const viewer = await app.optionalUser(req);
     const query = req.query as { limit?: string; authorId?: string };
     const limit = Math.min(Number(query.limit ?? 20) || 20, 50);
+
+    // A private profile's timeline is part of the shelf it keeps closed.
+    if (query.authorId && query.authorId !== viewer?.id) {
+      const author = await prisma.user.findUnique({
+        where: { id: query.authorId },
+        select: { id: true, role: true, profileVisibility: true },
+      });
+      if (author && !(await canViewProfileContent(viewer, author))) return [];
+    }
 
     const posts = await prisma.post.findMany({
       where: { deletedAt: null, ...(query.authorId ? { authorId: query.authorId } : {}) },

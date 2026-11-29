@@ -230,7 +230,7 @@ export async function adminSupportRoutes(app: FastifyInstance): Promise<void> {
       }),
       prisma.follow.groupBy({
         by: ['followingId'],
-        where: { followingId: { in: authorIds } },
+        where: { followingId: { in: authorIds }, status: 'ACCEPTED' },
         _count: { _all: true },
       }),
       prisma.authorEarning.groupBy({

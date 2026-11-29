@@ -12,6 +12,7 @@ import { prisma } from '../lib/db.js';
 import { AppError, conflict, forbidden, notFound } from '../lib/errors.js';
 import { decodeCursor, encodeCursor, parse } from '../lib/http.js';
 import { toChapterSummary, toStorySummary } from '../lib/serialize.js';
+import { toggleFollow } from '../services/follows.js';
 import { assertContentLanguage } from '../services/languages.js';
 import { notify } from '../services/notify.js';
 import { forYouFeed } from '../services/ranking.js';
@@ -119,7 +120,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
       chapters: chapters.map((c) => toChapterSummary(c, unlockedIds.has(c.id))),
       adsEnabled: story.adsEnabled,
       rewardedAdsEnabled: story.rewardedAdsEnabled,
-      isFollowingAuthor: Boolean(follow),
+      isFollowingAuthor: follow?.status === 'ACCEPTED',
       myRating: rating?.stars ?? null,
       myReviewed: Boolean(rating) || review > 0,
       myReaction: like ? ('LIKE' as const) : null,
@@ -281,7 +282,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
 
     const [storyCount, followerCount, following] = await Promise.all([
       prisma.story.count({ where: { authorId: id, status: 'PUBLISHED' } }),
-      prisma.follow.count({ where: { followingId: id } }),
+      prisma.follow.count({ where: { followingId: id, status: 'ACCEPTED' } }),
       viewer
         ? prisma.follow.findUnique({
             where: { followerId_followingId: { followerId: viewer.id, followingId: id } },
@@ -299,31 +300,28 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
       createdAt: author.createdAt.toISOString(),
       storyCount,
       followerCount,
-      isFollowing: Boolean(following),
+      isFollowing: following?.status === 'ACCEPTED',
       writerBadge: (await writerStanding(id)).writerBadge,
     };
   });
 
+  /**
+   * Kept for older clients; the follow button now lives on `/users/:id/follow`
+   * and both routes go through the same service so a private profile still asks.
+   */
   app.post('/writers/:id/follow', async (req) => {
     const auth = await app.authenticate(req);
     const { id } = req.params as { id: string };
     if (id === auth.id) throw conflict('self_follow', 'You cannot follow yourself');
 
-    const author = await prisma.user.findUnique({ where: { id } });
+    const author = await prisma.user.findUnique({
+      where: { id },
+      select: { id: true, displayName: true, profileVisibility: true },
+    });
     if (!author) throw notFound('Writer not found');
 
-    const existing = await prisma.follow.findUnique({
-      where: { followerId_followingId: { followerId: auth.id, followingId: id } },
-    });
-
-    if (existing) {
-      await prisma.follow.delete({ where: { id: existing.id } });
-    } else {
-      await prisma.follow.create({ data: { followerId: auth.id, followingId: id } });
-    }
-
-    const followerCount = await prisma.follow.count({ where: { followingId: id } });
-    return { following: !existing, followerCount };
+    const result = await toggleFollow(auth, author);
+    return { following: result.following, followerCount: result.followerCount };
   });
 
   /** Machine translations already made for a story. Public: readers pick a language. */

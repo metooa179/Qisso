@@ -14,12 +14,20 @@ model User {
   email               String    @unique
   passwordHash        String
   displayName         String
+  /// Public handle, unique, lowercase. Null until the owner picks one.
+  username            String?   @unique
+  /// A short self-description shown on the profile, plain text.
+  bio                 String?
   role                String    @default("READER") // READER | WRITER | ADMIN
   // Interface language: hi | en only.
   locale              String    @default("en")
   // Rachana language: the language this account writes and reads stories in.
   contentLocale       String    @default("en")
   avatarUrl           String?
+  /// Wide banner behind the avatar on the profile.
+  coverUrl            String?
+  /// ISO 3166-1 alpha-2, picked by the owner. Shown as a flag on the profile.
+  country             String?
   phone               String?
   birthDate           String?
   gender              String?
@@ -56,6 +64,11 @@ model User {
   verifiedTier        String?
   // Who may open a direct message thread with this account.
   messagePrivacy      String    @default("EVERYONE") // EVERYONE | FOLLOWERS | NOBODY
+  /**
+   * PUBLIC profiles are open to every reader. A PRIVATE one hides the shelf,
+   * the posts and the follower lists behind an approved follow request.
+   */
+  profileVisibility   String    @default("PUBLIC") // PUBLIC | PRIVATE
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
@@ -67,6 +80,8 @@ model User {
   comments        Comment[]
   following       Follow[]            @relation("Follower")
   followers       Follow[]            @relation("Following")
+  blocking        Block[]             @relation("Blocker")
+  blockedBy       Block[]             @relation("Blocked")
   categoryFollows CategoryFollow[]
   unlocks         Unlock[]
   chapterWaits    ChapterUnlockWait[]
@@ -345,13 +360,34 @@ model Follow {
   id          String   @id @default(cuid())
   followerId  String
   followingId String
+  /// ACCEPTED edges count everywhere; a PENDING one is a request to a private profile.
+  status      String   @default("ACCEPTED") // ACCEPTED | PENDING
   createdAt   DateTime @default(now())
+  respondedAt DateTime?
 
   follower  User @relation("Follower", fields: [followerId], references: [id], onDelete: Cascade)
   following User @relation("Following", fields: [followingId], references: [id], onDelete: Cascade)
 
   @@unique([followerId, followingId])
   @@index([followingId])
+  @@index([followingId, status])
+}
+
+/**
+ * A one-way mute with teeth: neither side can see the other's profile, follow
+ * each other or open a chat. The blocker can undo it from settings.
+ */
+model Block {
+  id        String   @id @default(cuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+
+  blocker User @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
 }
 
 model Gift {

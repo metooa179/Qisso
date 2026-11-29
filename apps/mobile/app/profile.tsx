@@ -83,7 +83,11 @@ export default function ProfileScreen() {
               </Text>
               {user.verified ? <Tick tier={user.verifiedTier ?? 'SILVER'} size={14} /> : null}
             </View>
-            <Text style={styles.role}>{roleLabel(locale, user.role)}</Text>
+            <Text style={styles.role}>
+              {roleLabel(locale, user.role)}
+              {user.profileVisibility === 'PRIVATE' ? ` · 🔒 ${t('privateAccount')}` : ''}
+            </Text>
+            {user.username ? <Text style={styles.role}>@{user.username}</Text> : null}
           </View>
         </View>
 
@@ -103,7 +107,15 @@ export default function ProfileScreen() {
           ))}
         </View>
 
+        {user.bio ? <Text style={styles.bio}>{user.bio}</Text> : null}
+
         <View style={styles.headActions}>
+          <Button
+            label={t('editProfile')}
+            variant="ghost"
+            compact
+            onPress={() => router.push('/edit-profile')}
+          />
           <Button label={t('settings')} variant="ghost" compact onPress={() => router.push('/settings')} />
           <Button label={t('wallet')} variant="ghost" compact onPress={() => router.push('/wallet')} />
           <Button label={t('signOut')} variant="quiet" compact onPress={() => void signOut()} />
@@ -310,6 +322,7 @@ const styles = StyleSheet.create({
   identity: { flexDirection: 'row', alignItems: 'center', gap: space(3.5) },
   name: { fontFamily: serif, fontSize: 20, fontWeight: '700', color: colors.text },
   role: { fontSize: 11, color: colors.dim, letterSpacing: 0.6, textTransform: 'uppercase' },
+  bio: { fontSize: 13, lineHeight: 19, color: colors.text },
   statRow: { flexDirection: 'row', gap: space(2) },
   stat: {
     flex: 1,

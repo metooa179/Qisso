@@ -91,7 +91,7 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
     const noStories = storyIds.length === 0;
 
     const [followers, earnings, adImpressions, commentSeries, shareSeries] = await Promise.all([
-      prisma.follow.count({ where: { followingId: auth.id } }),
+      prisma.follow.count({ where: { followingId: auth.id, status: 'ACCEPTED' } }),
       prisma.authorEarning.aggregate({
         where: { authorId: auth.id },
         _sum: { authorCoins: true },

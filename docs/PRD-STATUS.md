@@ -25,6 +25,8 @@ that is what the PRD calls "असली फ़ोन पर जाँचना 
 | अनुवाद (एक भाषा से दूसरी में) | Code complete; provider key required | `apps/api/src/routes/stories.ts` (`/stories/:id/translate`), `translateConfigured()` |
 | रीयल-टाइम चैट (सॉकेट), ऑनलाइन स्थिति | Code complete, tested | `apps/api/src/routes/realtime.ts`, `apps/api/src/lib/realtime.ts`, `apps/web/src/lib/realtime.tsx`, `apps/mobile/src/realtime.tsx` |
 | ऑडियो/वीडियो कॉल (WebRTC, P2P) | Code complete on web, Android, iOS and desktop; needs a TURN server in production | `apps/api/src/routes/calls.ts`, `apps/web/src/lib/call.tsx`, `apps/mobile/src/call.tsx`, `apps/mobile/src/call/engine*.ts`, `apps/desktop/src/main.cjs` |
+| प्रोफ़ाइल (§7): तस्वीर, कवर, नाम, यूज़रनेम, बायो, देश, भाषा, जुड़ने की तारीख़, फ़ॉलोअर/फ़ॉलोइंग, प्रकाशित रचनाएँ, कुल पठन, लाइक, बैज, पोस्ट | Code complete, tested | `apps/api/src/routes/profiles.ts`, `apps/api/src/services/follows.ts`, `apps/web/src/pages/{Profile,AuthorProfile,EditProfile,Settings}.tsx`, `apps/mobile/app/{profile,edit-profile,settings}.tsx`, `apps/mobile/app/user/[id].tsx`, `profile-social.test.ts` |
+| प्रोफ़ाइल संपादन, पब्लिक/निजी अकाउंट, फ़ॉलो/अनफ़ॉलो, ब्लॉक, रिपोर्ट | Code complete, tested | `apps/api/src/routes/profiles.ts` (`/users/:id/follow`, `/users/:id/block`, `/me/follow-requests`, `/me/blocks`), `profile-social.test.ts` |
 | शिकायत, मॉडरेशन, कॉपीराइट हटाने की व्यवस्था | Reports and admin review done; takedown workflow still open | `apps/api/src/routes/moderation.ts`, `apps/web/src/pages/Admin.tsx` |
 
 ## Registration and sign-in (§6)

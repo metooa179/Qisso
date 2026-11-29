@@ -261,8 +261,8 @@ export async function authorRoutes(app: FastifyInstance): Promise<void> {
       membership,
       gifts,
     ] = await Promise.all([
-      prisma.follow.count({ where: { followingId: auth.id } }),
-      prisma.follow.count({ where: { followerId: auth.id } }),
+      prisma.follow.count({ where: { followingId: auth.id, status: 'ACCEPTED' } }),
+      prisma.follow.count({ where: { followerId: auth.id, status: 'ACCEPTED' } }),
       prisma.story.count({ where: { authorId: auth.id, status: 'PUBLISHED' } }),
       prisma.story.count({ where: { authorId: auth.id, status: 'DRAFT' } }),
       prisma.post.count({ where: { authorId: auth.id, deletedAt: null } }),

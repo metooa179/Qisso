@@ -4,6 +4,7 @@ import type {
   ChapterStatus,
   LanguageCode,
   MessagePrivacy,
+  ProfileVisibility,
   Role,
   StoryStatus,
   TickTier,
@@ -34,12 +35,18 @@ export interface PublicUser {
   id: string;
   email: string;
   displayName: string;
+  /** Public handle without the @; null until the owner picks one. */
+  username: string | null;
+  bio: string | null;
   role: Role;
   /** Interface language (Hindi or English). */
   locale: LanguageCode;
   /** Rachana language — what this account writes in and prefers to read. */
   contentLocale: LanguageCode;
   avatarUrl: string | null;
+  coverUrl: string | null;
+  /** ISO 3166-1 alpha-2, or null when the owner has not said. */
+  country: string | null;
   phone: string | null;
   birthDate: string | null;
   gender: string | null;
@@ -49,6 +56,8 @@ export interface PublicUser {
   verifiedTier: TickTier | null;
   /** Who may open a direct message thread with this account. */
   messagePrivacy: MessagePrivacy;
+  /** PUBLIC profiles are open; PRIVATE ones need an approved follow request. */
+  profileVisibility: ProfileVisibility;
   /** True while a paid membership is active — those readers see no ads. */
   adFree: boolean;
   /** False until the confirmation link is opened; gates nothing, warns in the UI. */
@@ -81,22 +90,60 @@ export interface AuthorSummary extends PublicUser {
 export interface PublicProfileView {
   id: string;
   displayName: string;
+  /** Public handle without the @. */
+  username: string | null;
+  bio: string | null;
   avatarUrl: string | null;
+  coverUrl: string | null;
+  /** ISO 3166-1 alpha-2, shown as a flag. */
+  country: string | null;
   verified: boolean;
   verifiedTier: TickTier | null;
   role: Role;
   /** Rachana language — the shelves and stories this account works in. */
   contentLocale: LanguageCode;
+  profileVisibility: ProfileVisibility;
   joinedAt: string;
   followerCount: number;
   followingCount: number;
   /** Published stories only; drafts stay private to their author. */
   storyCount: number;
+  /** Social posts on the profile timeline. */
+  postCount: number;
   /** Reads summed over those published stories. */
   totalReads: number;
+  /** Likes summed over those published stories. */
+  totalLikes: number;
+  /** Badges worth showing: the लेखक batch and the tick are the two that exist. */
   writerBadge: boolean;
   isFollowing: boolean;
+  /** A pending request this viewer sent to a private account. */
+  isRequested: boolean;
+  /** The viewer blocked this account, so the profile is a placeholder. */
+  isBlocked: boolean;
+  /** False when a private profile hides its shelf and lists from this viewer. */
+  canViewContent: boolean;
   isSelf: boolean;
+}
+
+/** A profile this viewer has blocked, listed in settings so it can be undone. */
+export interface BlockedUserView {
+  id: string;
+  displayName: string;
+  username: string | null;
+  avatarUrl: string | null;
+  blockedAt: string;
+}
+
+/** Someone waiting for the owner of a private profile to say yes. */
+export interface FollowRequestView {
+  id: string;
+  displayName: string;
+  username: string | null;
+  avatarUrl: string | null;
+  verified: boolean;
+  verifiedTier: TickTier | null;
+  requestedAt: string;
 }
 
 /** One row of a follower/following list, with enough to follow back in place. */

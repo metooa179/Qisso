@@ -1,5 +1,7 @@
 import type {
   AdConfig,
+  BlockedUserView,
+  FollowRequestView,
   AdFormat,
   AdPlacement,
   AdSettingsView,
@@ -429,9 +431,14 @@ export class QissoClient {
 
   updateProfile(input: {
     displayName?: string;
+    username?: string | null;
+    bio?: string | null;
+    country?: string | null;
+    profileVisibility?: 'PUBLIC' | 'PRIVATE';
     locale?: string;
     contentLocale?: string;
     avatarUrl?: string | null;
+    coverUrl?: string | null;
     phone?: string | null;
     birthDate?: string | null;
     gender?: 'FEMALE' | 'MALE' | 'OTHER' | null;
@@ -559,6 +566,47 @@ export class QissoClient {
   /** Any account's public profile — readers included, not just writers. */
   userProfile(userId: string) {
     return this.request<PublicProfileView>('GET', `/users/${userId}`);
+  }
+
+  /**
+   * Follows, unfollows, or asks to follow a private profile. One call for all
+   * three because the server decides which one this is.
+   */
+  followUser(userId: string) {
+    return this.request<{ following: boolean; requested: boolean; followerCount: number }>(
+      'POST',
+      `/users/${userId}/follow`,
+    );
+  }
+
+  blockUser(userId: string) {
+    return this.request<{ blocked: boolean }>('POST', `/users/${userId}/block`);
+  }
+
+  unblockUser(userId: string) {
+    return this.request<{ blocked: boolean }>('DELETE', `/users/${userId}/block`);
+  }
+
+  blockedUsers() {
+    return this.request<{ items: BlockedUserView[] }>('GET', '/me/blocks');
+  }
+
+  /** Requests waiting on a private profile the caller owns. */
+  followRequests() {
+    return this.request<{ items: FollowRequestView[] }>('GET', '/me/follow-requests');
+  }
+
+  respondFollowRequest(userId: string, action: 'ACCEPT' | 'DECLINE') {
+    return this.request<{ status: 'ACCEPTED' | 'DECLINED' }>(
+      'POST',
+      `/me/follow-requests/${userId}`,
+      { action },
+    );
+  }
+
+  /** Reports a profile to moderation; the same queue as stories and comments. */
+  reportProfile(userId: string, reason: string, details?: string) {
+    return this.report({ targetType: 'USER', targetId: userId, reason, details });
   }
 
   userFollowers(userId: string, params: { cursor?: string; limit?: number } = {}) {

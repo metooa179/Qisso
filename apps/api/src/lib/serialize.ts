@@ -5,16 +5,21 @@ export interface PublicUserView {
   id: string;
   email: string;
   displayName: string;
+  username: string | null;
+  bio: string | null;
   role: string;
   locale: string;
   contentLocale: string;
   avatarUrl: string | null;
+  coverUrl: string | null;
+  country: string | null;
   phone: string | null;
   birthDate: string | null;
   gender: string | null;
   verified: boolean;
   verifiedTier: string | null;
   messagePrivacy: string;
+  profileVisibility: 'PUBLIC' | 'PRIVATE';
   adFree: boolean;
   /** False until the confirmation link is opened. */
   emailVerified: boolean;
@@ -40,16 +45,21 @@ export function toPublicUser(
     id: user.id,
     email: user.email,
     displayName: user.displayName,
+    username: user.username,
+    bio: user.bio,
     role: user.role,
     locale: user.locale,
     contentLocale: user.contentLocale,
     avatarUrl: user.avatarUrl,
+    coverUrl: user.coverUrl,
+    country: user.country,
     phone: user.phone,
     birthDate: user.birthDate,
     gender: user.gender,
     verified: user.verified,
     verifiedTier: user.verifiedTier ?? null,
     messagePrivacy: user.messagePrivacy ?? 'EVERYONE',
+    profileVisibility: (user.profileVisibility ?? 'PUBLIC') as 'PUBLIC' | 'PRIVATE',
     adFree: isAdFree(membership),
     emailVerified: Boolean(user.emailVerifiedAt),
     twoFactorEnabled: Boolean(user.totpEnabledAt),

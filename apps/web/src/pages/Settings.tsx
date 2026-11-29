@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CATEGORIES, SYSTEM_LANGUAGES, isStaff, roleLabel, type AuthSessionView } from '@qisso/shared';
+import {
+  CATEGORIES,
+  SYSTEM_LANGUAGES,
+  isStaff,
+  roleLabel,
+  type AuthSessionView,
+  type BlockedUserView,
+  type FollowRequestView,
+} from '@qisso/shared';
 import { openLanguageSheet } from '../components/LanguageSheet';
 import { Icon, type IconName } from '../components/Icon';
 import { Avatar, EmptyState } from '../components/UI';
@@ -45,6 +53,8 @@ export function Settings() {
   const [prefs, setPrefs] = useState<Prefs>(readPrefs);
   const [notice, setNotice] = useState('');
   const [devices, setDevices] = useState<AuthSessionView[]>([]);
+  const [requests, setRequests] = useState<FollowRequestView[]>([]);
+  const [blocked, setBlocked] = useState<BlockedUserView[]>([]);
   const [deactivatePassword, setDeactivatePassword] = useState('');
   const [confirmDeactivate, setConfirmDeactivate] = useState(false);
 
@@ -56,9 +66,20 @@ export function Settings() {
     }
   }, []);
 
+  const loadSocial = useCallback(async () => {
+    // Both lists belong to the signed-in owner only; a failure leaves them empty.
+    const [asked, banned] = await Promise.all([
+      api.followRequests().catch(() => ({ items: [] as FollowRequestView[] })),
+      api.blockedUsers().catch(() => ({ items: [] as BlockedUserView[] })),
+    ]);
+    setRequests(asked.items);
+    setBlocked(banned.items);
+  }, []);
+
   useEffect(() => {
     if (user) void loadDevices();
-  }, [user, loadDevices]);
+    if (user) void loadSocial();
+  }, [user, loadDevices, loadSocial]);
 
   useEffect(() => {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
@@ -77,6 +98,17 @@ export function Settings() {
     );
   }
 
+
+  async function answer(userId: string, action: 'ACCEPT' | 'DECLINE') {
+    await api.respondFollowRequest(userId, action).catch(() => undefined);
+    await loadSocial();
+    await refresh();
+  }
+
+  async function unblock(userId: string) {
+    await api.unblockUser(userId).catch(() => undefined);
+    await loadSocial();
+  }
 
   async function invite() {
     const url = `${window.location.origin}/signup?ref=${user?.id.slice(0, 6) ?? ''}`;
@@ -293,6 +325,108 @@ export function Settings() {
               </button>
             );
           })}
+        </div>
+      </section>
+
+      <section id="visibility" className="card mt-4 scroll-mt-32 p-4">
+        <h2 className="text-sm font-semibold text-ink-900">{t('profileVisibility')}</h2>
+        <p className="text-[11px] text-ink-500">
+          {(user.profileVisibility ?? 'PUBLIC') === 'PRIVATE'
+            ? t('visibilityPrivateHint')
+            : t('visibilityPublicHint')}
+        </p>
+        <div className="mt-3 space-y-2">
+          {(
+            [
+              { id: 'PUBLIC' as const, label: t('visibilityPublic'), hint: t('visibilityPublicHint') },
+              { id: 'PRIVATE' as const, label: t('visibilityPrivate'), hint: t('visibilityPrivateHint') },
+            ]
+          ).map((option) => {
+            const active = (user.profileVisibility ?? 'PUBLIC') === option.id;
+            return (
+              <button
+                key={option.id}
+                onClick={async () => {
+                  await api.updateProfile({ profileVisibility: option.id }).catch(() => undefined);
+                  await refresh();
+                }}
+                className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-sm transition ${
+                  active
+                    ? 'border-saffron-500 bg-saffron-500/10 text-ink-900'
+                    : 'border-ink-200 text-ink-600 hover:border-ink-300'
+                }`}
+              >
+                <span>
+                  {option.label}
+                  <span className="block text-[11px] text-ink-400">{option.hint}</span>
+                </span>
+                {active && <Icon name="check" size={15} className="text-saffron-600" />}
+              </button>
+            );
+          })}
+        </div>
+        <Link to="/profile/edit" className="btn-quiet mt-3 block w-full py-2 text-center">
+          {t('editProfile')}
+        </Link>
+      </section>
+
+      {requests.length > 0 && (
+        <section id="requests" className="card mt-4 p-4">
+          <h2 className="text-sm font-semibold text-ink-900">{t('followRequests')}</h2>
+          <p className="text-[11px] text-ink-500">{t('followRequestsHint')}</p>
+          <div className="mt-3 divide-y divide-ink-200">
+            {requests.map((person) => (
+              <div key={person.id} className="flex items-center gap-3 py-2.5">
+                <Avatar name={person.displayName} src={person.avatarUrl} size={38} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-ink-900">{person.displayName}</p>
+                  {person.username && (
+                    <p className="truncate text-[11px] text-ink-500">@{person.username}</p>
+                  )}
+                </div>
+                <button
+                  onClick={() => void answer(person.id, 'ACCEPT')}
+                  className="shrink-0 rounded-full bg-saffron-500 px-3 py-1.5 text-[11px] font-semibold text-night-950"
+                >
+                  {t('accept')}
+                </button>
+                <button
+                  onClick={() => void answer(person.id, 'DECLINE')}
+                  className="shrink-0 rounded-full border border-ink-300 px-3 py-1.5 text-[11px] font-semibold text-ink-700"
+                >
+                  {t('decline')}
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section id="blocked" className="card mt-4 p-4">
+        <h2 className="text-sm font-semibold text-ink-900">{t('blockedUsers')}</h2>
+        <p className="text-[11px] text-ink-500">{t('blockedUsersHint')}</p>
+        <div className="mt-3 divide-y divide-ink-200">
+          {blocked.length === 0 ? (
+            <p className="py-2 text-xs text-ink-500">{t('noBlockedUsers')}</p>
+          ) : (
+            blocked.map((person) => (
+              <div key={person.id} className="flex items-center gap-3 py-2.5">
+                <Avatar name={person.displayName} src={person.avatarUrl} size={38} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-ink-900">{person.displayName}</p>
+                  {person.username && (
+                    <p className="truncate text-[11px] text-ink-500">@{person.username}</p>
+                  )}
+                </div>
+                <button
+                  onClick={() => void unblock(person.id)}
+                  className="shrink-0 rounded-full border border-ink-300 px-3 py-1.5 text-[11px] font-semibold text-ink-700"
+                >
+                  {t('unblock')}
+                </button>
+              </div>
+            ))
+          )}
         </div>
       </section>
 

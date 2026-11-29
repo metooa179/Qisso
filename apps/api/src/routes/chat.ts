@@ -11,6 +11,7 @@ import { prisma } from '../lib/db.js';
 import { realtime } from '../lib/realtime.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
+import { isBlockedEitherWay } from '../services/follows.js';
 import { notify } from '../services/notify.js';
 
 const peerSelect = {
@@ -404,6 +405,9 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     const target = await prisma.user.findUnique({ where: { id: input.userId } });
     if (!target) throw notFound('User not found');
 
+    if (await isBlockedEitherWay(viewer.id, target.id)) {
+      throw forbidden('This user is not available for messages', 'blocked');
+    }
     if (target.messagePrivacy === 'NOBODY') {
       throw forbidden('This user does not accept messages', 'messages_closed');
     }
@@ -411,7 +415,9 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
       const follows = await prisma.follow.findUnique({
         where: { followerId_followingId: { followerId: target.id, followingId: viewer.id } },
       });
-      if (!follows) throw forbidden('Only followers can send messages', 'followers_only');
+      if (follows?.status !== 'ACCEPTED') {
+        throw forbidden('Only followers can send messages', 'followers_only');
+      }
     }
 
     const existing = await prisma.chatRoom.findFirst({

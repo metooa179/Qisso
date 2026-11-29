@@ -139,55 +139,81 @@ export function Profile() {
         </p>
       )}
 
-      <section
-        className="relative -mx-3 overflow-hidden rounded-b-3xl px-4 pb-10 pt-5 text-white sm:-mx-5 sm:px-6"
-        style={{
-          backgroundColor: '#07191d',
-          backgroundImage:
-            'radial-gradient(130% 130% at 8% -20%, rgb(var(--accent-600) / 0.55) 0%, rgb(var(--accent-700) / 0.22) 45%, transparent 78%)',
-        }}
-      >
-        <span
+      <section className="relative -mx-3 overflow-hidden rounded-b-3xl text-white sm:-mx-5">
+        <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-10 -top-16 h-48 w-48 rounded-full bg-white/10 blur-2xl"
+          className="absolute inset-0"
+          style={{
+            backgroundColor: '#07191d',
+            backgroundImage: user.coverUrl
+              ? `linear-gradient(180deg, rgb(7 25 29 / 0.15) 0%, rgb(7 25 29 / 0.85) 100%), url(${user.coverUrl})`
+              : 'radial-gradient(130% 130% at 8% -20%, rgb(var(--accent-600) / 0.55) 0%, rgb(var(--accent-700) / 0.22) 45%, transparent 78%)',
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+          }}
         />
-        <div className="relative flex items-center gap-4">
-          <div className="relative">
-            <span className="block rounded-full ring-4 ring-white/25">
-              <Avatar name={user.displayName} src={user.avatarUrl} size={84} />
-            </span>
-            <button
-              onClick={() => fileRef.current?.click()}
-              disabled={busy}
-              className="absolute -bottom-1 -left-1 grid h-7 w-7 place-items-center rounded-full border border-white/30 bg-black/60 text-white transition hover:bg-black/80 disabled:opacity-50"
-              aria-label={t('changePhoto')}
-            >
-              <Icon name="camera" size={13} />
-            </button>
-            {user.verified && (
-              <span className="absolute -bottom-1 -right-1 rounded-full bg-white/90 p-0.5">
-                <VerifiedBadge tier={user.verifiedTier ?? 'SILVER'} size={16} />
+        <div className="relative px-4 pb-10 pt-14 sm:px-6">
+          <Link
+            to="/profile/edit"
+            className="absolute right-4 top-3 inline-flex items-center gap-1.5 rounded-full bg-black/45 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-black/65 sm:right-6"
+          >
+            <Icon name="edit" size={12} />
+            {t('editProfile')}
+          </Link>
+          <div className="flex items-center gap-4">
+            <div className="relative">
+              <span className="block rounded-full ring-4 ring-white/25">
+                <Avatar name={user.displayName} src={user.avatarUrl} size={84} />
               </span>
-            )}
-            <input ref={fileRef} type="file" accept="image/*" hidden onChange={uploadAvatar} />
-          </div>
-          <div className="min-w-0">
-            <p className="truncate font-display text-xl font-semibold leading-tight">
-              {user.displayName}
-            </p>
-            <p className="mt-1 text-sm text-white/75">{readsLine}</p>
-            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span className="rounded-full bg-white/15 px-2 py-0.5">
-                {roleLabel(locale, user.role)}
-              </span>
-              {profile?.membership.tier && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-gold-500/25 px-2 py-0.5 text-gold-400">
-                  <Icon name="diamond" size={10} />
-                  {profile.membership.tier}
+              <button
+                onClick={() => fileRef.current?.click()}
+                disabled={busy}
+                className="absolute -bottom-1 -left-1 grid h-7 w-7 place-items-center rounded-full border border-white/30 bg-black/60 text-white transition hover:bg-black/80 disabled:opacity-50"
+                aria-label={t('changePhoto')}
+              >
+                <Icon name="camera" size={13} />
+              </button>
+              {user.verified && (
+                <span className="absolute -bottom-1 -right-1 rounded-full bg-white/90 p-0.5">
+                  <VerifiedBadge tier={user.verifiedTier ?? 'SILVER'} size={16} />
                 </span>
               )}
+              <input ref={fileRef} type="file" accept="image/*" hidden onChange={uploadAvatar} />
+            </div>
+            <div className="min-w-0">
+              <p className="truncate font-display text-xl font-semibold leading-tight">
+                {user.displayName}
+              </p>
+              {user.username && (
+                <p className="truncate text-sm text-white/70">@{user.username}</p>
+              )}
+              <p className="mt-1 text-sm text-white/75">{readsLine}</p>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="rounded-full bg-white/15 px-2 py-0.5">
+                  {roleLabel(locale, user.role)}
+                </span>
+                {user.profileVisibility === 'PRIVATE' && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5">
+                    <Icon name="lock" size={10} />
+                    {t('privateAccount')}
+                  </span>
+                )}
+                {profile?.membership.tier && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-gold-500/25 px-2 py-0.5 text-gold-400">
+                    <Icon name="diamond" size={10} />
+                    {profile.membership.tier}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
+
+        {user.bio && (
+          <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-white/85">{user.bio}</p>
+        )}
+        <p className="mt-2 text-[11px] text-white/65">
+          {t('joinedOn', { date: relativeDate(user.createdAt) })}
+        </p>
         </div>
       </section>
 

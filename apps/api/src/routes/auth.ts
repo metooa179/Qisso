@@ -640,13 +640,26 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     const auth = await app.authenticate(req);
     const input = parse(updateProfileSchema, req.body);
     if (input.contentLocale) await assertContentLanguage(input.contentLocale);
+    if (input.username) {
+      // A handle is public and permanent enough to be worth a clear error.
+      const taken = await prisma.user.findFirst({
+        where: { username: input.username, id: { not: auth.id } },
+        select: { id: true },
+      });
+      if (taken) throw conflict('username_taken', 'That username is already taken');
+    }
     const user = await prisma.user.update({
       where: { id: auth.id },
       data: {
         ...(input.displayName ? { displayName: input.displayName } : {}),
+        ...(input.username !== undefined ? { username: input.username } : {}),
+        ...(input.bio !== undefined ? { bio: input.bio } : {}),
+        ...(input.country !== undefined ? { country: input.country } : {}),
+        ...(input.profileVisibility ? { profileVisibility: input.profileVisibility } : {}),
         ...(input.locale ? { locale: input.locale } : {}),
         ...(input.contentLocale ? { contentLocale: input.contentLocale } : {}),
         ...(input.avatarUrl !== undefined ? { avatarUrl: input.avatarUrl } : {}),
+        ...(input.coverUrl !== undefined ? { coverUrl: input.coverUrl } : {}),
         ...(input.phone !== undefined ? { phone: input.phone } : {}),
         ...(input.birthDate !== undefined ? { birthDate: input.birthDate } : {}),
         ...(input.gender !== undefined ? { gender: input.gender } : {}),

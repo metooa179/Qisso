@@ -66,7 +66,28 @@ validate against it — an unknown or switched-off code is `400 unknown_language
 | GET | `/stories/:storyId/chapters/:index` | optional | `locked: true` when a premium chapter is not unlocked |
 | POST | `/chapters/:id/unlock` | user | Spends coins, returns `{ unlocked, wallet }` |
 | GET | `/writers/:id` | optional | Author profile with story count and follower count |
-| POST | `/writers/:id/follow` | user | Toggles follow |
+| POST | `/writers/:id/follow` | user | Legacy alias for `/users/:id/follow` |
+
+## Profiles and social graph
+
+A profile carries a handle, bio, cover, country and a public/private switch. Private profiles keep
+their stories, posts and follower lists for accepted followers, the owner and admins; everyone else
+gets the header only (`canViewContent: false`).
+
+| Method | Path | Auth | Notes |
+| --- | --- | --- | --- |
+| PATCH | `/me` | user | `{ displayName, username, bio, country, coverUrl, avatarUrl, profileVisibility }`; `username` is lowercase, unique, `409 username_taken` |
+| GET | `/users/:id` | optional | Counts, badges, `isFollowing`, `isRequested`, `canViewContent`; `404` across a block |
+| GET | `/users/:id/stories` | optional | Published works, `cursor, limit` |
+| GET | `/users/:id/followers` | optional | Follow list, `cursor, limit` |
+| GET | `/users/:id/following` | optional | Follow list, `cursor, limit` |
+| POST | `/users/:id/follow` | user | Toggle: `{ following, requested, followerCount }`; private targets create a request |
+| POST | `/users/:id/block` | user | Cuts follow edges both ways; later reads answer `404` |
+| DELETE | `/users/:id/block` | user | Unblock |
+| GET | `/me/blocks` | user | Blocked accounts, newest first |
+| GET | `/me/follow-requests` | user | Pending requests on a private profile |
+| POST | `/me/follow-requests/:userId` | user | `{ action: ACCEPT\|DECLINE }` |
+| POST | `/reports` | user | `{ targetType: 'USER', targetId, reason, details? }` for profile reports |
 
 ## Engagement
 

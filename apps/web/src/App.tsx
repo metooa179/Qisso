@@ -28,6 +28,9 @@ const Notifications = lazy(() =>
   import('./pages/Notifications').then((m) => ({ default: m.Notifications })),
 );
 const Profile = lazy(() => import('./pages/Profile').then((m) => ({ default: m.Profile })));
+const EditProfile = lazy(() =>
+  import('./pages/EditProfile').then((m) => ({ default: m.EditProfile })),
+);
 const Reader = lazy(() => import('./pages/Reader').then((m) => ({ default: m.Reader })));
 const Recovery = lazy(() => import('./pages/Recovery').then((m) => ({ default: m.Recovery })));
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
@@ -85,6 +88,7 @@ export function App() {
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/write/:storyId" element={<StoryEditor />} />
         <Route path="/profile" element={<Profile />} />
+        <Route path="/profile/edit" element={<EditProfile />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/account" element={<Account />} />
         <Route path="/admin" element={<Admin />} />
