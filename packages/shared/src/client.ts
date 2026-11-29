@@ -713,6 +713,15 @@ export class QissoClient {
     }>('GET', `/payments/orders/${orderId}`);
   }
 
+  /** Add or remove the story from the reader's shelf; returns the new state. */
+  saveStory(storyIdOrSlug: string) {
+    return this.request<{ saved: boolean }>('POST', `/stories/${storyIdOrSlug}/save`);
+  }
+
+  savedStories() {
+    return this.request<StorySummary[]>('GET', '/me/saved');
+  }
+
   shareStory(storyIdOrSlug: string, channel?: string) {
     return this.request<{ shareCount: number }>('POST', `/stories/${storyIdOrSlug}/share`, {
       channel,

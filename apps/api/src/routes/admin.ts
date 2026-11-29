@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import {
   ADMIN_CAPABILITIES,
+  STORY_READABLE_STATUS,
   ROLES,
   adminPayoutPatchSchema,
   adminStoryPatchSchema,
@@ -54,7 +55,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       prisma.user.count({ where: { role: 'WRITER' } }),
       prisma.user.count({ where: { createdAt: { gte: new Date(Date.now() - 7 * DAY) } } }),
       prisma.story.count(),
-      prisma.story.count({ where: { status: 'PUBLISHED' } }),
+      prisma.story.count({ where: { status: { in: [...STORY_READABLE_STATUS] } } }),
       prisma.chapter.count({ where: { status: 'PUBLISHED' } }),
       prisma.paymentOrder.findMany({
         where: { status: 'PAID' },
@@ -77,7 +78,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         select: { createdAt: true },
       }),
       prisma.story.findMany({
-        where: { status: 'PUBLISHED' },
+        where: { status: { in: [...STORY_READABLE_STATUS] } },
         orderBy: { readCount: 'desc' },
         take: 5,
         select: { id: true, title: true, readCount: true, likeCount: true, chapterCount: true },
@@ -491,7 +492,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         reviewNote: input.note ?? null,
         reviewedAt: new Date(),
         // Approval is what publishes a queued story; rejection keeps it a draft.
-        status: approved ? 'PUBLISHED' : 'DRAFT',
+        status: approved ? 'ONGOING' : 'DRAFT',
         ...(approved && !story.publishedAt ? { publishedAt: new Date() } : {}),
       },
     });

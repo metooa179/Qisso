@@ -79,7 +79,7 @@ describe('admin panel api', () => {
 
     const stories = await app.inject({
       method: 'GET',
-      url: '/admin/stories?status=PUBLISHED',
+      url: '/admin/stories?status=ONGOING',
       headers: admin,
     });
     expect(stories.json()[0].title).toBe('चाँद की गली');
@@ -108,9 +108,9 @@ describe('admin panel api', () => {
       method: 'PATCH',
       url: `/admin/stories/${story.id}`,
       headers: admin,
-      payload: { status: 'ARCHIVED' },
+      payload: { status: 'REMOVED' },
     });
-    expect(takedown.json().status).toBe('ARCHIVED');
+    expect(takedown.json().status).toBe('REMOVED');
 
     const discover = await app.inject({ method: 'GET', url: '/stories?limit=10' });
     expect(discover.json().items).toHaveLength(0);

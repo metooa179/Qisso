@@ -12,6 +12,7 @@ import { useAdRules } from '../src/adConfig';
 import { colors, radius, serif, space, type } from '../src/theme';
 
 type LibraryItem = Awaited<ReturnType<typeof api.library>>[number];
+type SavedStory = Awaited<ReturnType<typeof api.savedStories>>[number];
 
 export default function LibraryScreen() {
   const { user, loading: authLoading } = useAuth();
@@ -20,6 +21,7 @@ export default function LibraryScreen() {
   const unread = useUnreadCount();
   const router = useRouter();
   const [items, setItems] = useState<LibraryItem[]>([]);
+  const [saved, setSaved] = useState<SavedStory[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
 
@@ -29,7 +31,9 @@ export default function LibraryScreen() {
       return;
     }
     try {
-      setItems(await api.library());
+      const [progress, shelf] = await Promise.all([api.library(), api.savedStories()]);
+      setItems(progress);
+      setSaved(shelf);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -68,7 +72,32 @@ export default function LibraryScreen() {
         data={items}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
-        ListHeaderComponent={error ? <ErrorNote message={error} /> : null}
+        ListHeaderComponent={
+          <View style={{ gap: space(3) }}>
+            {error ? <ErrorNote message={error} /> : null}
+            {saved.length > 0 ? (
+              <View style={{ gap: space(2) }}>
+                <Text style={styles.sectionTitle}>{t('savedStories')}</Text>
+                <View style={styles.savedRow}>
+                  {saved.map((story) => (
+                    <Link
+                      key={story.id}
+                      href={{ pathname: '/story/[slug]', params: { slug: story.slug } }}
+                      asChild
+                    >
+                      <Pressable style={styles.savedCard}>
+                        <Cover story={story} width={64} radius={radius.sm} />
+                        <Text style={styles.savedTitle} numberOfLines={2}>
+                          {story.title}
+                        </Text>
+                      </Pressable>
+                    </Link>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+          </View>
+        }
         ListEmptyComponent={
           <Empty title={t('libraryEmptyTitle')} hint={t('libraryEmptyHint')} />
         }
@@ -122,6 +151,10 @@ const styles = StyleSheet.create({
     padding: space(3),
   },
   head: { paddingHorizontal: space(4), paddingTop: space(4) },
+  sectionTitle: { fontFamily: serif, fontSize: 16, fontWeight: '700', color: colors.text },
+  savedRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
+  savedCard: { width: 84, gap: space(1) },
+  savedTitle: { fontSize: 11, fontWeight: '600', color: colors.text },
   eyebrow: { fontSize: 10, fontWeight: '700', letterSpacing: 1.8, color: colors.accent, textTransform: 'uppercase' },
   headTitle: { fontFamily: serif, fontSize: 24, fontWeight: '700', color: colors.text, marginTop: space(1) },
   title: { fontSize: 15, fontWeight: '600', color: colors.text },

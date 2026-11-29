@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { Role } from '@qisso/shared';
-import { followRequestActionSchema } from '@qisso/shared';
+import { STORY_READABLE_STATUS, followRequestActionSchema } from '@qisso/shared';
 import type { Prisma } from '@prisma/client';
 import { loadUserFromRequest } from '../lib/auth.js';
 import { prisma } from '../lib/db.js';
@@ -104,7 +104,7 @@ async function followList(
     }),
     prisma.story.groupBy({
       by: ['authorId'],
-      where: { authorId: { in: ids }, status: 'PUBLISHED' },
+      where: { authorId: { in: ids }, status: { in: [...STORY_READABLE_STATUS] } },
       _count: { _all: true },
     }),
     viewerId
@@ -144,7 +144,10 @@ export async function profileRoutes(app: FastifyInstance): Promise<void> {
     const viewer = await loadUserFromRequest(req);
     await assertNotBlocked(viewer?.id ?? null, id);
     const target = await targetUserOrThrow(id);
-    const storiesWhere: Prisma.StoryWhereInput = { authorId: id, status: 'PUBLISHED' };
+    const storiesWhere: Prisma.StoryWhereInput = {
+      authorId: id,
+      status: { in: [...STORY_READABLE_STATUS] },
+    };
 
     const [followerCount, followingCount, storyCount, postCount, reads, likes, edge, canView] =
       await Promise.all([
@@ -231,7 +234,7 @@ export async function profileRoutes(app: FastifyInstance): Promise<void> {
     const limit = pageLimit(query.limit);
 
     const rows = await prisma.story.findMany({
-      where: { authorId: id, status: 'PUBLISHED' },
+      where: { authorId: id, status: { in: [...STORY_READABLE_STATUS] } },
       include: storyInclude,
       orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
       skip: offset,

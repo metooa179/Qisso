@@ -65,6 +65,7 @@ const STORIES = [
   },
   {
     title: 'Nilavu Veedu',
+    completed: true,
     description:
       'A retired teacher returns to her ancestral house in Thanjavur and finds that the garden her father planted still blooms on the same day every year — the day he died.',
     language: 'ta',
@@ -84,6 +85,7 @@ const STORIES = [
   },
   {
     title: 'The Last Local',
+    completed: true,
     description:
       'A Mumbai local train driver has one rule: never look at the platform clock after midnight. One night, the clock looks back.',
     language: 'en',
@@ -251,7 +253,8 @@ async function main(): Promise<void> {
         categories: {
           create: story.categories.map((slug, rank) => ({ slug, rank })),
         },
-        status: 'PUBLISHED',
+        // Every seeded story is live; a couple finish so both readable states appear.
+        status: story.completed ? 'COMPLETED' : 'ONGOING',
         publishedAt: new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000),
         readCount: Math.floor(Math.random() * 400) + 40,
         likeCount: Math.floor(Math.random() * 40) + 4,

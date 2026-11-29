@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import {
+  STORY_READABLE_STATUS,
   hasRole,
+  isStoryReadable,
   createStorySchema,
   discoverQuerySchema,
   translateStorySchema,
@@ -64,7 +66,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     const query = req.query as { language?: string };
     const rows = await prisma.story.findMany({
       where: {
-        status: 'PUBLISHED',
+        status: { in: [...STORY_READABLE_STATUS] },
         featuredRank: { not: null },
         ...(query.language ? { language: query.language } : {}),
       },
@@ -84,7 +86,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     const story = await findStoryBySlugForViewer(slug, viewer?.id ?? null, viewer?.role);
     const isOwnerView = Boolean(viewer && (viewer.id === story.authorId || hasRole(viewer.role, ['ADMIN'])));
 
-    const [chapters, unlocks, follow, rating, like, review] = await Promise.all([
+    const [chapters, unlocks, follow, rating, like, review, saved] = await Promise.all([
       prisma.chapter.findMany({
         where: { storyId: story.id, ...(isOwnerView ? {} : { status: 'PUBLISHED' }) },
         orderBy: { index: 'asc' },
@@ -112,6 +114,9 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
             where: { userId: viewer.id, storyId: story.id, deletedAt: null },
           })
         : Promise.resolve(0),
+      viewer
+        ? prisma.savedStory.count({ where: { userId: viewer.id, storyId: story.id } })
+        : Promise.resolve(0),
     ]);
 
     const unlockedIds = new Set(unlocks.map((u) => u.chapterId));
@@ -125,6 +130,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
       myRating: rating?.stars ?? null,
       myReviewed: Boolean(rating) || review > 0,
       myReaction: like ? ('LIKE' as const) : null,
+      isSaved: saved > 0,
     };
   });
 
@@ -141,7 +147,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     if (!story) throw new AppError(404, 'story_not_found', 'Story not found');
 
     const candidates = await prisma.story.findMany({
-      where: { status: 'PUBLISHED', id: { not: story.id } },
+      where: { status: { in: [...STORY_READABLE_STATUS] }, id: { not: story.id } },
       include: storyInclude,
       orderBy: [{ readCount: 'desc' }, { likeCount: 'desc' }],
       take: 60,
@@ -212,6 +218,16 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
       if (!unchanged) await assertCategories(input.categories);
     }
 
+    // Going live is the same promise as POST /publish: a story needs a readable chapter.
+    if (input.status && story.status === 'DRAFT' && isStoryReadable(input.status)) {
+      const publishedChapters = await prisma.chapter.count({
+        where: { storyId: id, status: 'PUBLISHED' },
+      });
+      if (publishedChapters === 0) {
+        throw conflict('no_chapters', 'Publish at least one chapter before publishing the story');
+      }
+    }
+
     const updated = await prisma.story.update({
       where: { id },
       data: {
@@ -229,6 +245,15 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
             }
           : {}),
         ...(input.coverUrl !== undefined ? { coverUrl: input.coverUrl } : {}),
+        ...(input.status
+          ? {
+              status: input.status,
+              // Leaving the draft state releases the story, so the release date is stamped once.
+              ...(isStoryReadable(input.status) && !story.publishedAt
+                ? { publishedAt: new Date() }
+                : {}),
+            }
+          : {}),
       },
       include: storyInclude,
     });
@@ -255,7 +280,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
       data: needsReview
         ? { status: 'DRAFT', reviewStatus: 'PENDING', publishedAt: null }
         : {
-            status: 'PUBLISHED',
+            status: 'ONGOING',
             reviewStatus: 'APPROVED',
             publishedAt: story.publishedAt ?? new Date(),
           },
@@ -295,7 +320,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     if (!author || author.role === 'READER') throw notFound('Writer not found');
 
     const [storyCount, followerCount, following] = await Promise.all([
-      prisma.story.count({ where: { authorId: id, status: 'PUBLISHED' } }),
+      prisma.story.count({ where: { authorId: id, status: { in: [...STORY_READABLE_STATUS] } } }),
       prisma.follow.count({ where: { followingId: id, status: 'ACCEPTED' } }),
       viewer
         ? prisma.follow.findUnique({

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { WRITER_BADGE, roleLabel } from '@qisso/shared';
+import { WRITER_BADGE, isStoryReadable, roleLabel, storyStatusLabel } from '@qisso/shared';
 import type { MyProfileView, PostView, StorySummary, SupporterView } from '@qisso/shared';
 import { Cover } from '../components/Cover';
 import { Icon, type IconName } from '../components/Icon';
@@ -61,7 +61,7 @@ export function Profile() {
   }
 
   const isWriter = user.role !== 'READER';
-  const published = stories.filter((story) => story.status === 'PUBLISHED');
+  const published = stories.filter((story) => isStoryReadable(story.status));
   const best = [...published].sort((a, b) => b.readCount - a.readCount).slice(0, 8);
   const readsLine = isWriter
     ? t('readsCount', { count: compactNumber(profile?.totalReads ?? 0) })
@@ -382,7 +382,7 @@ export function Profile() {
                   {stories.map((story) => (
                     <Link
                       key={story.id}
-                      to={story.status === 'PUBLISHED' ? `/story/${story.slug}` : `/write/${story.id}`}
+                      to={isStoryReadable(story.status) ? `/story/${story.slug}` : `/write/${story.id}`}
                       className="flex items-center gap-3 rounded-2xl border border-ink-200 bg-ink-100 p-2.5 transition hover:border-ink-300"
                     >
                       <Cover story={story} size="sm" thumbnail className="w-[44px] shrink-0" />
@@ -394,12 +394,8 @@ export function Profile() {
                             <Icon name="eye" size={10} />
                             {compactNumber(story.readCount)}
                           </span>
-                          <span
-                            className={
-                              story.status === 'PUBLISHED' ? 'text-emerald-400' : 'text-ink-400'
-                            }
-                          >
-                            {story.status === 'PUBLISHED' ? t('published') : t('draft')}
+                          <span className={isStoryReadable(story.status) ? 'text-emerald-400' : 'text-ink-400'}>
+                            {storyStatusLabel(locale, story.status)}
                           </span>
                         </p>
                       </div>

@@ -291,6 +291,8 @@ export interface StoryDetail extends StorySummary {
   /** True once the viewer has rated or reviewed this story. */
   myReviewed: boolean;
   myReaction: 'LIKE' | null;
+  /** True when the story sits on the viewer's shelf. */
+  isSaved: boolean;
 }
 
 export interface ChapterContent {

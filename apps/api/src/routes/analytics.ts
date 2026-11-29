@@ -2,6 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { prisma } from '../lib/db.js';
 import { loadUserFromRequest } from '../lib/auth.js';
 import { notFound } from '../lib/errors.js';
+import { toStorySummary } from '../lib/serialize.js';
+import { storyInclude } from '../services/stories.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -35,6 +37,44 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
     });
 
     return { shareCount: updated.shareCount };
+  });
+
+  /**
+   * Add to library (PRD §11). A toggle, because the same button removes the story
+   * again; the reader's shelf is separate from read progress so saving does not
+   * imply they have started reading.
+   */
+  app.post('/stories/:idOrSlug/save', async (req) => {
+    const auth = await app.authenticate(req);
+    const { idOrSlug } = req.params as { idOrSlug: string };
+    const story = await prisma.story.findFirst({
+      where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
+      select: { id: true, status: true },
+    });
+    if (!story) throw notFound('Story not found');
+
+    const existing = await prisma.savedStory.findUnique({
+      where: { userId_storyId: { userId: auth.id, storyId: story.id } },
+    });
+    if (existing) {
+      await prisma.savedStory.delete({
+        where: { userId_storyId: { userId: auth.id, storyId: story.id } },
+      });
+      return { saved: false };
+    }
+    await prisma.savedStory.create({ data: { userId: auth.id, storyId: story.id } });
+    return { saved: true };
+  });
+
+  app.get('/me/saved', async (req) => {
+    const auth = await app.authenticate(req);
+    const rows = await prisma.savedStory.findMany({
+      where: { userId: auth.id },
+      include: { story: { include: storyInclude } },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+    return rows.map((row) => toStorySummary(row.story));
   });
 
   /** Author dashboard: views, comments, shares, likes, revenue and ad reach. */

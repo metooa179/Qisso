@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import {
+  STORY_READABLE_STATUS,
   adminCategoryCreateSchema,
   adminCategoryUpdateSchema,
   canAdmin,
@@ -26,7 +27,9 @@ function view(
 }
 
 async function storyCountFor(slug: string): Promise<number> {
-  return prisma.storyCategory.count({ where: { slug, story: { status: 'PUBLISHED' } } });
+  return prisma.storyCategory.count({
+    where: { slug, story: { status: { in: [...STORY_READABLE_STATUS] } } },
+  });
 }
 
 /**

@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import {
+  STORY_READABLE_STATUS,
   HOME_SECTIONS,
   HOME_SECTIONS_ALWAYS_ON,
   type HomeFeedView,
@@ -119,7 +120,7 @@ interface StoryQueryContext {
 
 function storyWhere(ctx: StoryQueryContext, extra: Prisma.StoryWhereInput = {}): Prisma.StoryWhereInput {
   return {
-    status: 'PUBLISHED',
+    status: { in: [...STORY_READABLE_STATUS] },
     author: ctx.author,
     ...(ctx.languages.length > 0 ? { language: { in: ctx.languages } } : {}),
     ...(ctx.viewerId ? { authorId: { not: ctx.viewerId } } : {}),
@@ -197,7 +198,7 @@ async function authorCards(
     }),
     prisma.story.groupBy({
       by: ['authorId'],
-      where: { authorId: { in: userIds }, status: 'PUBLISHED' },
+      where: { authorId: { in: userIds }, status: { in: [...STORY_READABLE_STATUS] } },
       _count: { _all: true },
       _sum: { readCount: true },
     }),
@@ -299,7 +300,7 @@ export async function buildHomeFeed(viewer: Viewer): Promise<HomeFeedView> {
           .findMany({
             where: {
               userId: viewer.id,
-              story: { status: 'PUBLISHED', author },
+              story: { status: { in: [...STORY_READABLE_STATUS] }, author },
             },
             orderBy: { updatedAt: 'desc' },
             take: RAIL,

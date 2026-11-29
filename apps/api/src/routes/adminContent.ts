@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import {
+  isStoryReadable,
   adminBroadcastSchema,
   adminBulkStorySchema,
   adminChapterPatchSchema,
@@ -73,13 +74,15 @@ export async function adminContentRoutes(app: FastifyInstance): Promise<void> {
     });
     if (stories.length === 0) throw notFound('No matching stories');
 
-    const result = await prisma.story.updateMany({
-      where: { id: { in: stories.map((story) => story.id) } },
-      data: {
-        status: input.status,
-        ...(input.status === 'PUBLISHED' ? { publishedAt: new Date() } : {}),
-      },
-    });
+    const ids = stories.map((story) => story.id);
+    const result = await prisma.story.updateMany({ where: { id: { in: ids } }, data: { status: input.status } });
+    // The first readable state stamps the release date; later re-states keep the original.
+    if (isStoryReadable(input.status)) {
+      await prisma.story.updateMany({
+        where: { id: { in: ids }, publishedAt: null },
+        data: { publishedAt: new Date() },
+      });
+    }
     await audit(auth.id, 'STORIES_BULK_STATUS', 'STORY', input.ids.join(','), {
       status: input.status,
       count: result.count,

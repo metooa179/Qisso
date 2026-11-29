@@ -12,6 +12,8 @@ import {
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
   MAX_CATEGORIES_PER_STORY,
+  isStoryReadable,
+  storyStatusLabel,
   type EarningsSummary,
   type StoryAdSettings,
   type StorySummary,
@@ -29,7 +31,7 @@ import { colors, radius, serif, space, type } from '../src/theme';
 
 export default function WriteScreen() {
   const { user, loading: authLoading } = useAuth();
-  const { t, contentLocale } = usePrefs();
+  const { t, locale, contentLocale } = usePrefs();
   const contentLanguages = useContentLanguages();
   const shelves = useShelves();
   const unread = useUnreadCount();
@@ -181,7 +183,7 @@ export default function WriteScreen() {
           { label: t('storiesStat'), value: String(stories.length) },
           {
             label: t('published'),
-            value: String(stories.filter((story) => story.status === 'PUBLISHED').length),
+            value: String(stories.filter((story) => isStoryReadable(story.status)).length),
           },
           { label: t('totalEarningsLabel'), value: coinRupees(earnings?.totalAuthorCoins ?? 0) },
           { label: t('withdrawableLabel'), value: coinRupees(earnings?.availableCoins ?? 0) },
@@ -266,13 +268,15 @@ export default function WriteScreen() {
                   {relativeDate(story.publishedAt ?? story.updatedAt)}
                 </Text>
               </View>
-              <Text style={[styles.badge, story.status === 'PUBLISHED' ? styles.badgeLive : styles.badgeDraft]}>
-                {story.status === 'PUBLISHED' ? t('published') : t('draft')}
+              <Text
+                style={[styles.badge, isStoryReadable(story.status) ? styles.badgeLive : styles.badgeDraft]}
+              >
+                {storyStatusLabel(locale, story.status)}
               </Text>
             </View>
 
             <View style={styles.rowActions}>
-              {story.status === 'PUBLISHED' ? (
+              {isStoryReadable(story.status) ? (
                 <Pressable
                   onPress={() =>
                     router.push({ pathname: '/story/[slug]', params: { slug: story.slug } })

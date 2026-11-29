@@ -4,7 +4,11 @@ import {
   MAX_CATEGORIES_PER_STORY,
   CHAPTER_ACCESS,
   ECONOMY,
+  STORY_WRITER_STATUS,
+  isStoryReadable,
+  storyStatusLabel,
   type StoryDetail,
+  type StoryReadableStatus as StoryWriterStatus,
 } from '@qisso/shared';
 import { Icon } from '../components/Icon';
 import { Alert, Button, Field, Spinner, TextArea } from '../components/UI';
@@ -28,7 +32,7 @@ export function StoryEditor() {
   const isNew = storyId === 'new';
   const navigate = useNavigate();
   const { user, loading: authLoading, refresh } = useAuth();
-  const { t, contentLocale } = usePrefs();
+  const { t, locale, contentLocale } = usePrefs();
   const contentLanguages = useContentLanguages();
 
   const [meta, setMeta] = useState<{
@@ -37,6 +41,7 @@ export function StoryEditor() {
     language: string;
     categories: string[];
     coverUrl: string;
+    status: StoryWriterStatus;
   }>({
     title: '',
     description: '',
@@ -44,8 +49,12 @@ export function StoryEditor() {
     language: contentLocale,
     categories: [],
     coverUrl: '',
+    status: 'ONGOING',
   });
   const [story, setStory] = useState<StoryDetail | null>(null);
+  const statusLocked = Boolean(
+    story && !(STORY_WRITER_STATUS as readonly string[]).includes(story.status),
+  );
   const [chapters, setChapters] = useState<ChapterRow[]>([]);
   const [adSettings, setAdSettings] = useState<{ adsEnabled: boolean; rewardedAdsEnabled: boolean } | null>(
     null,
@@ -101,6 +110,9 @@ export function StoryEditor() {
       language: detail.language,
       categories: detail.categories,
       coverUrl: detail.coverUrl ?? '',
+      status: (STORY_WRITER_STATUS as readonly string[]).includes(detail.status)
+        ? (detail.status as StoryWriterStatus)
+        : 'ONGOING',
     });
     setChapters(
       detail.chapters.map((chapter) => ({
@@ -145,8 +157,10 @@ export function StoryEditor() {
     setBusy(true);
     setError('');
     try {
+      // A new story always starts as a draft; the status picker is for edits.
+      const { status: _status, ...draftMeta } = meta;
       const created = await api.createStory({
-        ...meta,
+        ...draftMeta,
         coverUrl: meta.coverUrl.trim() || undefined,
       });
       // Creating a first story upgrades a reader to writer; pick the role up now.
@@ -168,7 +182,13 @@ export function StoryEditor() {
     setBusy(true);
     setError('');
     try {
-      await api.updateStory(storyId, { ...meta, coverUrl: meta.coverUrl.trim() || null });
+      // A story under review or taken down keeps that state until staff release it.
+      const { status, ...rest } = meta;
+      await api.updateStory(storyId, {
+        ...rest,
+        ...(statusLocked ? {} : { status }),
+        coverUrl: meta.coverUrl.trim() || null,
+      });
       setNotice(t('storySavedNotice'));
       await load();
     } catch (err) {
@@ -315,7 +335,7 @@ export function StoryEditor() {
               {t('readAsReader')}
             </Link>
           )}
-          {story?.status !== 'PUBLISHED' && (
+          {story && !isStoryReadable(story.status) && (
             <Button
               variant="accent"
               onClick={publishStory}
@@ -363,6 +383,24 @@ export function StoryEditor() {
                 </option>
               ))}
             </select>
+          </label>
+          <label className="block">
+            <span className="label">{t('storyStatusField')}</span>
+            <select
+              className="field"
+              value={meta.status}
+              disabled={statusLocked}
+              onChange={(event) =>
+                setMeta({ ...meta, status: event.target.value as StoryWriterStatus })
+              }
+            >
+              {STORY_WRITER_STATUS.map((status) => (
+                <option key={status} value={status}>
+                  {storyStatusLabel(locale, status)}
+                </option>
+              ))}
+            </select>
+            <span className="mt-1 block text-[11px] text-ink-500">{t('storyStatusHint')}</span>
           </label>
           <CategoryPicker
             value={meta.categories}

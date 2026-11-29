@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ADMIN_ROLES, PAYOUT, canAdmin, type AdminCapability, type StringKey } from '@qisso/shared';
+import {
+  ADMIN_ROLES,
+  PAYOUT,
+  STORY_STATUS,
+  canAdmin,
+  storyStatusLabel,
+  type AdminCapability,
+  type StringKey,
+} from '@qisso/shared';
 import { AdManagerPanel } from '../components/AdManagerPanel';
 import { coinRupees } from '../lib/format';
 import { Link } from 'react-router-dom';
@@ -113,8 +121,19 @@ function Kpi({
   );
 }
 
+/** Status colours for the content panel: live, paused, and out of the catalogue. */
+const ADMIN_STATUS_TONE: Record<string, string> = {
+  DRAFT: 'bg-ink-300 text-ink-600',
+  ONGOING: 'bg-emerald-500/15 text-emerald-400',
+  COMPLETED: 'bg-sky-500/15 text-sky-400',
+  ON_HOLD: 'bg-amber-500/15 text-amber-400',
+  DISCONTINUED: 'bg-ink-300 text-ink-500',
+  UNDER_REVIEW: 'bg-saffron-500/15 text-saffron-600',
+  REMOVED: 'bg-coral-500/15 text-coral-400',
+};
+
 export function Admin() {
-  const { t } = usePrefs();
+  const { t, locale } = usePrefs();
   const { user, loading } = useAuth();
   const [tab, setTab] = useState<Tab>('overview');
   const [overview, setOverview] = useState<AdminOverview | null>(null);
@@ -712,7 +731,7 @@ export function Admin() {
               <button
                 onClick={() =>
                   void act(async () => {
-                    await api.adminBulkStories({ ids: selectedStories, status: 'PUBLISHED' });
+                    await api.adminBulkStories({ ids: selectedStories, status: 'ONGOING' });
                     setSelectedStories([]);
                   })
                 }
@@ -724,7 +743,7 @@ export function Admin() {
               <button
                 onClick={() =>
                   void act(async () => {
-                    await api.adminBulkStories({ ids: selectedStories, status: 'ARCHIVED' });
+                    await api.adminBulkStories({ ids: selectedStories, status: 'REMOVED' });
                     setSelectedStories([]);
                   })
                 }
@@ -765,35 +784,28 @@ export function Admin() {
                   </p>
                 </div>
                 <span
-                  className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
-                    story.status === 'PUBLISHED'
-                      ? 'bg-emerald-500/15 text-emerald-400'
-                      : story.status === 'ARCHIVED'
-                        ? 'bg-coral-500/15 text-coral-400'
-                        : 'bg-ink-300 text-ink-600'
-                  }`}
+                  className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${ADMIN_STATUS_TONE[story.status] ?? 'bg-ink-300 text-ink-600'}`}
                 >
-                  {story.status}
+                  {storyStatusLabel(locale, story.status)}
                 </span>
               </div>
               <div className="mt-2 flex gap-2">
                 <Link to={`/story/${story.slug}`} className="btn-ghost px-3 py-1.5 text-[11px]">
                   {t('viewAction')}
                 </Link>
-                <button
-                  onClick={() =>
-                    void act(() =>
-                      api.adminUpdateStory(
-                        story.id,
-                        story.status === 'PUBLISHED' ? 'ARCHIVED' : 'PUBLISHED',
-                      ),
-                    )
-                  }
+                <select
+                  className="field w-auto py-1 text-[11px]"
+                  value={story.status}
                   disabled={busy}
-                  className="btn-quiet px-3 py-1.5 text-[11px]"
+                  aria-label={t('storyStatusField')}
+                  onChange={(event) => void act(() => api.adminUpdateStory(story.id, event.target.value))}
                 >
-                  {story.status === 'PUBLISHED' ? t('unpublish') : t('publishNow')}
-                </button>
+                  {STORY_STATUS.map((status) => (
+                    <option key={status} value={status}>
+                      {storyStatusLabel(locale, status)}
+                    </option>
+                  ))}
+                </select>
                 <button
                   onClick={() => {
                     const day = window.prompt(t('promptSchedule'), '');

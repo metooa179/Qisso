@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { PAYOUT } from '@qisso/shared';
+import { PAYOUT, isStoryReadable, storyStatusLabel } from '@qisso/shared';
 import type {
   EarningsSummary,
   KycView,
@@ -15,7 +15,7 @@ import { usePrefs } from '../lib/prefs';
 import { categoryLabel, coinRupees, languageLabel, relativeDate, useLabelLocale } from '../lib/format';
 
 export function WriterDashboard() {
-  const { t } = usePrefs();
+  const { t, locale } = usePrefs();
   useLabelLocale();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
@@ -139,7 +139,7 @@ export function WriterDashboard() {
     }
   }
 
-  const drafts = stories.filter((story) => story.status !== 'PUBLISHED');
+  const drafts = stories.filter((story) => !isStoryReadable(story.status));
 
   return (
     <div className="space-y-8">
@@ -185,17 +185,15 @@ export function WriterDashboard() {
               </div>
               <span
                 className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${
-                  story.status === 'PUBLISHED'
-                    ? 'bg-leaf-400/20 text-leaf-600'
-                    : 'bg-ink-100 text-ink-500'
+                  isStoryReadable(story.status) ? 'bg-leaf-400/20 text-leaf-600' : 'bg-ink-100 text-ink-500'
                 }`}
               >
-                {story.status === 'PUBLISHED' ? t('published') : t('draft')}
+                {storyStatusLabel(locale, story.status)}
               </span>
               <Link to={`/write/${story.id}`} className="btn-ghost text-xs">
                 {t('editAction')}
               </Link>
-              {story.status === 'PUBLISHED' && (
+              {isStoryReadable(story.status) && (
                 <Link to={`/story/${story.slug}`} className="btn-quiet text-xs">
                   {t('viewAction')}
                 </Link>

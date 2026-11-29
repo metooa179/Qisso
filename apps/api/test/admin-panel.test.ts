@@ -333,11 +333,11 @@ describe('content operations', () => {
       method: 'POST',
       url: '/admin/stories/bulk',
       headers: moderator.auth,
-      payload: { ids: [one.id, two.id], status: 'ARCHIVED' },
+      payload: { ids: [one.id, two.id], status: 'REMOVED' },
     });
     expect(response.statusCode).toBe(200);
     expect((response.json() as { updated: number }).updated).toBe(2);
-    expect(await prisma.story.count({ where: { status: 'ARCHIVED' } })).toBe(2);
+    expect(await prisma.story.count({ where: { status: 'REMOVED' } })).toBe(2);
   });
 
   it('releases a scheduled story once its time comes, and pins it to the shelf', async () => {
@@ -355,7 +355,7 @@ describe('content operations', () => {
 
     expect(await publishScheduledStories()).toBe(1);
     const published = await prisma.story.findUnique({ where: { id: story.id } });
-    expect(published?.status).toBe('PUBLISHED');
+    expect(published?.status).toBe('ONGOING');
     expect(published?.publishAt).toBeNull();
 
     const featured = await app.inject({ method: 'GET', url: '/stories/featured' });

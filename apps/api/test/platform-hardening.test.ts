@@ -333,7 +333,7 @@ describe('admin review flows', () => {
     });
     expect(approved.statusCode).toBe(200);
     const live = await prisma.story.findUniqueOrThrow({ where: { id: story.id } });
-    expect(live.status).toBe('PUBLISHED');
+    expect(live.status).toBe('ONGOING');
     expect(live.reviewStatus).toBe('APPROVED');
     expect(live.publishedAt).not.toBeNull();
 
@@ -414,7 +414,7 @@ describe('translation', () => {
         description: 'गाँव की एक सच्ची कहानी।',
         language: 'hi',
         category: 'classics',
-        status: 'PUBLISHED',
+        status: 'ONGOING',
       },
     });
 
@@ -484,7 +484,7 @@ describe('push registration and reading progress', () => {
         description: 'पढ़ने की प्रगति जाँचने के लिए कहानी।',
         language: 'hi',
         category: 'romance',
-        status: 'PUBLISHED',
+        status: 'ONGOING',
         publishedAt: new Date(),
       },
     });

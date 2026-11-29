@@ -275,11 +275,11 @@ describe('moderator', () => {
       method: 'PATCH',
       url: `/admin/stories/${storyId}`,
       headers: moderator.auth,
-      payload: { status: 'ARCHIVED' },
+      payload: { status: 'REMOVED' },
     });
     expect(hidden.statusCode).toBe(200);
     const row = await prisma.story.findUnique({ where: { id: storyId } });
-    expect(row?.status).toBe('ARCHIVED');
+    expect(row?.status).toBe('REMOVED');
   });
 
   it('cannot hand out roles or read the role matrix', async () => {

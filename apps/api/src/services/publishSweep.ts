@@ -13,7 +13,7 @@ export async function publishScheduledStories(now = new Date()): Promise<number>
 
   const result = await prisma.story.updateMany({
     where: { id: { in: due.map((row) => row.id) } },
-    data: { status: 'PUBLISHED', publishedAt: now, publishAt: null },
+    data: { status: 'ONGOING', publishedAt: now, publishAt: null },
   });
   return result.count;
 }

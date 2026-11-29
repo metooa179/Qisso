@@ -10,6 +10,7 @@ import {
   ECONOMY,
   HOME_SECTIONS,
   STORY_STATUS,
+  STORY_WRITER_STATUS,
   STORE_PLATFORMS,
   TICK_TIERS,
   USERNAME_PATTERN,
@@ -115,7 +116,10 @@ export const createStorySchema = z.object({
   coverUrl: z.string().url().max(500).nullable().optional(),
 });
 
-export const updateStorySchema = createStorySchema.partial();
+export const updateStorySchema = createStorySchema.partial().extend({
+  /** The writer's own lifecycle choice; review and removal stay with staff. */
+  status: z.enum(STORY_WRITER_STATUS).optional(),
+});
 
 export const createChapterSchema = z.object({
   title: z.string().trim().min(1).max(140),

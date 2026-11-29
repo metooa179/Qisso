@@ -278,8 +278,40 @@ export function isStaff(role: string | null | undefined): boolean {
   return isSuperAdmin(role) || (ADMIN_ROLES as readonly string[]).includes(role);
 }
 
-export const STORY_STATUS = ['DRAFT', 'PUBLISHED', 'ARCHIVED'] as const;
+/**
+ * A story's publication state (PRD §11). `DRAFT` is the author's private copy;
+ * the four middle values are readable states a writer controls; `UNDER_REVIEW`
+ * and `REMOVED` hide the story from readers and belong to staff.
+ */
+export const STORY_STATUS = [
+  'DRAFT',
+  'ONGOING',
+  'COMPLETED',
+  'ON_HOLD',
+  'DISCONTINUED',
+  'UNDER_REVIEW',
+  'REMOVED',
+] as const;
 export type StoryStatus = (typeof STORY_STATUS)[number];
+
+/** Statuses a reader may open and see in every listing and shelf. */
+export const STORY_READABLE_STATUS = [
+  'ONGOING',
+  'COMPLETED',
+  'ON_HOLD',
+  'DISCONTINUED',
+] as const;
+export type StoryReadableStatus = (typeof STORY_READABLE_STATUS)[number];
+
+/** What an author may set from the editor; review and removal stay with staff. */
+export const STORY_WRITER_STATUS = STORY_READABLE_STATUS;
+
+export function isStoryReadable(status: string): boolean {
+  return (STORY_READABLE_STATUS as readonly string[]).includes(status);
+}
+
+/** Statuses that mean "the writer is still working", used for the follow signal. */
+export const STORY_IN_PROGRESS_STATUS = ['ONGOING', 'ON_HOLD'] as const;
 
 export const CHAPTER_STATUS = ['DRAFT', 'PUBLISHED'] as const;
 export type ChapterStatus = (typeof CHAPTER_STATUS)[number];

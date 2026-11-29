@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   CHAPTER_ACCESS,
+  isStoryReadable,
+  storyStatusLabel,
   type StoryDetail,
   type StorySummary,
   type StoryTranslationsView,
@@ -22,6 +24,17 @@ import { usePrefs } from '../lib/prefs';
 
 const SEASON_SIZE = 100;
 
+/** Status chips read at a glance: green while healthy, amber when paused, red when gone. */
+const STATUS_TONE: Record<string, string> = {
+  DRAFT: 'border-ink-300 text-ink-600',
+  ONGOING: 'border-emerald-500/40 text-emerald-400',
+  COMPLETED: 'border-sky-500/40 text-sky-400',
+  ON_HOLD: 'border-amber-500/40 text-amber-400',
+  DISCONTINUED: 'border-ink-400 text-ink-500',
+  UNDER_REVIEW: 'border-saffron-500/50 text-saffron-600',
+  REMOVED: 'border-rose-500/40 text-rose-400',
+};
+
 /** Reading time estimate: ~220 Devanagari words a minute. */
 function readingTime(wordCount: number, t: (key: StringKey) => string): string {
   const minutes = Math.max(1, Math.round(wordCount / 220));
@@ -32,7 +45,7 @@ export function StoryPage() {
   const { slug = '' } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { t } = usePrefs();
+  const { t, locale } = usePrefs();
   const contentLanguages = useContentLanguages();
   useLabelLocale();
 
@@ -113,14 +126,28 @@ export function StoryPage() {
     ];
   }, [story, t]);
 
+  function startReading() {
+    if (!story) return;
+    navigate(`/read/${story.id}/${firstChapter?.index ?? 1}`);
+  }
+
+  /** Adds or removes the story from the reader's shelf, without opening it. */
   async function toggleLibrary() {
     if (!story) return;
     if (!user) {
       navigate('/login', { state: { next: `/story/${story.slug}` } });
       return;
     }
-    const index = firstChapter?.index ?? 1;
-    navigate(`/read/${story.id}/${index}`);
+    setBusy(true);
+    try {
+      const { saved } = await api.saveStory(story.id);
+      setStory((current) => (current ? { ...current, isSaved: saved } : current));
+      setNotice(saved ? t('storyLibraryAdded') : t('storyLibraryRemoved'));
+    } catch (err) {
+      setNotice(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function share() {
@@ -245,11 +272,11 @@ export function StoryPage() {
               <span className="rounded-full border border-ink-300 px-3 py-1 text-[11px] text-ink-600">
                 {languageLabel(story.language)}
               </span>
-              {story.status === 'PUBLISHED' && (
-                <span className="rounded-full border border-emerald-500/40 px-3 py-1 text-[11px] text-emerald-400">
-                  {t('published')}
-                </span>
-              )}
+              <span
+                className={`rounded-full border px-3 py-1 text-[11px] ${STATUS_TONE[story.status] ?? 'border-ink-300 text-ink-600'}`}
+              >
+                {storyStatusLabel(locale, story.status)}
+              </span>
             </div>
           </div>
         </div>
@@ -260,11 +287,9 @@ export function StoryPage() {
               <Icon name="star" size={14} filled className="text-gold-400" />
               {story.ratingAverage !== null ? story.ratingAverage.toFixed(1) : '—'}
             </p>
-            <p className="mt-0.5 text-[11px] text-ink-500">({compactNumber(story.ratingCount)})</p>
-          </div>
-          <div>
-            <p className="font-display text-lg font-semibold text-ink-900">{readingTime(totalWords, t)}</p>
-            <p className="mt-0.5 text-[11px] text-ink-500">{t('readingTime')}</p>
+            <p className="mt-0.5 text-[11px] text-ink-500">
+              {story.ratingCount} {t('reviews', { count: story.ratingCount })}
+            </p>
           </div>
           <div>
             <p className="font-display text-lg font-semibold text-ink-900">
@@ -272,42 +297,99 @@ export function StoryPage() {
             </p>
             <p className="mt-0.5 text-[11px] text-ink-500">{t('readCountLabel')}</p>
           </div>
-          <button onClick={() => void share()} className="group">
-            <p className="flex items-center justify-center gap-1 font-display text-lg font-semibold text-ink-900 group-hover:text-saffron-600">
-              <Icon name="share" size={13} />
-              {compactNumber(story.shareCount)}
+          <div>
+            <p className="flex items-center justify-center gap-1 font-display text-lg font-semibold text-ink-900">
+              <Icon name="heart" size={13} className="text-rose-400" />
+              {compactNumber(story.likeCount)}
             </p>
-            <p className="mt-0.5 text-[11px] text-ink-500">{t('share')}</p>
-          </button>
+            <p className="mt-0.5 text-[11px] text-ink-500">{t('storyTotalLikes')}</p>
+          </div>
+          <div>
+            <p className="font-display text-lg font-semibold text-ink-900">{story.chapterCount}</p>
+            <p className="mt-0.5 text-[11px] text-ink-500">{t('storyTotalChapters')}</p>
+          </div>
         </div>
 
-        <div className={`mt-3 grid gap-2 ${canGift || needsReview ? 'grid-cols-2' : 'grid-cols-1'}`}>
-          <button
-            onClick={toggleLibrary}
-            className="flex items-center justify-center gap-2 rounded-xl border border-ink-300 py-2 text-sm font-semibold text-ink-800"
-          >
-            <Icon name="plus" size={16} /> {t('library')}
-          </button>
-          {canGift && (
+        <div className="mt-3 grid gap-2">
+          <div className="grid grid-cols-3 gap-2">
             <button
-              onClick={() => setGiftOpen(true)}
-              className="flex items-center justify-center gap-2 rounded-xl bg-gold-500/15 py-2 text-sm font-semibold text-gold-400"
+              onClick={startReading}
+              className="col-span-3 flex items-center justify-center gap-2 rounded-xl bg-saffron-500 py-2.5 text-sm font-semibold text-night-950"
             >
-              <Icon name="gift" size={16} /> {t('supportAuthor')}
+              <Icon name="book" size={16} />
+              {story.chapters.length > 0 && story.chapters[0]!.index > 1
+                ? t('storyContinueReading')
+                : t('storyStartReading')}
             </button>
-          )}
-          {needsReview && (
             <button
-              onClick={() => navigate(`/read/${story.id}/${firstChapter?.index ?? 1}?review=1`)}
-              className="flex items-center justify-center gap-2 rounded-xl border border-saffron-500/50 py-2 text-sm font-semibold text-saffron-600"
+              onClick={toggleLibrary}
+              disabled={busy}
+              aria-pressed={story.isSaved}
+              className={`flex items-center justify-center gap-2 rounded-xl border py-2 text-xs font-semibold ${
+                story.isSaved
+                  ? 'border-saffron-500/60 text-saffron-600'
+                  : 'border-ink-300 text-ink-800'
+              }`}
             >
-              <Icon name="star" size={16} /> {t('writeReview')}
+              <Icon name={story.isSaved ? 'check' : 'plus'} size={15} />
+              {story.isSaved ? t('storyInLibrary') : t('storyAddToLibrary')}
             </button>
+            <button
+              onClick={() => void share()}
+              className="flex items-center justify-center gap-2 rounded-xl border border-ink-300 py-2 text-xs font-semibold text-ink-800"
+            >
+              <Icon name="share" size={15} /> {t('share')}
+            </button>
+            <button
+              onClick={() => void follow()}
+              disabled={busy || isAuthor}
+              className={`flex items-center justify-center gap-2 rounded-xl border py-2 text-xs font-semibold ${
+                story.isFollowingAuthor
+                  ? 'border-ink-300 text-ink-700'
+                  : 'border-saffron-500/60 text-saffron-600'
+              }`}
+            >
+              <Icon name={story.isFollowingAuthor ? 'check' : 'plus'} size={15} />
+              {story.isFollowingAuthor ? t('following') : t('follow')}
+            </button>
+          </div>
+          {(canGift || needsReview) && (
+            <div className="grid grid-cols-2 gap-2">
+              {canGift && (
+                <button
+                  onClick={() => setGiftOpen(true)}
+                  className="flex items-center justify-center gap-2 rounded-xl bg-gold-500/15 py-2 text-sm font-semibold text-gold-400"
+                >
+                  <Icon name="gift" size={16} /> {t('supportAuthor')}
+                </button>
+              )}
+              {needsReview && (
+                <button
+                  onClick={() => navigate(`/read/${story.id}/${firstChapter?.index ?? 1}?review=1`)}
+                  className="flex items-center justify-center gap-2 rounded-xl border border-saffron-500/50 py-2 text-sm font-semibold text-saffron-600"
+                >
+                  <Icon name="star" size={16} /> {t('writeReview')}
+                </button>
+              )}
+            </div>
           )}
         </div>
         {needsReview && (
           <p className="mt-2 text-[11px] text-ink-500">{t('reviewFirst')}</p>
         )}
+        <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-500">
+          <span className="inline-flex items-center gap-1">
+            <Icon name="clock" size={11} />
+            {t('storyLastUpdated')} · {relativeDate(story.updatedAt)}
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Icon name="book" size={11} />
+            {story.chapterCount} {t('storyTotalChapters')}
+          </span>
+          {isAuthor && !isStoryReadable(story.status) && (
+            <span className="text-saffron-600">{t('storyStatusHint')}</span>
+          )}
+        </p>
       </section>
 
       <section className="card p-4 sm:p-5">

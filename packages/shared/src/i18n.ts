@@ -3,7 +3,7 @@
  * complete; the other Indian languages carry the core chrome (navigation,
  * section titles, primary actions) and fall back to English for the long tail.
  */
-import type { LanguageCode, Role } from './constants.js';
+import type { LanguageCode, Role, StoryStatus } from './constants.js';
 
 export const STRINGS = {
   hi: {
@@ -664,6 +664,27 @@ export const STRINGS = {
     readingTime: 'पढ़ने का समय',
     readCountLabel: 'बार पढ़ा गया',
     published: 'प्रकाशित',
+    storyStatusLabel: 'स्थिति',
+    storyStatusDraft: 'ड्राफ़्ट',
+    storyStatusOngoing: 'जारी',
+    storyStatusCompleted: 'पूरी हो गई',
+    storyStatusOnHold: 'रुकी हुई',
+    storyStatusDiscontinued: 'बंद कर दी गई',
+    storyStatusUnderReview: 'समीक्षा में',
+    storyStatusRemoved: 'हटा दी गई',
+    storyTotalChapters: 'कुल अध्याय',
+    storyTotalLikes: 'कुल पसंद',
+    storyLastUpdated: 'अंतिम अपडेट',
+    storyAddToLibrary: 'लाइब्रेरी में जोड़ें',
+    storyInLibrary: 'लाइब्रेरी में है',
+    storyLibraryAdded: 'लाइब्रेरी में जोड़ दी गई',
+    storyLibraryRemoved: 'लाइब्रेरी से हटा दी गई',
+    storyStartReading: 'पढ़ना शुरू करें',
+    storyContinueReading: 'पढ़ना जारी रखें',
+    savedStories: 'सहेजी गई कहानियाँ',
+    savedStoriesEmpty: 'अभी कोई कहानी सहेजी नहीं है — किसी कहानी के पेज से जोड़ें।',
+    storyStatusField: 'कहानी की स्थिति',
+    storyStatusHint: 'पाठक को यही स्थिति दिखती है। समीक्षा में और हटा दी गई स्थिति सिर्फ़ स्टाफ़ बदल सकता है।',
     summary: 'सारांश',
     showLess: 'कम दिखाएँ',
     showMore: 'और पढ़ें',
@@ -1990,6 +2011,27 @@ export const STRINGS = {
     readingTime: 'Reading time',
     readCountLabel: 'Times read',
     published: 'Published',
+    storyStatusLabel: 'Status',
+    storyStatusDraft: 'Draft',
+    storyStatusOngoing: 'Ongoing',
+    storyStatusCompleted: 'Completed',
+    storyStatusOnHold: 'On hold',
+    storyStatusDiscontinued: 'Discontinued',
+    storyStatusUnderReview: 'Under review',
+    storyStatusRemoved: 'Removed',
+    storyTotalChapters: 'Chapters',
+    storyTotalLikes: 'Likes',
+    storyLastUpdated: 'Last updated',
+    storyAddToLibrary: 'Add to library',
+    storyInLibrary: 'In your library',
+    storyLibraryAdded: 'Added to your library',
+    storyLibraryRemoved: 'Removed from your library',
+    storyStartReading: 'Start reading',
+    storyContinueReading: 'Continue reading',
+    savedStories: 'Saved stories',
+    savedStoriesEmpty: 'Nothing saved yet — add a story from its page.',
+    storyStatusField: 'Story status',
+    storyStatusHint: 'Readers see this status. Only staff can set Under review and Removed.',
     summary: 'Summary',
     showLess: 'Show less',
     showMore: 'Read more',
@@ -3134,6 +3176,22 @@ const ROLE_KEYS: Record<Role, StringKey> = {
 export function roleLabel(locale: string | undefined, role: string | null | undefined): string {
   const key = role ? ROLE_KEYS[role as Role] : undefined;
   return t(locale, key ?? 'roleReader');
+}
+
+const STORY_STATUS_KEYS: Record<StoryStatus, StringKey> = {
+  DRAFT: 'storyStatusDraft',
+  ONGOING: 'storyStatusOngoing',
+  COMPLETED: 'storyStatusCompleted',
+  ON_HOLD: 'storyStatusOnHold',
+  DISCONTINUED: 'storyStatusDiscontinued',
+  UNDER_REVIEW: 'storyStatusUnderReview',
+  REMOVED: 'storyStatusRemoved',
+};
+
+/** One place that turns a stored story status into a label in the reader's language. */
+export function storyStatusLabel(locale: string | undefined, status: string | null | undefined): string {
+  const key = status ? STORY_STATUS_KEYS[status as StoryStatus] : undefined;
+  return t(locale, key ?? 'storyStatusOngoing');
 }
 
 const FALLBACK_ORDER: Locale[] = ['en', 'hi'];

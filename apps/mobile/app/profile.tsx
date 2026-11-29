@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Share } from 'react-native';
-import { WRITER_BADGE, hasRole, roleLabel } from '@qisso/shared';
+import { WRITER_BADGE, hasRole, isStoryReadable, roleLabel } from '@qisso/shared';
 import type { MyProfileView, PostView, StorySummary } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
@@ -66,7 +66,7 @@ export default function ProfileScreen() {
     );
   }
 
-  const published = stories.filter((story) => story.status === 'PUBLISHED');
+  const published = stories.filter((story) => isStoryReadable(story.status));
   const isWriter = hasRole(user.role, ['WRITER', 'ADMIN']);
   const reads = isWriter ? (profile?.totalReads ?? 0) : (profile?.readStoryCount ?? 0);
   const coverWidth = phone ? 96 : 118;

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { adminModerationSchema, reportSchema } from '@qisso/shared';
+import { STORY_READABLE_STATUS, adminModerationSchema, reportSchema } from '@qisso/shared';
 import { audit, requireCapability } from '../lib/admin.js';
 import { prisma } from '../lib/db.js';
 import { badRequest, notFound } from '../lib/errors.js';
@@ -154,7 +154,7 @@ export async function moderationRoutes(app: FastifyInstance): Promise<void> {
     const [users, writers, stories, chapters, unlocks, coinsSpent, openReports] = await Promise.all([
       prisma.user.count(),
       prisma.user.count({ where: { role: 'WRITER' } }),
-      prisma.story.count({ where: { status: 'PUBLISHED' } }),
+      prisma.story.count({ where: { status: { in: [...STORY_READABLE_STATUS] } } }),
       prisma.chapter.count({ where: { status: 'PUBLISHED' } }),
       prisma.unlock.count(),
       prisma.authorEarning.aggregate({ _sum: { grossCoins: true } }),
@@ -175,7 +175,8 @@ export async function moderationRoutes(app: FastifyInstance): Promise<void> {
 
 async function hideTarget(targetType: string, targetId: string): Promise<void> {
   if (targetType === 'STORY') {
-    await prisma.story.update({ where: { id: targetId }, data: { status: 'ARCHIVED' } });
+    // A hidden story goes to REMOVED: invisible to readers, still auditable for staff.
+    await prisma.story.update({ where: { id: targetId }, data: { status: 'REMOVED' } });
     return;
   }
   if (targetType === 'CHAPTER') {

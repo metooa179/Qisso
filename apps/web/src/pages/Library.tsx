@@ -4,15 +4,18 @@ import { AdSlot } from '../components/AdSlot';
 import { EmptyState, Spinner } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { coverGradient, relativeDate } from '../lib/format';
+import { coverGradient, languageLabel, relativeDate } from '../lib/format';
+import { Cover } from '../components/Cover';
 import { usePrefs } from '../lib/prefs';
 
 type LibraryItem = Awaited<ReturnType<typeof api.library>>[number];
+type SavedStory = Awaited<ReturnType<typeof api.savedStories>>[number];
 
 export function Library() {
   const { user, loading: authLoading } = useAuth();
   const { t } = usePrefs();
   const [items, setItems] = useState<LibraryItem[]>([]);
+  const [saved, setSaved] = useState<SavedStory[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -21,9 +24,11 @@ export function Library() {
       setLoading(false);
       return;
     }
-    void api
-      .library()
-      .then(setItems)
+    void Promise.all([api.library(), api.savedStories()])
+      .then(([progress, shelf]) => {
+        setItems(progress);
+        setSaved(shelf);
+      })
       .catch((err: unknown) => setError(errorMessage(err)))
       .finally(() => setLoading(false));
   }, [user]);
@@ -53,10 +58,33 @@ export function Library() {
         <h1 className="mt-1 text-2xl font-semibold">{t('myLibrary')}</h1>
       </div>
 
+      {saved.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="font-display text-base font-semibold text-ink-900">{t('savedStories')}</h2>
+          <div className="no-scrollbar -mx-1 flex gap-3 overflow-x-auto px-1 pb-1">
+            {saved.map((story) => (
+              <Link
+                key={story.id}
+                to={`/story/${story.slug}`}
+                className="card w-[132px] shrink-0 overflow-hidden p-2 transition hover:border-saffron-500/40"
+              >
+                <Cover story={story} size="sm" />
+                <p className="mt-2 line-clamp-2 text-xs font-semibold leading-snug text-ink-900">
+                  {story.title}
+                </p>
+                <p className="mt-1 truncate text-[11px] text-ink-500">
+                  {story.author.displayName} · {languageLabel(story.language)}
+                </p>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
       {items.length === 0 ? (
         <EmptyState
-          title={t('libraryEmpty')}
-          hint={t('libraryEmptyHint')}
+          title={saved.length > 0 ? t('savedStories') : t('libraryEmpty')}
+          hint={saved.length > 0 ? t('savedStoriesEmpty') : t('libraryEmptyHint')}
           action={
             <Link to="/" className="btn-primary mt-2">
               {t('findStories')}

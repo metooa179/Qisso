@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Link, useLocalSearchParams } from 'expo-router';
-import { CHAPTER_ACCESS, type StoryDetail, type StorySummary } from '@qisso/shared';
+import {
+  CHAPTER_ACCESS,
+  isStoryReadable,
+  storyStatusLabel,
+  type StoryDetail,
+  type StorySummary,
+} from '@qisso/shared';
 import { api, errorMessage } from '../../src/api';
 import { BackBar, Page, useUnreadCount } from '../../src/shell';
 import { useAuth } from '../../src/auth';
@@ -17,7 +23,7 @@ const WORDS_PER_MINUTE = 220;
 export default function StoryScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const { user } = useAuth();
-  const { t } = usePrefs();
+  const { t, locale } = usePrefs();
   const unread = useUnreadCount();
   const [story, setStory] = useState<StoryDetail | null>(null);
   const [error, setError] = useState('');
@@ -122,6 +128,23 @@ export default function StoryScreen() {
     }
   }
 
+  /** Adds the story to the reader's shelf without opening it. */
+  async function toggleSaved() {
+    if (!user) {
+      Alert.alert(t('signIn'), t('storyAddToLibrary'));
+      return;
+    }
+    setBusy(true);
+    try {
+      const { saved } = await api.saveStory(story!.id);
+      setStory((current) => (current ? { ...current, isSaved: saved } : current));
+    } catch (err) {
+      Alert.alert(t('error'), errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function share() {
     try {
       await api.shareStory(story!.id, 'copy');
@@ -158,9 +181,9 @@ export default function StoryScreen() {
                   </Text>
                 ))}
                 <Text style={styles.chip}>{languageLabel(story.language)}</Text>
-                {story.status === 'PUBLISHED' ? (
-                  <Text style={[styles.chip, styles.chipLive]}>{t('published')}</Text>
-                ) : null}
+                <Text style={[styles.chip, styles.chipLive]}>
+                  {storyStatusLabel(locale, story.status)}
+                </Text>
               </View>
             </View>
           </View>
@@ -174,31 +197,50 @@ export default function StoryScreen() {
               <Text style={styles.statLabel}>({compactNumber(story.ratingCount)})</Text>
             </View>
             <View style={[styles.stat, styles.statDivider]}>
-              <Text style={styles.statValue}>{readTime}</Text>
-              <Text style={styles.statLabel}>{t('readingTime')}</Text>
-            </View>
-            <View style={[styles.stat, styles.statDivider]}>
               <Text style={styles.statValue}>{compactNumber(story.readCount)}</Text>
               <Text style={styles.statLabel}>{t('readCountLabel')}</Text>
             </View>
-            <Pressable style={[styles.stat, styles.statDivider]} onPress={() => void share()}>
-              <Text style={styles.statValue}>⤴ {compactNumber(story.shareCount)}</Text>
-              <Text style={styles.statLabel}>{t('share')}</Text>
-            </Pressable>
+            <View style={[styles.stat, styles.statDivider]}>
+              <Text style={styles.statValue}>{compactNumber(story.likeCount)}</Text>
+              <Text style={styles.statLabel}>{t('storyTotalLikes')}</Text>
+            </View>
+            <View style={[styles.stat, styles.statDivider]}>
+              <Text style={styles.statValue}>{story.chapterCount}</Text>
+              <Text style={styles.statLabel}>{t('storyTotalChapters')}</Text>
+            </View>
           </View>
 
+          <Text style={styles.metaLine}>
+            {readTime} · {t('storyLastUpdated')} {relativeDate(story.updatedAt)}
+          </Text>
+
+          <Link
+            href={{
+              pathname: '/read/[storyId]/[index]',
+              params: { storyId: story.id, index: String(startIndex) },
+            }}
+            asChild
+          >
+            <Pressable style={styles.readButton}>
+              <Text style={styles.readButtonText}>
+                {story.chapterCount > 0 ? t('storyStartReading') : t('chaptersComingSoon')}
+              </Text>
+            </Pressable>
+          </Link>
           <View style={styles.actionRow}>
-            <Link
-              href={{
-                pathname: '/read/[storyId]/[index]',
-                params: { storyId: story.id, index: String(startIndex) },
-              }}
-              asChild
+            <Pressable
+              onPress={() => void toggleSaved()}
+              disabled={busy}
+              accessibilityState={{ selected: story.isSaved }}
+              style={[styles.libraryButton, story.isSaved && styles.savedButton]}
             >
-              <Pressable style={styles.libraryButton}>
-                <Text style={styles.libraryButtonText}>+ {t('library')}</Text>
-              </Pressable>
-            </Link>
+              <Text style={[styles.libraryButtonText, story.isSaved && styles.savedButtonText]}>
+                {story.isSaved ? `✓ ${t('storyInLibrary')}` : `+ ${t('storyAddToLibrary')}`}
+              </Text>
+            </Pressable>
+            <Pressable style={styles.libraryButton} onPress={() => void share()}>
+              <Text style={styles.libraryButtonText}>⤴ {t('share')}</Text>
+            </Pressable>
             {canGift ? (
               <Pressable style={styles.giftButton} onPress={() => setGiftOpen(true)}>
                 <Text style={styles.giftButtonText}>🎁 {t('supportAuthor')}</Text>
@@ -427,6 +469,15 @@ const styles = StyleSheet.create({
   statDivider: { borderLeftWidth: 1, borderLeftColor: colors.line },
   statValue: { fontFamily: serif, fontSize: 15, fontWeight: '700', color: colors.text },
   statLabel: { fontSize: 11, color: colors.dim },
+  metaLine: { fontSize: 11, color: colors.dim },
+  readButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: space(2.5),
+    borderRadius: radius.md,
+    backgroundColor: colors.accent,
+  },
+  readButtonText: { fontSize: 15, fontWeight: '700', color: '#0b0f19' },
   actionRow: { flexDirection: 'row', gap: space(2) },
   libraryButton: {
     flex: 1,
@@ -437,7 +488,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.lineStrong,
   },
-  libraryButtonText: { fontSize: 14, fontWeight: '600', color: colors.text },
+  libraryButtonText: { fontSize: 13, fontWeight: '600', color: colors.text },
+  savedButton: { borderColor: 'rgba(20,184,208,0.6)' },
+  savedButtonText: { color: colors.accent },
   giftButton: {
     flex: 1,
     alignItems: 'center',

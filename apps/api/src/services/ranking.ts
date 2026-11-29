@@ -1,4 +1,4 @@
-import { rankForYou, type RankCandidate, type RankViewer } from '@qisso/shared';
+import { STORY_READABLE_STATUS, rankForYou, type RankCandidate, type RankViewer } from '@qisso/shared';
 import { prisma } from '../lib/db.js';
 import { toStorySummary } from '../lib/serialize.js';
 import { writerBadgesFor } from './writerBadge.js';
@@ -146,14 +146,14 @@ async function loadCandidates(
   const [inNetwork, outOfNetwork] = await Promise.all([
     followed.length > 0
       ? prisma.story.findMany({
-          where: { status: 'PUBLISHED', authorId: { in: followed } },
+          where: { status: { in: [...STORY_READABLE_STATUS] }, authorId: { in: followed } },
           include: storyInclude,
           orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
           take: IN_NETWORK_POOL,
         })
       : Promise.resolve([]),
     prisma.story.findMany({
-      where: { status: 'PUBLISHED', ...notOwn },
+      where: { status: { in: [...STORY_READABLE_STATUS] }, ...notOwn },
       include: storyInclude,
       orderBy: [{ readCount: 'desc' }, { likeCount: 'desc' }, { id: 'desc' }],
       take: OUT_OF_NETWORK_POOL,

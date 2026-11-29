@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import {
   KYC,
+  STORY_READABLE_STATUS,
   PAYOUT,
   hasRole,
   kycSchema,
@@ -263,7 +264,7 @@ export async function authorRoutes(app: FastifyInstance): Promise<void> {
     ] = await Promise.all([
       prisma.follow.count({ where: { followingId: auth.id, status: 'ACCEPTED' } }),
       prisma.follow.count({ where: { followerId: auth.id, status: 'ACCEPTED' } }),
-      prisma.story.count({ where: { authorId: auth.id, status: 'PUBLISHED' } }),
+      prisma.story.count({ where: { authorId: auth.id, status: { in: [...STORY_READABLE_STATUS] } } }),
       prisma.story.count({ where: { authorId: auth.id, status: 'DRAFT' } }),
       prisma.post.count({ where: { authorId: auth.id, deletedAt: null } }),
       prisma.story.aggregate({ where: { authorId: auth.id }, _sum: { readCount: true } }),

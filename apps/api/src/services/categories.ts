@@ -1,4 +1,5 @@
 import {
+  STORY_READABLE_STATUS,
   CATEGORIES,
   CATEGORY_GROUPS,
   type CategoryCatalogueView,
@@ -70,7 +71,7 @@ export async function categoryCatalogue(options: { includeInactive?: boolean } =
   const counts = await prisma.storyCategory.groupBy({
     by: ['slug'],
     _count: { slug: true },
-    where: { story: { status: 'PUBLISHED' } },
+    where: { story: { status: { in: [...STORY_READABLE_STATUS] } } },
   });
   const bySlug = new Map(counts.map((row) => [row.slug, row._count.slug]));
 

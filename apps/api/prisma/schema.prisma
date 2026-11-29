@@ -107,6 +107,7 @@ model User {
   emailTokens     EmailToken[]
   pushTokens      PushToken[]
   sessions        AuthSession[]
+  savedStories    SavedStory[]
 
   @@index([role])
 }
@@ -177,7 +178,9 @@ model Story {
   /// because discover filters, indexes and the reader's affinity read it alone.
   category           String
   coverUrl           String?
-  status             String    @default("DRAFT") // DRAFT | PUBLISHED | ARCHIVED
+  /// PRD §11 lifecycle: DRAFT | ONGOING | COMPLETED | ON_HOLD | DISCONTINUED |
+  /// UNDER_REVIEW | REMOVED. Only the middle four are readable by the public.
+  status             String    @default("DRAFT")
   /// Pre-publish review. APPROVED publishes immediately; PENDING waits for an admin.
   reviewStatus       String    @default("APPROVED") // APPROVED | PENDING | REJECTED
   reviewNote         String?
@@ -212,6 +215,7 @@ model Story {
   comments     Comment[]
   gifts        Gift[]
   progress     ReadProgress[]
+  saves        SavedStory[]
   translations StoryTranslation[]
   categories   StoryCategory[]
 
@@ -382,12 +386,12 @@ model CategoryFollow {
 }
 
 model Follow {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   followerId  String
   followingId String
   /// ACCEPTED edges count everywhere; a PENDING one is a request to a private profile.
-  status      String   @default("ACCEPTED") // ACCEPTED | PENDING
-  createdAt   DateTime @default(now())
+  status      String    @default("ACCEPTED") // ACCEPTED | PENDING
+  createdAt   DateTime  @default(now())
   respondedAt DateTime?
 
   follower  User @relation("Follower", fields: [followerId], references: [id], onDelete: Cascade)
@@ -641,6 +645,19 @@ model Kyc {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([status])
+}
+
+/// A reader's own shelf: "add to library" without implying they started reading.
+model SavedStory {
+  userId    String
+  storyId   String
+  createdAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@id([userId, storyId])
+  @@index([userId, createdAt])
 }
 
 model ReadProgress {
