@@ -1,0 +1,59 @@
+# PRD status
+
+Where each line of the [PRD](../कथा%20ऐप%20PRD%20(प्रोडक्ट%20रिक्वायरमेंट%20डॉक्यूमेंट).md) stands today.
+"Code complete" means the flow is implemented on every client and covered by the API test suite. It
+does not mean it has been run on a real phone against live Razorpay, Cashfree or AdMob accounts —
+that is what the PRD calls "असली फ़ोन पर जाँचना बाक़ी".
+
+## Feature table (§5)
+
+| PRD feature | Status | Where it lives |
+| --- | --- | --- |
+| ईमेल-पासवर्ड लॉगिन, पाठक/लेखक भूमिका | Code complete, tested | `apps/api/src/routes/auth.ts`, `apps/web/src/pages/Auth.tsx`, `apps/mobile/app/login.tsx` |
+| कहानी का एडिटर, ड्राफ़्ट, अध्याय प्रकाशन | Code complete, tested | `apps/api/src/routes/stories.ts`, `chapters.ts`, `apps/web/src/pages/StoryEditor.tsx`, `apps/mobile/app/write.tsx` |
+| रीडर: अक्षर का आकार, उजला/सेपिया/डार्क मोड | Code complete | `apps/web/src/pages/Reader.tsx`, `apps/mobile/app/read/[storyId]/[index].tsx` |
+| लाइक, रेटिंग, कमेंट, लेखक को फ़ॉलो | Code complete, tested | `apps/api/src/routes/engagement.ts`, `social.test.ts` |
+| खोज, भाषा (12) और श्रेणी (10) फ़िल्टर | Code complete, tested | `apps/api/src/services/ranking.ts`, `apps/api/src/routes/categories.ts`, `languages.test.ts` |
+| विज्ञापन (AdMob) | Code complete, test units | `apps/api/src/routes/ads.ts`, `apps/mobile/src/ads.native.tsx`, `apps/web/src/components/AdSlot.tsx` |
+| कॉइन: प्रीमियम अनलॉक, लेखक को भेंट | Code complete, tested | `apps/api/src/routes/commerce.ts`, `monetization.test.ts` |
+| कॉइन ख़रीदना (Razorpay) | Code complete, sandbox only | `apps/api/src/routes/commerce.ts`, `membership-payment.test.ts` |
+| KYC: PAN (ज़रूरी), आधार DigiLocker (वैकल्पिक) | Code complete, sandbox only | `apps/api/src/routes/authors.ts`, `platform-hardening.test.ts` |
+| लेखक की कमाई निकालना (बैंक/UPI) | Code complete; disbursement rail not connected | `apps/api/src/routes/authors.ts` (`/payouts`), `adminFinance.ts` (`/admin/payouts/:id/pay`), `payout-rail.test.ts` |
+| अनुवाद (एक भाषा से दूसरी में) | Code complete; provider key required | `apps/api/src/routes/stories.ts` (`/stories/:id/translate`), `translateConfigured()` |
+| शिकायत, मॉडरेशन, कॉपीराइट हटाने की व्यवस्था | Reports and admin review done; takedown workflow still open | `apps/api/src/routes/moderation.ts`, `apps/web/src/pages/Admin.tsx` |
+
+## PRD rows that moved since v0.1
+
+The PRD was written before this repository existed in its current shape. Four items it lists as
+"बाक़ी" now have code:
+
+1. **लेखक को भुगतान** — payout requests, bank/UPI accounts, name-match checks, TDS at 10% and 20%
+   without a verified PAN, and an admin release endpoint with a UTR. What is missing is the bank
+   API that actually moves money; `/admin/payouts/:id/pay` stops at `PROCESSING` until a rail and a
+   reference are supplied.
+2. **अनुवाद** — story and chapter translation, stored so readers never wait on the provider. Needs a
+   provider key (`translateConfigured()` reports whether one is set).
+3. **एडमिन पन्ना** — moderation queue, user 360, wallet corrections, audit trail, ad manager.
+4. **शिकायत** — reader reports with reasons, admin triage, audit entries.
+
+## Beyond the PRD
+
+The PRD describes a mobile-only product. This repository also ships:
+
+- **Web app** (`apps/web`) with the full writer and reader flows, used by the desktop shell.
+- **Desktop app** (`apps/desktop`) — Electron wrapper around the same web bundle.
+- **Ad Manager** — seven placements, per-placement formats and cadence, per-story writer switches,
+  rewarded unlock, app-open ads, network revenue import, writer earnings split.
+- **Qisso Premium** — paid membership with an ad-free session and a writer badge.
+- **Public profiles, "For you" feed, chat and support bot** — see `docs/API.md`.
+
+## Still open before launch
+
+| Item | Why it blocks |
+| --- | --- |
+| Real payout rail (bank/UPI disbursement) | Writers cannot be paid |
+| Store billing decision for coin packs | Razorpay inside Play/App Store builds risks rejection |
+| Production AdMob app and unit ids | Currently test ids; `docs/PLATFORMS.md` §3 |
+| Privacy policy, terms, grievance officer (IT Rules 2021) | Required to publish in India |
+| Device testing on real phones | Nothing has been through a physical iOS/Android run yet |
+| Content moderation staffing | Reports queue exists, people do not |

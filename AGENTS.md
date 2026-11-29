@@ -362,3 +362,157 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 - Web preview: `VITE_API_PROXY=http://127.0.0.1:4000 npm run preview -w @qisso/web -- --port 12002 --host 127.0.0.1`
 - Move the API port and remember to repoint the preview proxy if you move the API; a stale proxy shows up as HTTP 500 on `POST /api/*`.
 - Seeded logins use password `qisso12345` (`pathak@qisso.app` = READER/en, `lekhak@qisso.app` = WRITER/hi). API tests use their own `test.db` with `chatuser@example.com` / `password123`.
+
+## Three-shelf categories (`CATEGORIES_PER_STORY = 3`)
+- `Story.category` stays the denormalised primary shelf (rank 0); `StoryCategory` holds the ordered
+  three. Every write path validates the shared `storyCategories` schema, so the array arrives as
+  exactly three distinct slugs and `category` is always its first element.
+- The web picker (`components/CategoryPicker.tsx`) numbers the picks as they are made; the edit form
+  and create form both use it, and older stories with a single row still open fine.
+- Category and sticker names do not go through `t()`. They live in a module-level locale in
+  `lib/format.ts`, so anything that renders them must call `useLabelLocale()` to re-render when the
+  app language changes; the provider sets the locale in an effect, after the first paint.
+- `prisma/seed.ts` tops up existing demo stories to three categories on re-run (`topUpCategories`)
+  instead of skipping them, so a dev database seeded before this model catches up without a reset.
+
+## Shelf following (For you signal)
+- `CategoryFollow { userId, slug }` (`@@unique([userId, slug])`) records a reader's subscribed shelves.
+  It is separate from `Follow`, which stays author-to-author.
+- API: `GET /categories/following` returns `{ slugs }` in follow order; `POST /categories/:slug/follow`
+  toggles exactly like `POST /writers/:id/follow` (`{ following, followedCount }`) and 404s on a slug
+  missing from `CATEGORY_SLUGS`. Client methods: `api.followingCategories()` / `api.followCategory(slug)`.
+- Ranking: `packages/shared/ranking.ts` treats a story as matching when **any** of its three shelves is
+  followed (`matchesFollowedCategory`), adding `3` in the light ranker and
+  `AFFINITY_WEIGHTS.followedCategory` (0.6) in the heavy one. An explicit follow therefore outranks
+  inferred reading affinity, which is capped at 0.2. Read history also credits every shelf of a story,
+  not just the primary one — `RankCandidate.categories` is optional so older callers still work.
+- Web (`pages/Discover.tsx`): the "Your shelves" panel on the Categories tab lists follows with a ✕ to
+  unfollow; picking a shelf reveals a follow toggle beneath the chip row, and followed chips carry a ✓.
+  The For-you tab shows the same shelves as filter shortcuts. Mobile has a dedicated `/shelves` screen
+  (`apps/mobile/app/shelves.tsx`) and a shelf chip row on the home Discover list.
+
+## Public profiles (`/author/:id`)
+- `routes/profiles.ts` is the public face of an account and covers **readers as well as writers** —
+  the older `GET /writers/:id` 404s on readers, so it is not the right endpoint for follow lists.
+- Endpoints: `GET /users/:id` (counters, `isSelf`, `isFollowing`, `totalReads` over published stories),
+  `GET /users/:id/followers`, `GET /users/:id/following`, `GET /users/:id/stories`. Lists page with
+  the same opaque offset cursor as discover (`limit` ≤ 50, default 20). `?cursor=@@@` → 400.
+- Profile views expose only `cardSelect` fields: id, name, avatar, ticks, role, contentLocale, join date.
+  Email, phone, birth date and gender never leave the API; soft-deleted accounts 404 everywhere.
+- Follower/following rows carry `followerCount`, `storyCount`, `isFollowing` and `isSelf` so the list can
+  follow back in place. Counts are fetched with two `groupBy` queries per page, not one per row.
+- Following still goes through `POST /writers/:id/follow` (toggle); it works for any user id despite the
+  path name, and rejects self-follow with 409.
+- Web: `pages/AuthorProfile.tsx` at `/author/:id` with tabs रचनाएँ/फ़ॉलोअर्स/फ़ॉलोइंग stored in
+  `?tab=` so a list is linkable; the follower list is keyed on `followerCount` so following the person
+  refetches it. Own `/profile` counters link to `?tab=followers|following`. Author names in the story
+  page, feed posts and reader reviews link to the profile.
+- Mobile: `app/user/[id].tsx` (tabs as chips, infinite scroll) reached from the story screen's author card.
+- `api.userFollowers` / `api.userFollowing` must be called as methods — passing them around detaches
+  `this` and throws inside the request helper.
+
+## Premium gem (Qisso Premium)
+- A story is premium when it has at least one **published paid chapter**. `StorySummary.isPremium`
+  carries that as a derived boolean from `chapterCount > freeChapterCount` (set in
+  `lib/serialize.ts`), so nothing is tagged by hand and the gem appears/disappears on its own as
+  chapters are priced or drafted.
+- The mark is artwork only: the red gem, no label. Source is `scripts/assets/premium-diamond.svg`.
+  Web inlines it in `components/PremiumDiamond.tsx` (gradient ids are per-instance via `useId`, since
+  a list renders many at once); React Native loads the bitmaps
+  `apps/mobile/assets/premium-diamond{,@2x,@3x}.png` that `scripts/build-premium-diamond.py`
+  rasterises from the same SVG — re-run it after editing the art.
+- `Cover` reads `isPremium`, so every list built on a cover (home shelves, library, profile grids)
+  inherits the gem; the story page places it in the tag row.
+- The Qisso Premium shelf on Discover filters on `story.isPremium` rather than re-deriving the
+  counters; keep new code on the flag so the definition stays in one place.
+
+## Copy and plural rules (web + mobile + shared i18n)
+- `t()` in `packages/shared/src/i18n.ts` treats any key listed in `COUNT_VARS` as a count string: when the
+  count is exactly 1 and a `<key>One` entry exists, that entry wins. So a count string needs two entries —
+  `reviews: '{count} reviews'` plus `reviewsOne: 'review'` — in **both** the `hi` and `en` blocks. Keep the
+  `{count}` placeholder in the singular key when the number should still print (`'{count} review'`).
+- Callers must pass the count: `t('reviews', { count })`. Passing a pre-formatted string skips the singular
+  branch and is the usual way plurals regress.
+- Prefer one noun key over per-screen variants (e.g. `seasonsAvailable`, `wTxCount`); duplicate keys in a
+  locale block break the TS build with TS1117.
+- Numeric slots that may be empty render an em dash (`—`), never `0` or `0.0` — see `StoryCard` and the
+  profile grid. Ratings go through `toFixed(1)` on every surface.
+- Primary page actions use `btn-accent` (theme accent, teal by default); the coral gradient is reserved for
+  destructive/urgent states, not for "Get it"/"Subscribe".
+- Floating bottom bars (`Discover` resume card, story page read bar) sit at `bottom-[72px]` to clear the
+  mobile tab bar, drop to `md:bottom-4` on desktop, and carry `pr-32` below `md` so the Meera FAB never
+  covers their CTA. Pages that host one reserve bottom space (`pb-*`) so the last card can still be read.
+- Payout/KYC status enums never print raw (`REQUESTED`, `VERIFIED`); map them through `PAYOUT_STATUS` /
+  `KYC_LABEL` (web `pages/Wallet.tsx`, mobile `app/wallet.tsx`). A rejected payout is `wPayoutRejected`,
+  not "in progress".
+
+## Building a test APK (Android)
+- Toolchain that works here: JDK 21 (`/usr/lib/jvm/java-21-openjdk-amd64`), Android SDK at `~/android-sdk`
+  (platform-tools, `platforms;android-35`, `build-tools;35.0.0`). `apps/mobile/android/` is prebuild output
+  and is gitignored.
+- `cd apps/mobile && npx expo prebuild --platform android --no-install`, then in `android/`:
+  `./gradlew assembleRelease` (release signs with the debug keystore, so it installs without extra setup —
+  fine for testing, not for Play).
+- The Kotlin plugin on the build classpath is 1.9.24 while the root `kotlinVersion` default is 1.9.25, which
+  breaks `expo-modules-core` Compose resolution; set `android.kotlinVersion=1.9.24` in `android/gradle.properties`.
+- A bare release ships **no** embedded expo config, so `extra.apiUrl` never reaches `Constants.expoConfig`.
+  Pass the backend in at bundle time: `EXPO_PUBLIC_API_URL=https://…/api ./gradlew assembleRelease`
+  (`src/api.ts` reads that first). Verify with `strings <apk>/assets/index.android.bundle | grep <host>`.
+- Build only `arm64-v8a` (`reactNativeArchitectures=arm64-v8a`). The new architecture needs the NDK, so
+  local test builds set `"newArchEnabled": false` temporarily — revert `app.json` afterwards.
+- CORS: the API reflects the caller's origin (`CORS_ORIGIN=*` default), but any Vite server in
+  front of it must run with `cors: false`. Vite answers every `OPTIONS` itself when its own CORS is
+  on, which swallows the API's `Access-Control-Allow-Origin` and makes cross-origin callers (Expo web,
+  the APK's dev tooling) fail preflight even though the API is configured correctly.
+- Mobile UI is a port of the web design, not a separate style: `apps/mobile/src/theme.ts` holds the
+  same night palette tokens (`bg`/`surface`/`line`/`accent`/`gold`…), `src/ui.tsx` the shared kit
+  (Cover, Field, SegTabs, SectionHeader, pill Button), and `src/shell.tsx` the chrome — sticky
+  `AppHeader` with brand/bell/search/coin/locale/avatar, a desktop pill nav, a phone `TabBar`, and
+  `Page` which centres content on a 1152px column. Every screen renders inside `Page`; new screens
+  must too, otherwise the layout drifts. Breakpoints live in `useBreakpoint()` (phone < 640, wide ≥ 900).
+- `apps/mobile/app/_layout.tsx` hides the native Stack headers and injects the web chrome
+  (dark canvas, hidden scrollbars) so the app looks the same in the browser as on device.
+- Cover art is `expo-linear-gradient` duotones keyed off the story id — the same palette as the web
+  `coverGradient()`, so a story has one identity on both clients.
+- The browser build of the mobile app loads no Indic face on its own, so Devanagari rendered as tofu
+  boxes in Expo web. `app/_layout.tsx` injects the same Google Fonts link the web app uses and forces
+  `'Noto Sans Devanagari'` on text nodes (react-native-web writes a system-only stack inline, hence
+  `!important`); `serif` on web already names `'Noto Serif Devanagari'`. Native builds use the OS font
+  and need none of this. No emoji as UI: they render as boxes on systems without an emoji font —
+  `MeeraFace` is drawn from views for that reason.
+- "For you" never includes the reader's own stories, including the thin-catalogue fallback: the feed
+  answers "what next", so `forYouFeed` passes `ownAuthorId` to both the ranked and fallback pools.
+
+## Ad Manager (placements, units, writer switches)
+- One taxonomy for every client: `AD_PLACEMENTS` in `packages/shared/src/constants.ts`
+  (`home-feed`, `explore`, `category`, `story-details`, `chapter-end`, `rewarded`, `app-open`) and
+  `AD_FORMATS` (`banner`, `native`, `interstitial`, `rewarded`, `app-open`). Adding a placement means
+  touching that array, `AD_PLACEMENT_META` in `apps/api/src/services/ads.ts` (formats + default
+  cadence), and the i18n `placement*` keys; nothing else enumerates placements by hand.
+- `GET /ads/config` is public and returns settings, networks, placements and enabled units. Clients
+  read it through `useAdConfig()` (`apps/web/src/lib/adConfig.ts`, `apps/mobile/src/adConfig.ts`) and
+  decide cadence with `everyN`. A placement with no live unit falls back to the house creative.
+- `/ads/event` is the only beacon; it drops events for a disabled placement, a disallowed format, an
+  ad-free viewer or a writer who switched ads off, and answers `{ status: 'skipped', reason }`. Map
+  that reason to copy with `adReason()` rather than inventing strings at the call site.
+- Writer controls: `PATCH /stories/:id/ads` (`adsEnabled`, `rewardedAdsEnabled`) and
+  `PATCH /chapters/:id/ads` (`adEligible`). Chapter eligibility rides on `ChapterSummary`, so list
+  endpoints already carry it.
+- Money: `/admin/ads/revenue` imports provider-reported revenue per network/day/country — the platform
+  never estimates earnings. `/me/ad-earnings` pro-rates that total by the writer's share of
+  impressions, because the provider cannot attribute revenue per story.
+- `apps/api/test/ad-manager.test.ts` covers config, admin writes, impression gating, units, revenue
+  split and reward eligibility. `resetDb()` also clears the `Ad*` tables, otherwise one test's admin
+  write leaks into the next.
+
+## Platform builds (web, Android, iOS, desktop)
+- `docs/PLATFORMS.md` is the release guide; `docs/PRD-STATUS.md` maps the PRD to code.
+- `npm run build:all` = shared + API + web + `expo export -p web`. CI runs the same three builds plus
+  the API suite; native builds need EAS credentials and never run on a fork PR.
+- The icon is generated, not drawn: `npm run icon` writes `apps/mobile/assets/{icon,adaptive-icon,splash-icon}.png`,
+  `apps/desktop/assets/icon.png` and `apps/web/public/icon.png` from `scripts/build-app-icon.mjs`
+  (pngjs, no fonts). Change the geometry there and rerun instead of editing PNGs.
+- `apps/mobile/app.json` is the only source of truth for native config; `apps/mobile/android/` and
+  `ios/` are prebuild output and gitignored. The AdMob `iosAppId` is still Google's sample id.
+- `expo-splash-screen` is a real dependency because the splash lives in its plugin config; the
+  top-level `splash` key is deprecated and ignored.

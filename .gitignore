@@ -28,3 +28,8 @@ web-build/
 apps/api/uploads/
 # Production dumps written by docker-compose.prod.yml / scripts/backup.sh
 backups/
+
+# Expo prebuild output
+apps/mobile/android/
+apps/mobile/ios/
+apps/mobile/*.apk

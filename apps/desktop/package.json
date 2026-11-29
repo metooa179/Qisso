@@ -19,15 +19,29 @@
   "build": {
     "appId": "app.qisso.desktop",
     "productName": "Qisso",
-    "files": ["src/**/*"],
+    "files": [
+      "src/**/*"
+    ],
     "extraResources": [
       {
         "from": "../web/dist",
         "to": "web"
       }
     ],
-    "mac": { "target": "dmg", "category": "public.app-category.books" },
-    "win": { "target": "nsis" },
-    "linux": { "target": ["AppImage", "deb"], "category": "Office" }
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.books"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Office"
+    },
+    "icon": "assets/icon.png"
   }
 }

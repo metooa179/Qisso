@@ -33,5 +33,11 @@ jobs:
       - name: API tests
         run: npm test
 
+      - name: Build API
+        run: npm run build -w @qisso/api
+
       - name: Build web
         run: npm run build -w @qisso/web
+
+      - name: Export the mobile app for the browser
+        run: npm run export:web -w @qisso/mobile

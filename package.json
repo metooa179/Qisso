@@ -12,6 +12,10 @@
   },
   "scripts": {
     "build": "npm run build -w @qisso/shared && npm run build -w @qisso/api && npm run build -w @qisso/web",
+    "build:mobile-web": "npm run export:web -w @qisso/mobile",
+    "build:desktop": "npm run build -w @qisso/web && npm run package -w @qisso/desktop",
+    "build:all": "npm run build && npm run build:mobile-web",
+    "icon": "node scripts/build-app-icon.mjs",
     "dev:api": "npm run dev -w @qisso/api",
     "dev:web": "npm run dev -w @qisso/web",
     "dev:mobile": "npm run start -w @qisso/mobile",

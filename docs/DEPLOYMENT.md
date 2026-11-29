@@ -148,11 +148,11 @@ verify those receipts server-side. Decide this before submitting, not after revi
 ```bash
 npm run build -w @qisso/web
 npm run package -w @qisso/desktop # electron-builder → dmg / nsis / AppImage
+```
 
 The shell loads the bundled web build, so rebuild it with the production `VITE_API_URL` first.
 Sign the Windows installer and notarise the macOS build, otherwise Gatekeeper and SmartScreen block
-the download for ordinary users.
-```
+the download for ordinary users. Per-platform release steps live in [PLATFORMS.md](PLATFORMS.md).
 
 The packaged app loads the web bundle from `resources/web`, so build the web app first. The renderer
 runs with `contextIsolation`, `sandbox` and no Node integration.

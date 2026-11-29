@@ -37,6 +37,9 @@ npm run dev:mobile                # Expo dev server (press i / a / w)
 npm run dev:desktop               # Electron against the Vite dev server
 ```
 
+Release builds for each store, including the iOS and desktop steps that need signing, are in
+[docs/PLATFORMS.md](docs/PLATFORMS.md).
+
 Demo accounts created by the seed:
 
 | Role | Email | Password |
@@ -54,23 +57,33 @@ Demo accounts created by the seed:
 - Premium chapters: body is withheld server-side until the reader unlocks it; 70/30 author split.
 - Gifts (5/10/50 coins), author earnings summary, PAN KYC with encryption and hash-pepper checks.
 - Payout requests with bank details, moderation reports and admin stats.
-- Ads: in-list slot every 6 stories, chapter-end banner, interstitial every 3 chapters (3 min gap).
+- Ad Manager: seven placements (home feed, explore, category, story details, chapter end, rewarded,
+  app open), per-placement formats and cadence, per-story and per-chapter writer switches, rewarded
+  unlock, network revenue import and a writer earnings split.
+- Machine translation of stories and chapters, stored server-side so readers never wait.
+- Author payouts: bank/UPI accounts, name-match checks, TDS, admin release with a UTR.
+- Qisso Premium membership with an ad-free session, and public writer profiles.
 
-Not built yet, per the PRD: real author payouts (bank/UPI disbursement), translation between
-languages, and the full copyright takedown workflow.
+Not built yet: the bank rail that actually moves payout money, the copyright takedown workflow, and
+store billing for coin packs. [docs/PRD-STATUS.md](docs/PRD-STATUS.md) tracks every PRD line.
 
 ## Scripts
 
 | Command | What it does |
 | --- | --- |
 | `npm run build` | Builds shared, API and web |
-| `npm test` | API test suite (vitest, 44 tests) |
+| `npm run build:all` | Above, plus the mobile app exported for the browser |
+| `npm run build:desktop` | Web build + Electron installers (dmg / nsis / AppImage) |
+| `npm test` | API test suite (vitest, 268 tests) |
+| `npm run icon` | Regenerates the app icon for mobile, desktop and web |
 | `npm run typecheck` | Typecheck every workspace |
 | `npm run db:push` / `db:seed` | Sync schema / load demo data |
 | `npm run dev:api` / `dev:web` | Local development servers |
 
 ## Documentation
 
+- [docs/PLATFORMS.md](docs/PLATFORMS.md) — building and shipping web, Android, iOS and desktop.
+- [docs/PRD-STATUS.md](docs/PRD-STATUS.md) — the PRD, feature by feature, with honest status.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — data model, request flow, money invariants.
 - [docs/API.md](docs/API.md) — every endpoint, auth requirement and error code.
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — moving from SQLite to Postgres, secrets, payments.

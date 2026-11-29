@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 118" role="img" aria-label="Qisso Premium">
+  <defs>
+    <linearGradient id="gTable" x1="31" y1="20" x2="97" y2="40" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff7d85"/>
+      <stop offset=".35" stop-color="#ff2d3a"/>
+      <stop offset=".75" stop-color="#c60e1b"/>
+      <stop offset="1" stop-color="#8e0711"/>
+    </linearGradient>
+    <linearGradient id="gCrownL" x1="8" y1="46" x2="49" y2="12" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6d030a"/>
+      <stop offset=".5" stop-color="#d8111e"/>
+      <stop offset="1" stop-color="#ff6b73"/>
+    </linearGradient>
+    <linearGradient id="gCrownR" x1="120" y1="46" x2="79" y2="12" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5f0209"/>
+      <stop offset=".5" stop-color="#b60c18"/>
+      <stop offset="1" stop-color="#ff4450"/>
+    </linearGradient>
+    <linearGradient id="gTop" x1="40" y1="12" x2="88" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff6872"/>
+      <stop offset=".5" stop-color="#cf0f1c"/>
+      <stop offset="1" stop-color="#7d050e"/>
+    </linearGradient>
+    <linearGradient id="gPavC" x1="64" y1="48" x2="64" y2="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff4a55"/>
+      <stop offset=".5" stop-color="#ff2836"/>
+      <stop offset="1" stop-color="#7a0509"/>
+    </linearGradient>
+    <linearGradient id="gPavM" x1="0" y1="48" x2="0" y2="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f01a28"/>
+      <stop offset=".5" stop-color="#c00e1b"/>
+      <stop offset="1" stop-color="#5b0308"/>
+    </linearGradient>
+    <linearGradient id="gPavO" x1="0" y1="46" x2="0" y2="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#b60c18"/>
+      <stop offset=".5" stop-color="#83060e"/>
+      <stop offset="1" stop-color="#3d0105"/>
+    </linearGradient>
+    <linearGradient id="hiA" x1="0" y1="0" x2=".85" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".95"/>
+      <stop offset=".5" stop-color="#ffe2e4" stop-opacity=".4"/>
+      <stop offset="1" stop-color="#ff9aa1" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="hiB" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".7"/>
+      <stop offset=".6" stop-color="#ffc6cb" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#ff9aa1" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <g stroke="#ffd6da" stroke-opacity=".3" stroke-width=".5" stroke-linejoin="round">
+    <polygon points="40,12 88,12 79,20 49,20" fill="url(#gTop)"/>
+    <polygon points="49,20 79,20 97,40 31,40" fill="url(#gTable)"/>
+    <polygon points="40,12 49,20 31,40" fill="url(#gCrownL)"/>
+    <polygon points="88,12 79,20 97,40" fill="url(#gCrownR)"/>
+    <polygon points="40,12 31,40 8,46" fill="url(#gCrownL)"/>
+    <polygon points="88,12 97,40 120,46" fill="url(#gCrownR)"/>
+    <polygon points="31,40 32,47 8,46" fill="#8a0610"/>
+    <polygon points="31,40 48,48 32,47" fill="#c00d19"/>
+    <polygon points="31,40 64,48 48,48" fill="#ff4c57"/>
+    <polygon points="31,40 97,40 64,48" fill="#a30b16"/>
+    <polygon points="97,40 80,48 64,48" fill="#ff3b47"/>
+    <polygon points="97,40 96,47 80,48" fill="#c50e1a"/>
+    <polygon points="97,40 120,46 96,47" fill="#84060e"/>
+    <polygon points="8,46 32,47 64,110" fill="url(#gPavO)"/>
+    <polygon points="32,47 48,48 64,110" fill="url(#gPavM)"/>
+    <polygon points="48,48 64,48 64,110" fill="url(#gPavC)"/>
+    <polygon points="64,48 80,48 64,110" fill="url(#gPavC)"/>
+    <polygon points="80,48 96,47 64,110" fill="url(#gPavM)"/>
+    <polygon points="96,47 120,46 64,110" fill="url(#gPavO)"/>
+  </g>
+
+  <g>
+    <polygon points="49,20 68,20 58,33 42,33" fill="url(#hiA)"/>
+    <polygon points="79,20 90,26 92,34 70,32" fill="#ffffff" opacity=".16"/>
+    <polygon points="40,12 49,20 42,31" fill="url(#hiA)" opacity=".85"/>
+    <polygon points="88,12 80,18 93,23" fill="#ffffff" opacity=".28"/>
+    <polygon points="63,48 72,51 65,100" fill="url(#hiB)" opacity=".55"/>
+    <polygon points="61,48 54,52 62,88" fill="url(#hiB)" opacity=".25"/>
+    <polygon points="33,48 45,49 61,92" fill="url(#hiB)" opacity=".16"/>
+    <polygon points="95,48 84,49 68,92" fill="url(#hiB)" opacity=".12"/>
+    <polygon points="33,41 52,41 61,46 35,45" fill="#ffffff" opacity=".2"/>
+    <polygon points="10,46 24,47 58,90" fill="#ffd7da" opacity=".12"/>
+  </g>
+
+  <g fill="none" stroke="#fff1f2" stroke-opacity=".7" stroke-width=".9" stroke-linejoin="round">
+    <polygon points="40,12 88,12 120,46 64,110 8,46"/>
+    <polygon points="49,20 79,20 97,40 31,40"/>
+  </g>
+  <g fill="none" stroke="#ffa9b0" stroke-opacity=".38" stroke-width=".45">
+    <path d="M40 12 49 20 31 40M88 12 79 20 97 40M49 20 97 40M79 20 31 40M8 46 31 40M120 46 97 40"/>
+    <path d="M8 46 32 47 48 48 64 48 80 48 96 47 120 46"/>
+    <path d="M32 47 64 110M48 48 64 110M64 48 64 110M80 48 64 110M96 47 64 110"/>
+  </g>
+</svg>
