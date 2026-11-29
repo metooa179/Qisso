@@ -5,20 +5,25 @@
  */
 
 export const LANGUAGES = [
-  { code: 'hi', label: 'हिन्दी', english: 'Hindi' },
-  { code: 'en', label: 'English', english: 'English' },
-  { code: 'mr', label: 'मराठी', english: 'Marathi' },
-  { code: 'bn', label: 'বাংলা', english: 'Bengali' },
-  { code: 'ta', label: 'தமிழ்', english: 'Tamil' },
-  { code: 'te', label: 'తెలుగు', english: 'Telugu' },
-  { code: 'kn', label: 'ಕನ್ನಡ', english: 'Kannada' },
-  { code: 'ml', label: 'മലയാളം', english: 'Malayalam' },
-  { code: 'gu', label: 'ગુજરાતી', english: 'Gujarati' },
-  { code: 'pa', label: 'ਪੰਜਾਬੀ', english: 'Punjabi' },
-  { code: 'or', label: 'ଓଡ଼ିଆ', english: 'Odia' },
-  { code: 'ur', label: 'اردو', english: 'Urdu' },
-  { code: 'as', label: 'অসমীয়া', english: 'Assamese' },
-  { code: 'sa', label: 'संस्कृतम्', english: 'Sanskrit' },
+  { code: 'hi', label: 'हिन्दी', english: 'Hindi', rtl: false },
+  { code: 'en', label: 'English', english: 'English', rtl: false },
+  { code: 'ur', label: 'اردو', english: 'Urdu', rtl: true },
+  { code: 'bn', label: 'বাংলা', english: 'Bengali', rtl: false },
+  { code: 'mr', label: 'मराठी', english: 'Marathi', rtl: false },
+  { code: 'gu', label: 'ગુજરાતી', english: 'Gujarati', rtl: false },
+  { code: 'pa', label: 'ਪੰਜਾਬੀ', english: 'Punjabi', rtl: false },
+  { code: 'ta', label: 'தமிழ்', english: 'Tamil', rtl: false },
+  { code: 'te', label: 'తెలుగు', english: 'Telugu', rtl: false },
+  { code: 'kn', label: 'ಕನ್ನಡ', english: 'Kannada', rtl: false },
+  { code: 'ml', label: 'മലയാളം', english: 'Malayalam', rtl: false },
+  { code: 'or', label: 'ଓଡ଼ିଆ', english: 'Odia', rtl: false },
+  { code: 'as', label: 'অসমীয়া', english: 'Assamese', rtl: false },
+  { code: 'ne', label: 'नेपाली', english: 'Nepali', rtl: false },
+  { code: 'es', label: 'Español', english: 'Spanish', rtl: false },
+  { code: 'fr', label: 'Français', english: 'French', rtl: false },
+  { code: 'ar', label: 'العربية', english: 'Arabic', rtl: true },
+  { code: 'pt', label: 'Português', english: 'Portuguese', rtl: false },
+  { code: 'sa', label: 'संस्कृतम्', english: 'Sanskrit', rtl: false },
 ] as const;
 
 export type LanguageCode = (typeof LANGUAGES)[number]['code'];
@@ -42,22 +47,29 @@ export const DEFAULT_LOCALE = 'en' as const;
 
 /**
  * Rachana language: what a story is written in and what a reader browses by.
- * Hindi, English and ten more — Assamese and Sanskrit stay in `LANGUAGES` so old
- * stories still render, but they are not offered for new writing.
+ * The PRD's eighteen. Sanskrit stays in `LANGUAGES` so old stories still render,
+ * but it is not offered for new writing; an admin can add more through
+ * `/admin/languages`, and every picker reads that list.
  */
 export const CONTENT_LANGUAGE_CODES = [
   'hi',
   'en',
+  'ur',
   'bn',
-  'gu',
-  'kn',
-  'ml',
   'mr',
-  'or',
+  'gu',
   'pa',
   'ta',
   'te',
-  'ur',
+  'kn',
+  'ml',
+  'or',
+  'as',
+  'ne',
+  'es',
+  'fr',
+  'ar',
+  'pt',
 ] as const;
 
 export type ContentLocale = (typeof CONTENT_LANGUAGE_CODES)[number];
@@ -70,6 +82,13 @@ export const CONTENT_LANGUAGES = CONTENT_LANGUAGE_CODES.map((code) => ({
   ...LANGUAGE_BY_CODE[code],
   code,
 }));
+
+/** Right-to-left scripts need `dir`/`textAlign` flipped wherever text is laid out. */
+export function isRtlLanguage(code: string | null | undefined): boolean {
+  if (!code) return false;
+  const entry = (LANGUAGE_BY_CODE as Record<string, { rtl?: boolean } | undefined>)[code];
+  return entry?.rtl ?? false;
+}
 
 export function isContentLocale(value: string | null | undefined): value is ContentLocale {
   return Boolean(value && (CONTENT_LANGUAGE_CODES as readonly string[]).includes(value));

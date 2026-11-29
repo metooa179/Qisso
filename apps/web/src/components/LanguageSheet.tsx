@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
-import { CONTENT_LANGUAGES, SYSTEM_LANGUAGES } from '@qisso/shared';
+import { SYSTEM_LANGUAGES } from '@qisso/shared';
 import { Icon } from './Icon';
+import { useContentLanguages } from '../lib/languages';
 import { usePrefs } from '../lib/prefs';
 
 const OPEN_EVENT = 'qisso:language-open';
@@ -19,12 +20,13 @@ export function useLanguageSheetShortcut(onOpen: () => void) {
 
 /**
  * Two picks in one sheet: the interface speaks only Hindi and English, while
- * stories travel across twelve languages. They are styled apart on purpose —
- * pills for the app, oval cards for the writing — so nobody mistakes one
- * choice for the other.
+ * stories travel across every language the server offers. They are styled apart
+ * on purpose — pills for the app, oval cards for the writing — so nobody
+ * mistakes one choice for the other.
  */
 export function LanguageSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { locale, setLocale, contentLocale, setContentLocale, t } = usePrefs();
+  const contentLanguages = useContentLanguages();
 
   useEffect(() => {
     if (!open) return;
@@ -84,7 +86,7 @@ export function LanguageSheet({ open, onClose }: { open: boolean; onClose: () =>
         <p className="mt-6 text-center text-sm text-ink-700">{t('chooseContentLanguage')}</p>
 
         <div className="mt-3 grid grid-cols-2 gap-3">
-          {CONTENT_LANGUAGES.map((language) => {
+          {contentLanguages.map((language) => {
             const active = contentLocale === language.code;
             return (
               <button

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ApiError, LANGUAGES, SYSTEM_LANGUAGES } from '@qisso/shared';
+import { ApiError, SYSTEM_LANGUAGES } from '@qisso/shared';
 import { Icon } from '../components/Icon';
 import { MeeraAvatar } from '../components/SupportBot';
 import { Alert } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
+import { useContentLanguages } from '../lib/languages';
 import { useAuth } from '../lib/auth';
 import { usePrefs } from '../lib/prefs';
 
@@ -18,6 +19,7 @@ type Step = 'welcome' | 'phone' | 'otp' | 'email';
 export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup' }) {
   const { signIn, signUp, adoptSession, user, sessionExpired, clearSessionExpired } = useAuth();
   const { locale, setLocale, t } = usePrefs();
+  const contentLanguages = useContentLanguages();
   const navigate = useNavigate();
   // Signing in always lands on the homepage, whatever page sent the reader here.
   const HOME = '/';
@@ -115,7 +117,9 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
           <p className="font-display text-lg font-semibold sm:text-xl lg:text-3xl">{t('appName')}</p>
           <p className="mt-1 text-[11px] text-white/80 sm:text-xs lg:text-sm">{t('tagline')}</p>
           <p className="mt-1 hidden text-[11px] text-white/55 sm:block">
-            {LANGUAGES.length} {t('languagesCount', { count: LANGUAGES.length })} · {t('storiesCount')} · {t('readFree')}
+            {contentLanguages.length}{' '}
+            {t('languagesCount', { count: contentLanguages.length })} · {t('storiesCount')} ·{' '}
+            {t('readFree')}
           </p>
         </div>
       </div>

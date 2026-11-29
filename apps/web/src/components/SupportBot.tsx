@@ -60,11 +60,12 @@ export function MeeraAvatar({ size = 36 }: { size?: number }) {
   );
 }
 
-function readBotLocale(fallback: BotLocale): BotLocale {
+function readBotLocale(fallback: string): BotLocale {
   const stored = localStorage.getItem(BOT_LOCALE_KEY);
-  return BOT_LANGUAGES.some((language) => language.code === stored)
-    ? (stored as BotLocale)
-    : fallback;
+  const candidate = stored ?? fallback;
+  return BOT_LANGUAGES.some((language) => language.code === candidate)
+    ? (candidate as BotLocale)
+    : 'en';
 }
 
 export function SupportBot() {
@@ -93,7 +94,7 @@ export function SupportBot() {
   // Until the reader picks a language for Meera herself, she follows the writing language.
   useEffect(() => {
     if (localStorage.getItem(BOT_LOCALE_KEY)) return;
-    setBotLocale(contentLocale);
+    setBotLocale(readBotLocale(contentLocale));
   }, [contentLocale]);
 
   useEffect(() => {

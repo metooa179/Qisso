@@ -878,3 +878,22 @@ model Broadcast {
 
   @@index([createdAt])
 }
+
+/// The language catalogue. Seeded from `@qisso/shared` on first use, then owned by
+/// the admin panel so a new language does not need a release.
+model Language {
+  code      String   @id
+  label     String
+  english   String
+  /// Right-to-left script (Urdu, Arabic); the reader flips its layout on this.
+  rtl       Boolean  @default(false)
+  /// Whether writers may file a story in it. Sanskrit stays readable but not offered.
+  content   Boolean  @default(true)
+  /// Off hides the language from every picker without deleting its stories.
+  enabled   Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([enabled, sortOrder])
+}

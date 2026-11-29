@@ -1,6 +1,7 @@
 import { CHAPTER_ACCESS, COIN_PACKS } from '@qisso/shared';
 import { prisma } from '../src/lib/db.js';
 import { encrypt, hashPassword } from '../src/lib/crypto.js';
+import { ensureLanguages } from '../src/services/languages.js';
 
 const PASSWORD = 'qisso12345';
 /* The paywall only bites after chapter ten, so the first demo story is long
@@ -154,6 +155,9 @@ async function topUpCategories(storyId: string, slugs: string[]): Promise<void> 
 
 async function main(): Promise<void> {
   console.log('Seeding Qisso…');
+
+  // The catalogue every picker and filter reads; admins extend it later.
+  await ensureLanguages();
 
   for (const pack of COIN_PACKS) {
     await prisma.coinPack.upsert({

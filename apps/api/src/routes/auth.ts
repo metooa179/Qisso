@@ -17,6 +17,7 @@ import {
   updateProfileSchema,
 } from '@qisso/shared';
 import { config } from '../config.js';
+import { assertContentLanguage } from '../services/languages.js';
 import {
   decrypt,
   encrypt,
@@ -59,6 +60,8 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
       const existing = await prisma.user.findUnique({ where: { email } });
       if (existing) throw conflict('email_taken', 'This email is already registered');
+
+      await assertContentLanguage(input.contentLocale);
 
       const role = config.superAdminEmails.includes(email)
         ? 'SUPER_ADMIN'
@@ -447,6 +450,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   app.patch('/me', async (req) => {
     const auth = await app.authenticate(req);
     const input = parse(updateProfileSchema, req.body);
+    if (input.contentLocale) await assertContentLanguage(input.contentLocale);
     const user = await prisma.user.update({
       where: { id: auth.id },
       data: {

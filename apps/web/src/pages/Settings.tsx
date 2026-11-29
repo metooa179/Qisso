@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CATEGORIES, CONTENT_LANGUAGES, SYSTEM_LANGUAGES, isStaff, roleLabel } from '@qisso/shared';
+import { CATEGORIES, SYSTEM_LANGUAGES, isStaff, roleLabel } from '@qisso/shared';
 import { openLanguageSheet } from '../components/LanguageSheet';
 import { Icon, type IconName } from '../components/Icon';
 import { Avatar, EmptyState } from '../components/UI';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { categoryLabel, useLabelLocale } from '../lib/format';
+import { useContentLanguages } from '../lib/languages';
 import { THEMES, usePrefs } from '../lib/prefs';
 import { useReaderSettings, type ReaderTheme } from '../lib/reader-settings';
 
@@ -38,6 +39,7 @@ export function Settings() {
   const { user, signOut, refresh } = useAuth();
   const { settings, setTheme } = useReaderSettings();
   const { theme, setTheme: setAppTheme, locale, contentLocale, t } = usePrefs();
+  const contentLanguages = useContentLanguages();
   useLabelLocale();
   const navigate = useNavigate();
   const [prefs, setPrefs] = useState<Prefs>(readPrefs);
@@ -86,7 +88,7 @@ export function Settings() {
       icon: 'globe',
       onClick: openLanguageSheet,
       hint: `${SYSTEM_LANGUAGES.find((language) => language.code === locale)?.label ?? locale} · ${
-        CONTENT_LANGUAGES.find((language) => language.code === contentLocale)?.label ?? contentLocale
+        contentLanguages.find((language) => language.code === contentLocale)?.label ?? contentLocale
       }`,
     },
     {
@@ -235,7 +237,7 @@ export function Settings() {
           >
             <span className="text-sm text-ink-700">{t('contentLanguage')}</span>
             <span className="flex items-center gap-1.5 text-sm font-semibold text-ink-900">
-              {CONTENT_LANGUAGES.find((language) => language.code === contentLocale)?.label ??
+              {contentLanguages.find((language) => language.code === contentLocale)?.label ??
                 contentLocale}
               <Icon name="chevronRight" size={14} className="text-ink-400" />
             </span>

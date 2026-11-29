@@ -3,14 +3,13 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   CATEGORIES_PER_STORY,
   CHAPTER_ACCESS,
-  CONTENT_LANGUAGES,
   ECONOMY,
-  type LanguageCode,
   type StoryDetail,
 } from '@qisso/shared';
 import { Icon } from '../components/Icon';
 import { Alert, Button, Field, Spinner, TextArea } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
+import { useContentLanguages } from '../lib/languages';
 import { CategoryPicker } from '../components/CategoryPicker';
 import { useAuth } from '../lib/auth';
 import { usePrefs } from '../lib/prefs';
@@ -30,11 +29,12 @@ export function StoryEditor() {
   const navigate = useNavigate();
   const { user, loading: authLoading, refresh } = useAuth();
   const { t, contentLocale } = usePrefs();
+  const contentLanguages = useContentLanguages();
 
   const [meta, setMeta] = useState<{
     title: string;
     description: string;
-    language: LanguageCode;
+    language: string;
     categories: string[];
     coverUrl: string;
   }>({
@@ -280,7 +280,7 @@ export function StoryEditor() {
                 setMeta({ ...meta, language: event.target.value as typeof meta.language })
               }
             >
-              {CONTENT_LANGUAGES.map((language) => (
+              {contentLanguages.map((language) => (
                 <option key={language.code} value={language.code}>
                   {language.label}
                 </option>
@@ -357,7 +357,7 @@ export function StoryEditor() {
                 setMeta({ ...meta, language: event.target.value as typeof meta.language })
               }
             >
-              {CONTENT_LANGUAGES.map((language) => (
+              {contentLanguages.map((language) => (
                 <option key={language.code} value={language.code}>
                   {language.label}
                 </option>

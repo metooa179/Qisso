@@ -1,9 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
-  isContentLocale,
   isLocale,
   t as translate,
-  type ContentLocale,
   type Locale,
   type StringKey,
   type StringVars,
@@ -43,8 +41,8 @@ interface PrefsValue {
   locale: Locale;
   setLocale: (locale: Locale) => void;
   /** Rachana language: what the reader writes and reads stories in. */
-  contentLocale: ContentLocale;
-  setContentLocale: (locale: ContentLocale) => void;
+  contentLocale: string;
+  setContentLocale: (locale: string) => void;
   t: (key: StringKey, vars?: StringVars) => string;
   rtl: boolean;
 }
@@ -61,16 +59,15 @@ function readLocale(): Locale {
   return isLocale(stored) ? stored : DEFAULT_LOCALE;
 }
 
-function readContentLocale(): ContentLocale {
-  const stored = localStorage.getItem(CONTENT_LOCALE_KEY);
-  return isContentLocale(stored) ? stored : DEFAULT_LOCALE;
+function readContentLocale(): string {
+  return localStorage.getItem(CONTENT_LOCALE_KEY) || DEFAULT_LOCALE;
 }
 
 export function PrefsProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const [theme, setThemeState] = useState<AppTheme>(readTheme);
   const [locale, setLocaleState] = useState<Locale>(readLocale);
-  const [contentLocale, setContentLocaleState] = useState<ContentLocale>(readContentLocale);
+  const [contentLocale, setContentLocaleState] = useState<string>(readContentLocale);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -86,7 +83,7 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (localStorage.getItem(CONTENT_LOCALE_CHOSEN_KEY)) return;
-    if (isContentLocale(user?.contentLocale)) setContentLocaleState(user.contentLocale);
+    if (user?.contentLocale) setContentLocaleState(user.contentLocale);
   }, [user?.contentLocale]);
 
   useEffect(() => {
@@ -109,7 +106,7 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
   );
 
   const setContentLocale = useCallback(
-    (next: ContentLocale) => {
+    (next: string) => {
       localStorage.setItem(CONTENT_LOCALE_CHOSEN_KEY, '1');
       localStorage.setItem(CONTENT_LOCALE_KEY, next);
       setContentLocaleState(next);

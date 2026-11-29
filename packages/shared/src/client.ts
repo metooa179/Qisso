@@ -50,6 +50,8 @@ import type {
   CommentView,
   EarningsSummary,
   KycView,
+  LanguageCatalogueView,
+  LanguageView,
   MyProfileView,
   Paginated,
   PaymentOrderView,
@@ -557,6 +559,33 @@ export class QissoClient {
 
   adConfig() {
     return this.request<AdConfig>('GET', '/ads/config');
+  }
+
+  /** Interface languages plus the writing catalogue, as the server currently has them. */
+  languages() {
+    return this.request<LanguageCatalogueView>('GET', '/languages');
+  }
+
+  adminLanguages() {
+    return this.request<LanguageView[]>('GET', '/admin/languages');
+  }
+
+  adminAddLanguage(input: {
+    code: string;
+    label: string;
+    english: string;
+    rtl?: boolean;
+    content?: boolean;
+    enabled?: boolean;
+  }) {
+    return this.request<LanguageView>('POST', '/admin/languages', input);
+  }
+
+  adminUpdateLanguage(
+    code: string,
+    input: { label?: string; english?: string; rtl?: boolean; content?: boolean; enabled?: boolean },
+  ) {
+    return this.request<LanguageView>('PATCH', `/admin/languages/${code}`, input);
   }
 
   recordAdEvent(input: {

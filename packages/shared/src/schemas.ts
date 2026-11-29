@@ -3,7 +3,6 @@ import {
   CATEGORIES_PER_STORY,
   CATEGORY_SLUGS,
   BOT_LOCALES,
-  LANGUAGE_CODES,
   SYSTEM_LOCALES,
   MESSAGE_PRIVACY,
   ROLES,
@@ -13,7 +12,16 @@ import {
   TICK_TIERS,
 } from './constants.js';
 
-const language = z.enum(LANGUAGE_CODES as [string, ...string[]]);
+/**
+ * A language code, not a fixed enum: the catalogue lives in the database so an
+ * admin can add one. Routes check the code against that catalogue before writing.
+ */
+const language = z
+  .string()
+  .trim()
+  .min(2)
+  .max(12)
+  .regex(/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/, 'unknown language code');
 const systemLanguage = z.enum(SYSTEM_LOCALES as [string, ...string[]]);
 const category = z.enum(CATEGORY_SLUGS as [string, ...string[]]);
 
@@ -33,7 +41,7 @@ export const registerSchema = z.object({
   role: z.enum(['READER', 'WRITER', 'CREATOR']).default('READER'),
   /** Interface language — Hindi or English only. */
   locale: systemLanguage.default('en'),
-  /** Rachana language — any of the 14 catalogue languages. */
+  /** Rachana language — any language the catalogue offers for writing. */
   contentLocale: language.default('en'),
 });
 

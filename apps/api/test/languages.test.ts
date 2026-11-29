@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { BOT_LANGUAGES, CONTENT_LANGUAGES, SYSTEM_LANGUAGES } from '@qisso/shared';
+import {
+  BOT_LANGUAGES,
+  CONTENT_LANGUAGES,
+  SYSTEM_LANGUAGES,
+  isRtlLanguage,
+} from '@qisso/shared';
 import { prisma } from '../src/lib/db.js';
 import { makeApp, registerUser, resetDb } from './helpers.js';
 
@@ -22,17 +27,41 @@ describe('language options', () => {
     expect(SYSTEM_LANGUAGES.map((language) => language.code)).toEqual(['hi', 'en']);
   });
 
-  it('offers Hindi, English and ten more as the rachana language', () => {
-    expect(CONTENT_LANGUAGES).toHaveLength(12);
-    expect(CONTENT_LANGUAGES.slice(0, 2).map((language) => language.code)).toEqual(['hi', 'en']);
+  it('offers the PRD\'s eighteen languages as the rachana language', () => {
+    expect(CONTENT_LANGUAGES.map((language) => language.code)).toEqual([
+      'hi',
+      'en',
+      'ur',
+      'bn',
+      'mr',
+      'gu',
+      'pa',
+      'ta',
+      'te',
+      'kn',
+      'ml',
+      'or',
+      'as',
+      'ne',
+      'es',
+      'fr',
+      'ar',
+      'pt',
+    ]);
     for (const language of SYSTEM_LANGUAGES) {
       expect(CONTENT_LANGUAGES.some((entry) => entry.code === language.code)).toBe(true);
     }
-    expect(CONTENT_LANGUAGES.map((language) => language.code)).not.toContain('as');
     expect(CONTENT_LANGUAGES.map((language) => language.code)).not.toContain('sa');
   });
 
-  it('gives the bot the same twelve languages as the writing picker', () => {
+  it('marks the right-to-left scripts so readers can flip the layout', () => {
+    expect(isRtlLanguage('ur')).toBe(true);
+    expect(isRtlLanguage('ar')).toBe(true);
+    expect(isRtlLanguage('hi')).toBe(false);
+    expect(isRtlLanguage('es')).toBe(false);
+  });
+
+  it('gives the bot the same eighteen languages as the writing picker', () => {
     expect(BOT_LANGUAGES.map((language) => language.code)).toEqual(
       CONTENT_LANGUAGES.map((language) => language.code),
     );
@@ -121,7 +150,7 @@ describe('account languages', () => {
     });
 
     expect(patched.statusCode).toBe(400);
-    expect(patched.json().error.code).toBe('validation_failed');
+    expect(patched.json().error.code).toBe('unknown_language');
   });
 
   it('defaults both languages for accounts created without them', async () => {

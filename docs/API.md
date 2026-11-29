@@ -29,6 +29,19 @@ Errors always look like:
 | GET | `/me/export` | user | DPDP portability: account, stories, chapters, comments, earnings as JSON |
 | POST | `/me/delete` | user | `{ password, confirm: 'DELETE' }`; scrubs identifiers, keeps tax records |
 
+## Languages
+
+| Method | Path | Auth | Notes |
+| --- | --- | --- | --- |
+| GET | `/languages` | — | `{ system, content }` — interface pair plus the enabled writing catalogue |
+| GET | `/admin/languages` | `SYSTEM` | Every row, disabled ones included |
+| POST | `/admin/languages` | `SYSTEM` | `{ code, label, english, rtl?, content?, enabled? }`; `language_exists` on a duplicate |
+| PATCH | `/admin/languages/:code` | `SYSTEM` | Any of `{ label, english, rtl, content, enabled }`; `language_in_use` while stories use it |
+
+The catalogue is data: clients read `GET /languages` instead of shipping the constant list, so an
+admin-added code reaches every picker on the next load. Register, `PATCH /me` and story writes
+validate against it — an unknown or switched-off code is `400 unknown_language`.
+
 ## Stories and chapters
 
 | Method | Path | Auth | Notes |

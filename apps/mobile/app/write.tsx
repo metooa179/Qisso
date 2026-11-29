@@ -13,8 +13,6 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import {
   CATEGORIES,
   CATEGORIES_PER_STORY,
-  DEFAULT_LOCALE,
-  LANGUAGES,
   type EarningsSummary,
   type StoryAdSettings,
   type StorySummary,
@@ -23,6 +21,7 @@ import {
 import { api, errorMessage } from '../src/api';
 import { Page, useUnreadCount } from '../src/shell';
 import { useAuth } from '../src/auth';
+import { useContentLanguages } from '../src/languages';
 import { usePrefs } from '../src/prefs';
 import { categoryLabel, coinRupees, relativeDate } from '../src/format';
 import { Button, Card, Chip, Empty, ErrorNote, Loading } from '../src/ui';
@@ -30,7 +29,8 @@ import { colors, radius, serif, space, type } from '../src/theme';
 
 export default function WriteScreen() {
   const { user, loading: authLoading } = useAuth();
-  const { t } = usePrefs();
+  const { t, contentLocale } = usePrefs();
+  const contentLanguages = useContentLanguages();
   const unread = useUnreadCount();
   const router = useRouter();
   const [stories, setStories] = useState<StorySummary[]>([]);
@@ -50,7 +50,7 @@ export default function WriteScreen() {
   }>({
     title: '',
     description: '',
-    language: DEFAULT_LOCALE,
+    language: contentLocale,
     categories: [],
   });
   const [chapterFor, setChapterFor] = useState<string | null>(null);
@@ -133,7 +133,7 @@ export default function WriteScreen() {
     setBusy(true);
     try {
       await api.createStory({ ...form });
-      setForm({ title: '', description: '', language: DEFAULT_LOCALE, categories: [] });
+      setForm({ title: '', description: '', language: contentLocale, categories: [] });
       setCreating(false);
       await load();
       Alert.alert(t('storyCreated'), t('storyCreatedHint'));
@@ -216,7 +216,7 @@ export default function WriteScreen() {
             style={[styles.input, { minHeight: 80, textAlignVertical: 'top' }]}
           />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space(2) }}>
-            {LANGUAGES.map((language) => (
+            {contentLanguages.map((language) => (
               <Chip
                 key={language.code}
                 label={language.label}

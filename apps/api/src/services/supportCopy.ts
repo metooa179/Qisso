@@ -600,6 +600,305 @@ export const BOT_SCRIPTS: Record<BotLocale, BotScript> = {
     },
   },
 
+  as: {
+    greeting: 'নমস্কাৰ! মই মীৰা — Qissoৰ সহায়িকা। কইন, প্ৰিমিয়াম অধ্যায়, সদস্যতা বা গোপনীয়তা, যিকোনো সোধক।',
+    fallback:
+      'ইয়াৰ উত্তৰ মোৰ ওচৰত নাই। তলত এটা বিষয় বাছনি কৰক, বা সহায় দললৈ লিখক — আমি ২৪ ঘণ্টাত উত্তৰ দিওঁ।',
+    questions: {
+      coins: 'কইন কেনেকৈ কিনিব?',
+      unlock: 'প্ৰিমিয়াম অধ্যায় কেনেকৈ খুলিব?',
+      refund: 'ভুল কটাৰ ৰিফাণ্ড কেনেকৈ পাম?',
+      payout: 'লেখকৰ উপাৰ্জন কেতিয়া ওলাব?',
+      kyc: 'KYCত কি লাগে?',
+      premium: 'প্ৰিমিয়ামত কি পাম?',
+      account: 'নাম বা পাছৱৰ্ড কেনেকৈ সলনি কৰিব?',
+      publish: 'গল্প কেনেকৈ প্ৰকাশ কৰিব?',
+      copyright: 'কপিৰাইটৰ অভিযোগ কেনেকৈ কৰিব?',
+      membership: 'সদস্যতাত কি পাম?',
+      privacy: 'বাৰ্তাৰ গোপনীয়তা কেনেকৈ সলনি কৰিব?',
+    },
+    replies: {
+      coins:
+        'কইন মানিবেগৰ পৰা কিনা হয়। পেক: {packs}। UPI বা কাৰ্ডেৰে পৰিশোধ কৰক, কইন তৎক্ষণাত যোগ হয়।',
+      unlock:
+        'প্ৰিমিয়াম অধ্যায়ত “আনলক” টিপক। মূল্য লেখকে ঠিক কৰে (0 ৰ পৰা {maxPrice} কইন)। এবাৰ কটাৰ পিছত অধ্যায় সদায় খোলা থাকে।',
+      refund:
+        'পৰিশোধ তালিকাৰ পৰা অৰ্ডাৰ আইডি লৈ সহায় টিকট পঠিয়াওক। দলে ৪৮ ঘণ্টাত পৰীক্ষা কৰি ভুল কটা কইন ঘূৰাই দিয়ে।',
+      payout:
+        'প্ৰতিটো খৰচৰ {share}% লেখকে পায়। KYC (PAN) সম্পূৰ্ণ হ’লে ৩–৫ কৰ্মদিৱসত বেংকত পৰিশোধ।',
+      kyc: 'PAN আৱশ্যক, DigiLockerৰ জৰিয়তে আধাৰ ঐচ্ছিক। PAN এনক্ৰিপ্ট থাকে, কেৱল শেষৰ ৪টা অংক দেখা যায়।',
+      premium:
+        'প্ৰিমিয়ামত বিজ্ঞাপন আঁতৰি যায় আৰু বাছনি কৰা অধ্যায় আগতে পোৱা যায়। কইন বেলেগ — সদস্যতাই অধ্যায় নুখোলে।',
+      account: 'ছেটিংছ → একাউণ্টত নাম, ভাষা, ছবি আৰু পাছৱৰ্ড সলনি কৰিব পাৰি।',
+      publish:
+        'লিখক → নতুন গল্প → শিৰোনাম, ভাষা আৰু শ্ৰেণী বাছনি কৰক। অধ্যায় যোগ কৰি প্ৰকাশ কৰক; ড্ৰাফ্ট লুকাই থাকে।',
+      copyright:
+        'গল্পৰ পৃষ্ঠাৰ পৰা ৰিপৰ্ট কৰক বা grievance@qisso.app লৈ লিখক। অভিযোগ ৭২ ঘণ্টাত চোৱা হয়।',
+      membership:
+        'ছিলভাৰ ₹99, গোল্ড ₹249, ডায়মণ্ড ₹499 মাহিলী — প্ৰতিটোৰ সৈতে টিক। ডায়মণ্ডত মাহে ১০০ কইনও।',
+      privacy:
+        'ছেটিংছ → গোপনীয়তাত বাছনি কৰক আপোনাক কোনে বাৰ্তা পঠিয়াব পাৰে। নিজৰ পঠিওৱা বাৰ্তা যিকোনো সময়ত মচিব পাৰে।',
+      greeting: 'নমস্কাৰ! মই মীৰা, Qissoৰ সহায়িকা। কইন, অধ্যায়, সদস্যতা বা গোপনীয়তা — যিকোনো সোধক।',
+    },
+    actions: {
+      wallet: 'মানিবেগ খোলক',
+      write: 'লেখক ডেস্ক',
+      settings: 'ছেটিংছ',
+      membership: 'সদস্যতা চাওক',
+      support: 'সহায় দললৈ লিখক',
+    },
+  },
+
+  ne: {
+    greeting: 'नमस्ते! म मीरा हुँ — Qisso की सहायक। सिक्का, प्रिमियम अध्याय, सदस्यता वा गोपनीयता, जे पनि सोध्नुहोस्।',
+    fallback:
+      'यसको उत्तर मसँग छैन। तल कुनै विषय छान्नुहोस्, वा सहायता टोलीलाई लेख्नुहोस् — हामी २४ घण्टाभित्र जवाफ दिन्छौँ।',
+    questions: {
+      coins: 'सिक्का कसरी किन्ने?',
+      unlock: 'प्रिमियम अध्याय कसरी खुल्छ?',
+      refund: 'गलत कटौतीको रिफन्ड कसरी पाउने?',
+      payout: 'लेखकको कमाइ कहिले निस्कन्छ?',
+      kyc: 'KYC मा के चाहिन्छ?',
+      premium: 'प्रिमियममा के पाइन्छ?',
+      account: 'नाम वा पासवर्ड कसरी बदल्ने?',
+      publish: 'कथा कसरी प्रकाशित गर्ने?',
+      copyright: 'प्रतिलिपि अधिकारको उजुरी कसरी गर्ने?',
+      membership: 'सदस्यतामा के पाइन्छ?',
+      privacy: 'सन्देशको गोपनीयता कसरी बदल्ने?',
+    },
+    replies: {
+      coins:
+        'सिक्का वालेटबाट किनिन्छ। प्याक: {packs}। UPI वा कार्डबाट तिर्नुहोस्, सिक्का तुरुन्तै थपिन्छ।',
+      unlock:
+        'प्रिमियम अध्यायमा “अनलक” थिच्नुहोस्। मूल्य लेखकले तोक्छ (0 देखि {maxPrice} सिक्का)। एक पटक कटेपछि अध्याय सधैँ खुला रहन्छ।',
+      refund:
+        'भुक्तानी सूचीबाट अर्डर आईडी लिएर सहायता टिकट पठाउनुहोस्। टोलीले ४८ घण्टामा जाँच गरी गलत कटौतीका सिक्का फिर्ता गर्छ।',
+      payout:
+        'हरेक खर्चको {share}% लेखकले पाउँछ। KYC (PAN) पूरा भएपछि ३–५ कार्यदिनमा बैंकमा भुक्तानी।',
+      kyc: 'PAN अनिवार्य, DigiLocker बाट नागरिकता वैकल्पिक। PAN इन्क्रिप्ट रहन्छ, अन्तिम ४ अंक मात्र देखिन्छ।',
+      premium:
+        'प्रिमियममा विज्ञापन हट्छ र छानिएका अध्याय पहिले पाइन्छ। सिक्का छुट्टै हुन् — सदस्यताले अध्याय खोल्दैन।',
+      account: 'सेटिङ → खातामा नाम, भाषा, तस्बिर र पासवर्ड बदल्न सकिन्छ।',
+      publish:
+        'लेख्नुहोस् → नयाँ कथा → शीर्षक, भाषा र श्रेणी छान्नुहोस्। अध्याय थपेर प्रकाशित गर्नुहोस्; ड्राफ्ट लुकेको रहन्छ।',
+      copyright:
+        'कथा पृष्ठबाट रिपोर्ट गर्नुहोस् वा grievance@qisso.app मा लेख्नुहोस्। उजुरी ७२ घण्टामा हेरिन्छ।',
+      membership:
+        'सिल्भर ₹99, गोल्ड ₹249, डायमण्ड ₹499 प्रतिमहिना — सबैसँग टिक। डायमण्डमा हरेक महिना १०० सिक्का पनि।',
+      privacy:
+        'सेटिङ → गोपनीयतामा तपाईंलाई कसले सन्देश पठाउन सक्छ छान्नुहोस्। आफ्नो पठाएको सन्देश जहिले पनि मेट्न सक्नुहुन्छ।',
+      greeting: 'नमस्ते! म मीरा, Qisso की सहायक। सिक्का, अध्याय, सदस्यता वा गोपनीयता — जे पनि सोध्नुहोस्।',
+    },
+    actions: {
+      wallet: 'वालेट खोल्नुहोस्',
+      write: 'लेखक डेस्क',
+      settings: 'सेटिङ',
+      membership: 'सदस्यता हेर्नुहोस्',
+      support: 'सहायता टोलीलाई लेख्नुहोस्',
+    },
+  },
+
+  es: {
+    greeting:
+      '¡Hola! Soy Meera, la asistente de Qisso. Pregúntame por monedas, capítulos premium, membresía o privacidad.',
+    fallback:
+      'Todavía no tengo esa respuesta. Elige un tema abajo o escribe al equipo de soporte: respondemos en 24 horas.',
+    questions: {
+      coins: '¿Cómo compro monedas?',
+      unlock: '¿Cómo desbloqueo un capítulo premium?',
+      refund: '¿Cómo consigo el reembolso de un cobro erróneo?',
+      payout: '¿Cuándo cobran los autores?',
+      kyc: '¿Qué necesita el KYC?',
+      premium: '¿Qué incluye premium?',
+      account: '¿Cómo cambio mi nombre o contraseña?',
+      publish: '¿Cómo publico una historia?',
+      copyright: '¿Cómo denuncio una infracción de derechos?',
+      membership: '¿Qué incluyen las membresías?',
+      privacy: '¿Cómo cambio la privacidad de mis mensajes?',
+    },
+    replies: {
+      coins:
+        'Las monedas se compran en la cartera. Paquetes: {packs}. Paga con UPI o tarjeta y las monedas llegan al instante.',
+      unlock:
+        'Pulsa “Desbloquear” en un capítulo premium. El autor fija el precio (de 0 a {maxPrice} monedas) y, una vez cobrado, el capítulo es tuyo para siempre.',
+      refund:
+        'Envía un ticket con el id del pedido que aparece en tu actividad de pagos. El equipo lo revisa en 48 horas y devuelve las monedas del cobro erróneo.',
+      payout:
+        'Cada autor gana el {share}% de las monedas gastadas. Con el KYC (PAN) completo, el pago llega a tu banco en 3–5 días hábiles.',
+      kyc: 'El PAN es obligatorio; el Aadhaar por DigiLocker es opcional. El PAN queda cifrado: solo se ven los últimos cuatro dígitos.',
+      premium:
+        'Premium quita los anuncios y abre capítulos seleccionados antes. Las monedas son aparte: una membresía nunca desbloquea capítulos.',
+      account: 'Ajustes → Cuenta te deja cambiar nombre, idioma, avatar y contraseña.',
+      publish:
+        'Escribe → nueva historia → título, idioma y categoría. Añade un capítulo y publica; el borrador queda oculto hasta entonces.',
+      copyright:
+        'Denuncia desde la página de la historia o escribe a grievance@qisso.app. Las denuncias se revisan en 72 horas.',
+      membership:
+        'Plata ₹99, Oro ₹249 y Diamante ₹499 al mes, cada una con su tick. Diamante además suma 100 monedas cada mes.',
+      privacy:
+        'Ajustes → Privacidad decide quién puede escribirte: todos, solo seguidores o nadie. Puedes borrar tus mensajes cuando quieras.',
+      greeting:
+        '¡Hola! Soy Meera, la asistente de Qisso. Pregúntame por monedas, capítulos, membresía o privacidad.',
+    },
+    actions: {
+      wallet: 'Abrir cartera',
+      write: 'Mesa de autor',
+      settings: 'Ajustes',
+      membership: 'Ver membresías',
+      support: 'Escribir a soporte',
+    },
+  },
+
+  fr: {
+    greeting:
+      'Bonjour ! Je suis Meera, l’assistante de Qisso. Posez-moi vos questions sur les pièces, les chapitres premium, l’abonnement ou la confidentialité.',
+    fallback:
+      'Je n’ai pas encore cette réponse. Choisissez un sujet ci-dessous ou écrivez à l’équipe support : nous répondons sous 24 heures.',
+    questions: {
+      coins: 'Comment acheter des pièces ?',
+      unlock: 'Comment débloquer un chapitre premium ?',
+      refund: 'Comment obtenir le remboursement d’un débit erroné ?',
+      payout: 'Quand les auteurs sont-ils payés ?',
+      kyc: 'Que faut-il pour le KYC ?',
+      premium: 'Que comprend premium ?',
+      account: 'Comment changer mon nom ou mon mot de passe ?',
+      publish: 'Comment publier une histoire ?',
+      copyright: 'Comment signaler une atteinte au droit d’auteur ?',
+      membership: 'Que comprennent les abonnements ?',
+      privacy: 'Comment changer la confidentialité des messages ?',
+    },
+    replies: {
+      coins:
+        'Les pièces s’achètent depuis le portefeuille. Packs : {packs}. Payez par UPI ou carte, les pièces arrivent aussitôt.',
+      unlock:
+        'Appuyez sur « Débloquer » sur un chapitre premium. L’auteur fixe le prix (de 0 à {maxPrice} pièces) et, une fois débité, le chapitre reste à vous.',
+      refund:
+        'Envoyez un ticket avec l’identifiant de commande visible dans votre activité de paiement. L’équipe vérifie sous 48 heures et rend les pièces du débit erroné.',
+      payout:
+        'Les auteurs touchent {share}% de chaque pièce dépensée. Une fois le KYC (PAN) terminé, le virement arrive sous 3 à 5 jours ouvrés.',
+      kyc: 'Le PAN est obligatoire, Aadhaar via DigiLocker est facultatif. Le PAN reste chiffré : seuls les quatre derniers chiffres s’affichent.',
+      premium:
+        'Premium supprime les publicités et ouvre certains chapitres en avance. Les pièces restent à part : un abonnement ne débloque jamais un chapitre.',
+      account: 'Réglages → Compte permet de changer nom, langue, avatar et mot de passe.',
+      publish:
+        'Écrire → nouvelle histoire → titre, langue, catégorie. Ajoutez un chapitre puis publiez ; le brouillon reste masqué avant cela.',
+      copyright:
+        'Signalez depuis la page de l’histoire ou écrivez à grievance@qisso.app. Les signalements sont examinés sous 72 heures.',
+      membership:
+        'Argent ₹99, Or ₹249 et Diamant ₹499 par mois, chacune avec son tick. Diamant ajoute aussi 100 pièces chaque mois.',
+      privacy:
+        'Réglages → Confidentialité décide qui peut vous écrire : tout le monde, vos abonnés ou personne. Vous pouvez supprimer vos messages à tout moment.',
+      greeting:
+        'Bonjour ! Je suis Meera, l’assistante de Qisso. Posez-moi vos questions sur les pièces, les chapitres, l’abonnement ou la confidentialité.',
+    },
+    actions: {
+      wallet: 'Ouvrir le portefeuille',
+      write: 'Bureau de l’auteur',
+      settings: 'Réglages',
+      membership: 'Voir les abonnements',
+      support: 'Écrire au support',
+    },
+  },
+
+  ar: {
+    greeting:
+      'مرحبًا! أنا ميرا، مساعدة Qisso. اسألني عن العملات أو الفصول المميزة أو العضوية أو الخصوصية.',
+    fallback:
+      'لا أملك هذا الجواب بعد. اختر موضوعًا أدناه، أو اكتب إلى فريق الدعم — نرد خلال 24 ساعة.',
+    questions: {
+      coins: 'كيف أشتري العملات؟',
+      unlock: 'كيف أفتح فصلًا مميزًا؟',
+      refund: 'كيف أحصل على استرداد لخصم خاطئ؟',
+      payout: 'متى يتقاضى الكتّاب أموالهم؟',
+      kyc: 'ماذا يحتاج KYC؟',
+      premium: 'ماذا تشمل العضوية المميزة؟',
+      account: 'كيف أغيّر اسمي أو كلمة المرور؟',
+      publish: 'كيف أنشر قصة؟',
+      copyright: 'كيف أبلّغ عن انتهاك حقوق النشر؟',
+      membership: 'ماذا تشمل العضويات؟',
+      privacy: 'كيف أغيّر خصوصية الرسائل؟',
+    },
+    replies: {
+      coins: 'تُشترى العملات من المحفظة. الحزم: {packs}. ادفع عبر UPI أو البطاقة وتُضاف العملات فورًا.',
+      unlock:
+        'اضغط «فتح» على فصل مميز. يحدد الكاتب السعر (من 0 إلى {maxPrice} عملة)، وبعد الخصم يبقى الفصل لك دائمًا.',
+      refund:
+        'أرسل تذكرة دعم مع رقم الطلب من سجل المدفوعات. يتحقق الفريق خلال 48 ساعة ويعيد عملات الخصم الخاطئ.',
+      payout:
+        'يحصل الكاتب على {share}% من كل عملة تُصرف. بعد إتمام KYC (PAN) يصل التحويل إلى بنكك في 3–5 أيام عمل.',
+      kyc: 'رقم PAN مطلوب، وAadhaar عبر DigiLocker اختياري. يبقى PAN مشفّرًا ولا تظهر إلا الأرقام الأربعة الأخيرة.',
+      premium:
+        'تزيل العضوية المميزة الإعلانات وتفتح فصولًا مختارة مبكرًا. العملات منفصلة — العضوية لا تفتح الفصول أبدًا.',
+      account: 'الإعدادات → الحساب يتيح تغيير الاسم واللغة والصورة وكلمة المرور.',
+      publish:
+        'اكتب → قصة جديدة → العنوان واللغة والتصنيف. أضف فصلًا ثم انشر؛ تبقى المسودة مخفية حتى ذلك الحين.',
+      copyright: 'أبلّغ من صفحة القصة أو اكتب إلى grievance@qisso.app. تُراجع البلاغات خلال 72 ساعة.',
+      membership:
+        'فضي ₹99، ذهبي ₹249، ماسي ₹499 شهريًا، ولكل منها علامة توثيق. يضيف الماسي 100 عملة كل شهر أيضًا.',
+      privacy:
+        'الإعدادات → الخصوصية تحدد من يستطيع مراسلتك: الجميع أو المتابعون فقط أو لا أحد. ويمكنك حذف رسائلك في أي وقت.',
+      greeting: 'مرحبًا! أنا ميرا، مساعدة Qisso. اسألني عن العملات أو الفصول أو العضوية أو الخصوصية.',
+    },
+    actions: {
+      wallet: 'فتح المحفظة',
+      write: 'مكتب الكاتب',
+      settings: 'الإعدادات',
+      membership: 'عرض العضويات',
+      support: 'مراسلة الدعم',
+    },
+  },
+
+  pt: {
+    greeting:
+      'Olá! Sou a Meera, a assistente do Qisso. Pergunte sobre moedas, capítulos premium, assinatura ou privacidade.',
+    fallback:
+      'Ainda não tenho essa resposta. Escolha um tema abaixo ou escreva para o suporte — respondemos em 24 horas.',
+    questions: {
+      coins: 'Como compro moedas?',
+      unlock: 'Como desbloqueio um capítulo premium?',
+      refund: 'Como peço reembolso de uma cobrança errada?',
+      payout: 'Quando os autores recebem?',
+      kyc: 'O que o KYC exige?',
+      premium: 'O que o premium inclui?',
+      account: 'Como troco meu nome ou senha?',
+      publish: 'Como publico uma história?',
+      copyright: 'Como denuncio violação de direitos autorais?',
+      membership: 'O que as assinaturas incluem?',
+      privacy: 'Como mudo a privacidade das mensagens?',
+    },
+    replies: {
+      coins:
+        'As moedas são compradas na carteira. Pacotes: {packs}. Pague por UPI ou cartão e as moedas entram na hora.',
+      unlock:
+        'Toque em “Desbloquear” num capítulo premium. O autor define o preço (de 0 a {maxPrice} moedas) e, depois da cobrança, o capítulo fica seu para sempre.',
+      refund:
+        'Envie um ticket com o id do pedido que aparece na sua atividade de pagamentos. A equipe verifica em 48 horas e devolve as moedas da cobrança errada.',
+      payout:
+        'Cada autor recebe {share}% de toda moeda gasta. Com o KYC (PAN) completo, o repasse chega ao banco em 3–5 dias úteis.',
+      kyc: 'O PAN é obrigatório; o Aadhaar pelo DigiLocker é opcional. O PAN fica criptografado — só os quatro últimos dígitos aparecem.',
+      premium:
+        'O premium remove anúncios e abre capítulos selecionados antes. As moedas são separadas: a assinatura nunca desbloqueia capítulos.',
+      account: 'Ajustes → Conta permite trocar nome, idioma, avatar e senha.',
+      publish:
+        'Escrever → nova história → título, idioma e categoria. Adicione um capítulo e publique; o rascunho fica oculto até lá.',
+      copyright:
+        'Denuncie pela página da história ou escreva para grievance@qisso.app. As denúncias são analisadas em 72 horas.',
+      membership:
+        'Prata ₹99, Ouro ₹249 e Diamante ₹499 por mês, cada uma com selo. Diamante ainda soma 100 moedas todo mês.',
+      privacy:
+        'Ajustes → Privacidade define quem pode te chamar: todos, só seguidores ou ninguém. Você pode apagar suas mensagens a qualquer momento.',
+      greeting:
+        'Olá! Sou a Meera, a assistente do Qisso. Pergunte sobre moedas, capítulos, assinatura ou privacidade.',
+    },
+    actions: {
+      wallet: 'Abrir carteira',
+      write: 'Mesa do autor',
+      settings: 'Ajustes',
+      membership: 'Ver assinaturas',
+      support: 'Escrever ao suporte',
+    },
+  },
+
 
 
 };

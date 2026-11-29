@@ -2,10 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_LOCALE,
-  isContentLocale,
   isLocale,
   t as translate,
-  type ContentLocale,
   type Locale,
   type StringKey,
   type StringVars,
@@ -23,8 +21,8 @@ interface PrefsValue {
   locale: Locale;
   setLocale: (locale: Locale) => void;
   /** Rachana language: what the reader writes and reads stories in. */
-  contentLocale: ContentLocale;
-  setContentLocale: (locale: ContentLocale) => void;
+  contentLocale: string;
+  setContentLocale: (locale: string) => void;
   t: (key: StringKey, vars?: StringVars) => string;
 }
 
@@ -35,7 +33,7 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
   const accountLocale = user?.locale;
   const accountContent = user?.contentLocale;
   const [locale, setLocaleState] = useState<Locale>(DEFAULT_LOCALE);
-  const [contentLocale, setContentLocaleState] = useState<ContentLocale>(DEFAULT_LOCALE);
+  const [contentLocale, setContentLocaleState] = useState<string>(DEFAULT_LOCALE);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
@@ -52,7 +50,7 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
       if (isLocale(storedLocale) && (localeChosen || !isLocale(accountLocale))) {
         setLocaleState(storedLocale);
       }
-      if (isContentLocale(storedContent) && (contentChosen || !isContentLocale(accountContent))) {
+      if (storedContent && (contentChosen || !accountContent)) {
         setContentLocaleState(storedContent);
       }
       setLoaded(true);
@@ -76,7 +74,7 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
         setLocaleState(accountLocale);
         await AsyncStorage.setItem(LOCALE_KEY, accountLocale);
       }
-      if (!contentChosen && isContentLocale(accountContent)) {
+      if (!contentChosen && accountContent) {
         setContentLocaleState(accountContent);
         await AsyncStorage.setItem(CONTENT_LOCALE_KEY, accountContent);
       }
@@ -98,7 +96,7 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
   );
 
   const setContentLocale = useCallback(
-    (next: ContentLocale) => {
+    (next: string) => {
       void AsyncStorage.setItem(CONTENT_LOCALE_CHOSEN_KEY, '1');
       void AsyncStorage.setItem(CONTENT_LOCALE_KEY, next);
       setContentLocaleState(next);

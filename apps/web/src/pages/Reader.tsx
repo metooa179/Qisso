@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import type { ChapterContent, CommentView } from '@qisso/shared';
+import { isRtlLanguage, type ChapterContent, type CommentView } from '@qisso/shared';
 import { AdSlot, InterstitialAd, RewardedAdModal } from '../components/AdSlot';
 import { Cover } from '../components/Cover';
 import { GiftSheet } from '../components/GiftSheet';
@@ -417,7 +417,12 @@ export function Reader() {
                 </p>
               </div>
             ) : (
-              <div className="reader-body" style={{ ['--reader-font' as string]: `${settings.fontSize}px` }}>
+              <div
+                className="reader-body"
+                dir={isRtlLanguage(chapter.language) ? 'rtl' : 'ltr'}
+                lang={chapter.language}
+                style={{ ['--reader-font' as string]: `${settings.fontSize}px` }}
+              >
                 {chapter.body}
               </div>
             )}

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { ADS, LANGUAGES, type StorySummary } from '@qisso/shared';
+import { ADS, type StorySummary } from '@qisso/shared';
+import { useContentLanguages } from '../src/languages';
 import { api, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
 import { usePrefs } from '../src/prefs';
@@ -29,6 +30,7 @@ export default function HomeScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { t } = usePrefs();
+  const contentLanguages = useContentLanguages();
   const unread = useUnreadCount();
   const { phone, width } = useBreakpoint();
 
@@ -317,7 +319,7 @@ export default function HomeScreen() {
 
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space(2) }}>
               <Chip label={t('allLanguages')} active={!language} onPress={() => setLanguage(undefined)} />
-              {LANGUAGES.map((item) => (
+              {contentLanguages.map((item) => (
                 <Chip
                   key={item.code}
                   label={item.label}

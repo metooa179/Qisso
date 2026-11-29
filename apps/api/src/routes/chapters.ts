@@ -151,6 +151,7 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
             status: true,
             slug: true,
             title: true,
+            language: true,
             author: { select: { id: true, displayName: true, avatarUrl: true, verified: true, verifiedTier: true } },
           },
         },
@@ -205,6 +206,7 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
       previousChapterIndex: neighbours[position - 1]?.index ?? null,
       storySlug: chapter.story.slug,
       storyTitle: chapter.story.title,
+      language: chapter.story.language,
       author: { ...chapter.story.author, writerBadge: authorWriterBadge },
     };
   });

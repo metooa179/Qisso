@@ -10,6 +10,26 @@ import type {
   UnlockMethod,
 } from './constants.js';
 
+/** One row of the language catalogue the server owns. */
+export interface LanguageView {
+  code: string;
+  /** Name in its own script — what a picker shows. */
+  label: string;
+  /** English name, for search and admin tables. */
+  english: string;
+  /** Right-to-left script; readers flip text direction on this. */
+  rtl: boolean;
+  /** Writers may file a story in it. */
+  content: boolean;
+  enabled: boolean;
+}
+
+/** `GET /languages` — the interface pair plus the writing catalogue. */
+export interface LanguageCatalogueView {
+  system: LanguageView[];
+  content: LanguageView[];
+}
+
 export interface PublicUser {
   id: string;
   email: string;
@@ -221,6 +241,8 @@ export interface ChapterContent {
   previousChapterIndex: number | null;
   storySlug: string;
   storyTitle: string;
+  /** Content language of the story; drives the text direction in the reader. */
+  language: string;
   author: Pick<PublicUser, 'id' | 'displayName' | 'avatarUrl' | 'verified'> & {
     writerBadge?: boolean;
   };

@@ -56,6 +56,10 @@ Demo accounts created by the seed:
 - Story drafts, chapter editor, per-chapter coin price (0 = free), publish flow, Unicode slugs.
 - Reader with font size and light/sepia/dark themes, progress tracking, resume in library.
 - Likes, ratings, comments, follow author, search plus language and category filters.
+- Eighteen story languages (Hindi, English, Urdu, Bengali, Marathi, Gujarati, Punjabi, Tamil,
+  Telugu, Kannada, Malayalam, Odia, Assamese, Nepali, Spanish, French, Arabic, Portuguese) with a
+  separate interface language, RTL reading for Urdu and Arabic, and an admin-managed catalogue that
+  adds a language without an app release. Meera answers in all of them.
 - Coins: packs, Razorpay order creation, HMAC-verified webhook, dev capture, ledger of every entry.
 - Premium chapters: body is withheld server-side until the reader unlocks it; 70/30 author split.
 - Gifts (5/10/50 coins), author earnings summary, PAN KYC with encryption and hash-pepper checks.
@@ -77,7 +81,7 @@ store billing for coin packs. [docs/PRD-STATUS.md](docs/PRD-STATUS.md) tracks ev
 | `npm run build` | Builds shared, API and web |
 | `npm run build:all` | Above, plus the mobile app exported for the browser |
 | `npm run build:desktop` | Web build + Electron installers (dmg / nsis / AppImage) |
-| `npm test` | API test suite (vitest, 280 tests) |
+| `npm test` | API test suite (vitest, 322 tests) |
 | `npm run icon` | Regenerates the app icon for mobile, desktop and web |
 | `npm run typecheck` | Typecheck every workspace |
 | `npm run db:push` / `db:seed` | Sync schema / load demo data |

@@ -14,7 +14,8 @@ that is what the PRD calls "असली फ़ोन पर जाँचना 
 | कहानी का एडिटर, ड्राफ़्ट, अध्याय प्रकाशन | Code complete, tested | `apps/api/src/routes/stories.ts`, `chapters.ts`, `apps/web/src/pages/StoryEditor.tsx`, `apps/mobile/app/write.tsx` |
 | रीडर: अक्षर का आकार, उजला/सेपिया/डार्क मोड | Code complete | `apps/web/src/pages/Reader.tsx`, `apps/mobile/app/read/[storyId]/[index].tsx` |
 | लाइक, रेटिंग, कमेंट, लेखक को फ़ॉलो | Code complete, tested | `apps/api/src/routes/engagement.ts`, `social.test.ts` |
-| खोज, भाषा (12) और श्रेणी (10) फ़िल्टर | Code complete, tested | `apps/api/src/services/ranking.ts`, `apps/api/src/routes/categories.ts`, `languages.test.ts` |
+| खोज, भाषा (18) और श्रेणी (10) फ़िल्टर | Code complete, tested | `apps/api/src/services/ranking.ts`, `apps/api/src/routes/categories.ts`, `languages.test.ts`, `language-catalogue.test.ts` |
+| बहुभाषी मंच: 18 भाषाएँ, ऐप की भाषा और कहानी की भाषा अलग, एडमिन नई भाषा जोड़ सके, मीरा हर भाषा में | Code complete, tested | `packages/shared/src/constants.ts` (`LANGUAGES`, `CONTENT_LANGUAGES`), `apps/api/src/routes/languages.ts`, `apps/api/src/services/languages.ts`, `apps/web/src/lib/languages.ts`, `apps/mobile/src/languages.ts`, `languages.test.ts`, `language-catalogue.test.ts` |
 | विज्ञापन (AdMob) | Code complete, test units | `apps/api/src/routes/ads.ts`, `apps/mobile/src/ads.native.tsx`, `apps/web/src/components/AdSlot.tsx` |
 | कॉइन: प्रीमियम अनलॉक, लेखक को भेंट | Code complete, tested | `apps/api/src/routes/commerce.ts`, `monetization.test.ts` |
 | कॉइन ख़रीदना (Razorpay) | Code complete, sandbox only | `apps/api/src/routes/commerce.ts`, `membership-payment.test.ts` |

@@ -708,6 +708,18 @@ export const STRINGS = {
     roleAdmin: 'प्रशासक',
     roleSuperAdmin: 'सुपर एडमिन',
     tabRoles: 'भूमिकाएँ',
+    tabLanguages: 'भाषाएँ',
+    languageCatalogue: 'भाषा सूची',
+    languageCatalogueHint: 'ऐप की भाषा हिन्दी और अंग्रेज़ी रहती है; यहाँ से कहानियों की भाषाएँ जोड़ें या बंद करें।',
+    addLanguage: 'भाषा जोड़ें',
+    languageCode: 'भाषा कोड',
+    languageCodeHint: 'जैसे ne, pt-BR — जोड़ने के बाद बदला नहीं जा सकता।',
+    languageNativeName: 'स्थानीय नाम',
+    languageEnglishName: 'अंग्रेज़ी नाम',
+    languageRtl: 'दाएँ-से-बाएँ लिखी जाती है',
+    languageEnabled: 'चालू',
+    languageSaved: 'भाषा सूची में सहेज दी गई',
+
     rolesHint: 'भूमिका बदलते ही अधिकार बदल जाते हैं। अंतिम सुपर एडमिन को हटाया नहीं जा सकता।',
     roleCountSuffix: 'खाते',
     capabilityModeration: 'समीक्षा और रिपोर्ट',
@@ -1892,6 +1904,18 @@ export const STRINGS = {
     roleAdmin: 'Admin',
     roleSuperAdmin: 'Super Admin',
     tabRoles: 'Roles',
+    tabLanguages: 'Languages',
+    languageCatalogue: 'Language catalogue',
+    languageCatalogueHint: 'The app itself speaks Hindi and English; add or retire story languages here.',
+    addLanguage: 'Add language',
+    languageCode: 'Language code',
+    languageCodeHint: 'Such as ne or pt-BR — the code cannot change after it is added.',
+    languageNativeName: 'Native name',
+    languageEnglishName: 'English name',
+    languageRtl: 'Written right to left',
+    languageEnabled: 'Enabled',
+    languageSaved: 'Saved to the language catalogue',
+
     rolesHint: 'A role change takes effect immediately. The last Super Admin cannot be demoted.',
     roleCountSuffix: 'accounts',
     capabilityModeration: 'Review and reports',
@@ -2830,7 +2854,7 @@ export const STRINGS = {
     loading: 'आरोप्यते…',
     error: 'किञ्चित् दोषः अभवत्',
   },
-} as const satisfies Record<LanguageCode, Record<string, string>>;
+} as const satisfies Partial<Record<LanguageCode, Record<string, string>>>;
 
 export type Locale = LanguageCode;
 export type StringKey = keyof (typeof STRINGS)['en'];
@@ -2879,12 +2903,13 @@ export function t(locale: string | undefined, key: StringKey, vars?: StringVars)
 }
 
 function table(locale: Locale): Record<string, string> {
-  return STRINGS[locale] as unknown as Record<string, string>;
+  // Not every catalogue language has a dictionary yet; those fall back below.
+  return (STRINGS as Record<string, Record<string, string> | undefined>)[locale] ?? {};
 }
 
 function resolve(locale: string | undefined, key: string): { text: string; locale: Locale | null } {
   const own = (locale ?? 'hi') as Locale;
-  if (STRINGS[own] && table(own)[key]) return { text: table(own)[key]!, locale: own };
+  if (table(own)[key]) return { text: table(own)[key]!, locale: own };
   for (const fallback of FALLBACK_ORDER) {
     const value = table(fallback)[key];
     if (value) return { text: value, locale: fallback };

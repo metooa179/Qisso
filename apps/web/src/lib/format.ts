@@ -37,8 +37,17 @@ export function uiLocale(): Locale {
   return labelLocale;
 }
 
+/** Labels the server added to the catalogue, so admin-added codes read properly. */
+const serverLabels = new Map<string, string>();
+
+export function registerLanguageLabels(languages: Array<{ code: string; label: string }>) {
+  for (const language of languages) serverLabels.set(language.code, language.label);
+}
+
 export function languageLabel(code: string): string {
-  return LANGUAGES.find((l) => l.code === code)?.label ?? code;
+  return (
+    serverLabels.get(code) ?? LANGUAGES.find((l) => l.code === code)?.label ?? code
+  );
 }
 
 export function categoryLabel(slug: string): string {

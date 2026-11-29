@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  CONTENT_LANGUAGES,
   CHAPTER_ACCESS,
   type StoryDetail,
   type StorySummary,
@@ -16,6 +15,7 @@ import { Icon } from '../components/Icon';
 import { PremiumDiamond } from '../components/PremiumDiamond';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { api, errorMessage } from '../lib/api';
+import { useContentLanguages } from '../lib/languages';
 import { useAuth } from '../lib/auth';
 import { categoryLabel, compactNumber, languageLabel, relativeDate, useLabelLocale } from '../lib/format';
 import { usePrefs } from '../lib/prefs';
@@ -33,6 +33,7 @@ export function StoryPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { t } = usePrefs();
+  const contentLanguages = useContentLanguages();
   useLabelLocale();
 
   const [story, setStory] = useState<StoryDetail | null>(null);
@@ -185,7 +186,8 @@ export function StoryPage() {
     if (!story) return;
     const target =
       window.prompt(
-        `${t('translatePrompt')} (${CONTENT_LANGUAGES.filter((l) => l.code !== story.language)
+        `${t('translatePrompt')} (${contentLanguages
+          .filter((l) => l.code !== story.language)
           .map((l) => l.code)
           .slice(0, 6)
           .join(', ')} …)`,

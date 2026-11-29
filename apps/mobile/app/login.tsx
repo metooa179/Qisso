@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { CONTENT_LANGUAGES, DEFAULT_LOCALE, SYSTEM_LANGUAGES, type Locale } from '@qisso/shared';
+import { DEFAULT_LOCALE, SYSTEM_LANGUAGES, type Locale } from '@qisso/shared';
+import { useContentLanguages } from '../src/languages';
 import { api, errorMessage, tokenStore } from '../src/api';
 import { useAuth } from '../src/auth';
 import { usePrefs } from '../src/prefs';
@@ -13,6 +14,7 @@ export default function LoginScreen() {
   const router = useRouter();
   const { signIn, signUp, refresh } = useAuth();
   const { t, locale, setLocale } = usePrefs();
+  const contentLanguages = useContentLanguages();
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
@@ -221,7 +223,7 @@ export default function LoginScreen() {
         <View style={{ gap: space(2) }}>
           <Text style={type.caption}>{t('contentLanguage')}</Text>
           <View style={styles.langRow}>
-            {CONTENT_LANGUAGES.map((language) => (
+            {contentLanguages.map((language) => (
               <Chip
                 key={language.code}
                 label={language.label}

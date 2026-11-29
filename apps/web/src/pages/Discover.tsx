@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ADS, CATEGORIES, LANGUAGES, type StorySummary } from '@qisso/shared';
+import { ADS, CATEGORIES, type StorySummary } from '@qisso/shared';
 import { AdSlot } from '../components/AdSlot';
 import { Cover } from '../components/Cover';
 import { Icon } from '../components/Icon';
@@ -8,6 +8,7 @@ import { StoryCard, StoryRow } from '../components/StoryCard';
 import { EmptyState, Spinner } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { useContentLanguages } from '../lib/languages';
 import { usePrefs } from '../lib/prefs';
 import { categoryLabel, compactNumber, useLabelLocale } from '../lib/format';
 
@@ -17,6 +18,7 @@ export function Discover() {
   const location = useLocation();
   const { user } = useAuth();
   const { t } = usePrefs();
+  const contentLanguages = useContentLanguages();
   useLabelLocale();
   const searchRef = useRef<HTMLInputElement | null>(null);
 
@@ -136,9 +138,9 @@ export function Discover() {
   const languageOptions = useMemo(
     () => [
       { code: '', label: t('allLanguages') },
-      ...LANGUAGES.map((l) => ({ code: l.code, label: l.label })),
+      ...contentLanguages.map((l) => ({ code: l.code, label: l.label })),
     ],
-    [t],
+    [t, contentLanguages],
   );
 
   return (

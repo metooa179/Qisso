@@ -138,7 +138,7 @@ describe('bot languages', () => {
     const response = await app.inject({
       method: 'POST',
       url: '/support/chat',
-      payload: { message: 'hi', locale: 'as' },
+      payload: { message: 'hi', locale: 'sa' },
     });
     expect(response.statusCode).toBe(400);
   });

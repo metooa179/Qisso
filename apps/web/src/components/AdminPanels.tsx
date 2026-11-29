@@ -10,6 +10,7 @@ import type {
   AdminUserDetail,
   AdminWriterRow,
   AdminAuditRow,
+  LanguageView,
 } from '@qisso/shared';
 import { ROLES, canAdmin, roleLabel } from '@qisso/shared';
 import { Icon } from './Icon';
@@ -1040,6 +1041,145 @@ export function CallsPanel() {
           maxLength={300}
           className="field text-[12px]"
         />
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Story languages are data, not a release: an admin adds a code here and the
+ * writing pickers, search filter and Meera all offer it on the next load.
+ */
+export function LanguagesPanel() {
+  const { t } = usePrefs();
+  const [rows, setRows] = useState<LanguageView[] | null>(null);
+  const [error, setError] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState({ code: '', label: '', english: '', rtl: false });
+
+  const load = useCallback(async () => {
+    try {
+      setRows(await api.adminLanguages());
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function add() {
+    setBusy(true);
+    setError('');
+    setNote('');
+    try {
+      await api.adminAddLanguage({
+        code: draft.code.trim().toLowerCase(),
+        label: draft.label.trim(),
+        english: draft.english.trim(),
+        rtl: draft.rtl,
+      });
+      setDraft({ code: '', label: '', english: '', rtl: false });
+      setNote(t('languageSaved'));
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggle(row: LanguageView, enabled: boolean) {
+    setBusy(true);
+    setError('');
+    setNote('');
+    try {
+      await api.adminUpdateLanguage(row.code, { enabled });
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (error && !rows) return <Alert>{error}</Alert>;
+  if (!rows) return <Spinner />;
+
+  const ready = draft.code.trim().length >= 2 && draft.label.trim() && draft.english.trim();
+
+  return (
+    <section className="space-y-3">
+      <div className="card">
+        <PanelHeader title={t('languageCatalogue')} hint={t('languageCatalogueHint')} />
+        {error && <div className="px-4 pt-3"><Alert>{error}</Alert></div>}
+        {note && <p className="px-4 pt-3 text-[11px] text-mint-400">{note}</p>}
+        <ul className="mt-2 divide-y divide-ink-200">
+          {rows.map((row) => (
+            <li key={row.code} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+              <div className="min-w-0">
+                <p className="text-[12px] font-semibold text-ink-900">
+                  {row.label} <span className="text-ink-500">· {row.code}</span>
+                </p>
+                <p className="text-[11px] text-ink-500">
+                  {row.english}
+                  {row.rtl ? ` · ${t('languageRtl')}` : ''}
+                </p>
+              </div>
+              <label className="flex items-center gap-2 text-[11px] text-ink-600">
+                {t('languageEnabled')}
+                <input
+                  type="checkbox"
+                  checked={row.enabled}
+                  disabled={busy}
+                  onChange={(event) => void toggle(row, event.target.checked)}
+                />
+              </label>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="card p-4">
+        <PanelHeader title={t('addLanguage')} hint={t('languageCodeHint')} />
+        <div className="mt-3 grid gap-2 px-4 sm:grid-cols-3">
+          <input
+            value={draft.code}
+            onChange={(event) => setDraft({ ...draft, code: event.target.value })}
+            placeholder={t('languageCode')}
+            maxLength={7}
+            className="field text-[12px]"
+          />
+          <input
+            value={draft.label}
+            onChange={(event) => setDraft({ ...draft, label: event.target.value })}
+            placeholder={t('languageNativeName')}
+            maxLength={60}
+            className="field text-[12px]"
+          />
+          <input
+            value={draft.english}
+            onChange={(event) => setDraft({ ...draft, english: event.target.value })}
+            placeholder={t('languageEnglishName')}
+            maxLength={60}
+            className="field text-[12px]"
+          />
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 px-4 pb-1">
+          <label className="flex items-center gap-2 text-[11px] text-ink-600">
+            <input
+              type="checkbox"
+              checked={draft.rtl}
+              onChange={(event) => setDraft({ ...draft, rtl: event.target.checked })}
+            />
+            {t('languageRtl')}
+          </label>
+          <button onClick={() => void add()} disabled={busy || !ready} className="btn px-4 py-1.5 text-[12px]">
+            {t('addLanguage')}
+          </button>
+        </div>
       </div>
     </section>
   );

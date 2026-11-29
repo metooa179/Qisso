@@ -12,6 +12,7 @@ import { prisma } from '../lib/db.js';
 import { AppError, conflict, forbidden, notFound } from '../lib/errors.js';
 import { decodeCursor, encodeCursor, parse } from '../lib/http.js';
 import { toChapterSummary, toStorySummary } from '../lib/serialize.js';
+import { assertContentLanguage } from '../services/languages.js';
 import { notify } from '../services/notify.js';
 import { forYouFeed } from '../services/ranking.js';
 import { translateConfigured, translateText } from '../services/translate.js';
@@ -161,6 +162,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
   app.post('/stories', async (req, reply) => {
     const auth = await app.authenticate(req);
     const input = parse(createStorySchema, req.body);
+    await assertContentLanguage(input.language);
     const story = await prisma.story.create({
       data: {
         authorId: auth.id,
@@ -190,6 +192,10 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     const input = parse(updateStorySchema, req.body);
     const story = await findStoryOrThrow(id);
     if (story.authorId !== auth.id && !hasRole(auth.role, ['ADMIN'])) throw forbidden();
+    // Only a *change* is checked: a legacy story may keep a language the picker no longer offers.
+    if (input.language && input.language !== story.language) {
+      await assertContentLanguage(input.language);
+    }
 
     const updated = await prisma.story.update({
       where: { id },
@@ -364,6 +370,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
       if (input.locale === story.language) {
         throw conflict('same_language', 'This story is already in that language');
       }
+      await assertContentLanguage(input.locale);
 
       const chapter = input.chapterId
         ? await prisma.chapter.findFirst({ where: { id: input.chapterId, storyId: id } })

@@ -3,7 +3,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { ChapterContent } from '@qisso/shared';
+import { isRtlLanguage, type ChapterContent } from '@qisso/shared';
 import { api, errorMessage } from '../../../src/api';
 import { AdBanner, useInterstitial, useRewardedAd } from '../../../src/ads';
 import { adReason } from '../../../src/adReason';
@@ -266,7 +266,16 @@ export default function ReaderScreen() {
             .map((paragraph, position) => (
               <Text
                 key={position}
-                style={[styles.paragraph, { color: paper.fg, fontSize, lineHeight: fontSize * 1.85 }]}
+                style={[
+                  styles.paragraph,
+                  {
+                    color: paper.fg,
+                    fontSize,
+                    lineHeight: fontSize * 1.85,
+                    textAlign: isRtlLanguage(chapter.language) ? 'right' : 'left',
+                    writingDirection: isRtlLanguage(chapter.language) ? 'rtl' : 'ltr',
+                  },
+                ]}
               >
                 {paragraph.trim()}
               </Text>

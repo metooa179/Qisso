@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CONTENT_LANGUAGES, DEFAULT_LOCALE, SYSTEM_LANGUAGES, type StringKey } from '@qisso/shared';
+import { DEFAULT_LOCALE, SYSTEM_LANGUAGES, type StringKey } from '@qisso/shared';
 import { Icon } from '../components/Icon';
 import { Alert, Avatar, EmptyState } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
+import { useContentLanguages } from '../lib/languages';
 import { useAuth } from '../lib/auth';
 import { usePrefs } from '../lib/prefs';
 
@@ -17,6 +18,7 @@ const GENDERS: Array<{ id: Gender; key: StringKey }> = [
 
 export function Account() {
   const { t } = usePrefs();
+  const contentLanguages = useContentLanguages();
   const { user, loading, refresh, replaceToken, signOut } = useAuth();
   const navigate = useNavigate();
 
@@ -280,7 +282,7 @@ export function Account() {
           value={contentLocale}
           onChange={(e) => setContentLocale(e.target.value)}
         >
-          {CONTENT_LANGUAGES.map((language) => (
+          {contentLanguages.map((language) => (
             <option key={language.code} value={language.code}>
               {language.label}
             </option>

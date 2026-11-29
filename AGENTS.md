@@ -198,16 +198,32 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 - Two language picks, kept strictly apart. `locale` = **system language** (interface), and only
   `SYSTEM_LANGUAGES` (hi, en) may be offered for it — those are the only two locales with real UI
   strings. `contentLocale` = **rachana language**, the language a writer writes in and a reader
-  browses by; it accepts the 12 of `CONTENT_LANGUAGES` (hi, en + bn, gu, kn, ml, mr, or, pa, ta, te,
-  ur). `LANGUAGES` keeps Assamese and Sanskrit so old stories still render, but they are no longer
-  offered for new writing. Never render one picker from the other's list: a Marathi interface would
-  silently fall back to English on every string.
+  browses by. Never render one picker from the other's list: a Marathi interface would silently
+  fall back to English on every string.
+- The writing catalogue is **data, not a release**. `Language` rows are seeded from
+  `CONTENT_LANGUAGES` (the PRD's eighteen: hi, en, ur, bn, mr, gu, pa, ta, te, kn, ml, or, as, ne,
+  es, fr, ar, pt) by `ensureLanguages()` in `apps/api/src/services/languages.ts`, and
+  `GET /languages` returns `{ system, content }` with only the enabled rows. Every picker, the
+  Discover/mobile language chips and the Meera bot read that endpoint through
+  `apps/web/src/lib/languages.ts` / `apps/mobile/src/languages.ts`, so an admin-added language shows
+  up without an app build. `LANGUAGES` still carries Sanskrit so old stories render, but it is
+  `content: false` and never offered for new writing.
+- Writes are validated against the table, not the constants: `assertContentLanguage()` runs on
+  register, `PATCH /me`, and story create/update, so an unknown or switched-off code is a 400
+  `unknown_language`. Switching a language off is refused with `language_in_use` while stories are
+  still filed under it.
+- Admins manage the catalogue from the Languages tab (`LanguagesPanel` in
+  `apps/web/src/components/AdminPanels.tsx`, capability `SYSTEM`): add a code, rename it, mark it
+  RTL, or switch it off. Codes are immutable once created.
+- Direction follows the **content**, not the interface: `isRtlLanguage(chapter.language)` flips
+  `dir` on the reader body (web) and `textAlign`/`writingDirection` on the paragraphs (mobile).
+  Urdu and Arabic are the RTL rows.
 - Both picks live in one sheet (`apps/web/src/components/LanguageSheet.tsx`): two pills for the app,
   a two-column oval grid with the native name over the English name for the writing. Header globe and
   Settings both call `openLanguageSheet()`, which fires `qisso:language-open`; `Layout` owns the only
   instance. Keep the two section styles distinct — they are different questions.
-- Meera speaks every writing language. `BOT_SCRIPTS` in `apps/api/src/services/supportCopy.ts` holds
-  one block per locale (greeting, fallback, question chips, replies, action labels); `/support/chat`
+- Meera speaks every writing language (all eighteen). `BOT_SCRIPTS` in
+  `apps/api/src/services/supportCopy.ts` holds one block per locale (greeting, fallback, question chips, replies, action labels); `/support/chat`
   takes `locale`, `/support/faq?locale=` serves localized topics. Replies carry `{packs}`,
   `{maxPrice}`, `{share}` placeholders so prices come from `ECONOMY`, and the bot test asserts the
   membership tiers still quote `MEMBERSHIP_PLANS`. Add a locale by adding a block — the request
