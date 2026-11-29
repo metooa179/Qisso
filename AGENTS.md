@@ -648,3 +648,26 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 - Chapters are numbered from 1, so "finished" in continue-reading is
   `chapter.index === story.chapterCount && percent === 100`.
 - Tests: `apps/api/test/home.test.ts`; `resetDb()` clears `homePreference` too.
+
+## Story details page and status lifecycle (§11)
+
+- A story has one status, and the three lists in `packages/shared/src/constants.ts` decide who may
+  set it: `STORY_STATUS` (all seven), `STORY_WRITER_STATUS` (draft, ongoing, completed, on hold,
+  discontinued) and `STORY_READABLE_STATUS` (the last four of those). `UNDER_REVIEW` and `REMOVED`
+  belong to staff; `updateStorySchema` only accepts the writer list, so a writer sending either is a
+  400 rather than a silent no-op.
+- Never compare against a status literal in a query. Every story read filters with
+  `STORY_READABLE_STATUS` and every UI check goes through `isStoryReadable()`, or the next state
+  added to the enum leaks into a catalogue nobody remembered to update.
+- Labels come from `storyStatusLabel(locale, status)` (next to `roleLabel`); the chip colours are
+  per-screen maps (`STATUS_TONE` in `StoryPage.tsx`, `ADMIN_STATUS_TONE` in `Admin.tsx`).
+- `publishedAt` is stamped once, on the first move out of `DRAFT`. Publishing a chapter also stamps
+  it (`chapters.ts`), so a story can carry a release date while still being a draft — that is why the
+  details page shows "last updated" from `updatedAt` and not the release date.
+- Going live needs a readable chapter: both `POST /stories/:id/publish` and a `status` change out of
+  `DRAFT` answer 409 `no_chapters` without one.
+- The reader shelf is the `SavedStory` join table (`userId` + `storyId`, composite PK) behind
+  `POST /stories/:idOrSlug/save` (toggle, returns `{ saved }`) and `GET /me/saved`. `StoryDetail`
+  carries `isSaved` so the details page renders the toggle without a second call. `resetDb()` clears
+  `savedStory`.
+- Tests: `apps/api/test/story-details.test.ts`.
