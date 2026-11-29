@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { api, errorMessage } from '../src/api';
 import { BackBar, Page, useUnreadCount } from '../src/shell';
-import { useShelves } from '../src/categories';
+import { useCategories } from '../src/categories';
 import { usePrefs } from '../src/prefs';
 import { categoryLabel } from '../src/format';
 import { ErrorNote, Loading } from '../src/ui';
@@ -11,7 +11,7 @@ import { colors, radius, space, type } from '../src/theme';
 /** Every shelf with its follow state; following is what the ranked feed reads. */
 export default function ShelvesScreen() {
   const { t } = usePrefs();
-  const shelves = useShelves();
+  const catalogue = useCategories();
   const unread = useUnreadCount();
   const [followed, setFollowed] = useState<string[]>([]);
   const [busy, setBusy] = useState('');
@@ -49,14 +49,23 @@ export default function ShelvesScreen() {
     }
   };
 
+  const rows = useMemo(
+    () =>
+      catalogue.groups.flatMap((group) => [
+        { kind: 'group' as const, slug: group.slug, label: group.label },
+        ...group.categories.map((category) => ({ kind: 'shelf' as const, category })),
+      ]),
+    [catalogue],
+  );
+
   if (loading) return <Loading />;
 
   return (
     <Page unread={unread}>
       <BackBar title={t('yourShelves')} />
       <FlatList
-        data={shelves}
-        keyExtractor={(item) => item.slug}
+        data={rows}
+        keyExtractor={(item) => (item.kind === 'group' ? `group:${item.slug}` : item.category.slug)}
         contentContainerStyle={styles.list}
         refreshControl={
           <RefreshControl refreshing={false} onRefresh={load} tintColor={colors.saffron} />
@@ -68,16 +77,23 @@ export default function ShelvesScreen() {
           </View>
         }
         renderItem={({ item }) => {
-          const on = followed.includes(item.slug);
+          if (item.kind === 'group') {
+            return <Text style={styles.group}>{item.label}</Text>;
+          }
+          const on = followed.includes(item.category.slug);
           return (
             <View style={styles.row}>
-              <Text style={styles.label}>{categoryLabel(item.slug)}</Text>
+              <Text style={styles.label}>{categoryLabel(item.category.slug)}</Text>
               <Pressable
-                onPress={() => void toggle(item.slug)}
-                disabled={busy === item.slug}
+                onPress={() => void toggle(item.category.slug)}
+                disabled={busy === item.category.slug}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
-                style={[styles.follow, on && styles.followOn, busy === item.slug && { opacity: 0.5 }]}
+                style={[
+                  styles.follow,
+                  on && styles.followOn,
+                  busy === item.category.slug && { opacity: 0.5 },
+                ]}
               >
                 <Text style={[styles.followText, on && styles.followTextOn]}>
                   {on ? `✓ ${t('followingShelf')}` : `+ ${t('followShelf')}`}
@@ -95,6 +111,14 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.paper },
   list: { padding: space(4), gap: space(2) },
   hint: { ...type.caption, lineHeight: 18 },
+  group: {
+    ...type.caption,
+    marginTop: space(2),
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+    color: colors.dim,
+    fontWeight: '700',
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

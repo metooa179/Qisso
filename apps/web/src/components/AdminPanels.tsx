@@ -1348,15 +1348,14 @@ export function CategoriesPanel() {
                           <button onClick={() => startEdit(row)} className="chip text-[11px]">
                             {t('categoryRename')}
                           </button>
-                          <label className="flex items-center gap-2 text-[11px] text-ink-600">
-                            {t('categoryActive')}
-                            <input
-                              type="checkbox"
-                              checked={row.active}
-                              disabled={busy}
-                              onChange={(event) => void toggle(row, event.target.checked)}
-                            />
-                          </label>
+                          <button
+                            onClick={() => void toggle(row, !row.active)}
+                            disabled={busy}
+                            aria-pressed={row.active}
+                            className={`chip text-[11px] ${row.active ? '' : 'chip-active'}`}
+                          >
+                            {row.active ? t('categoryDeactivate') : t('categoryActivate')}
+                          </button>
                         </div>
                       </div>
                     )}

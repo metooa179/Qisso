@@ -405,25 +405,48 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 - Move the API port and remember to repoint the preview proxy if you move the API; a stale proxy shows up as HTTP 500 on `POST /api/*`.
 - Seeded logins use password `qisso12345` (`pathak@qisso.app` = READER/en, `lekhak@qisso.app` = WRITER/hi). API tests use their own `test.db` with `chatuser@example.com` / `password123`.
 
-## Three-shelf categories (`CATEGORIES_PER_STORY = 3`)
+## Category catalogue (§9: server-managed shelves, `MAX_CATEGORIES_PER_STORY = 5`)
+- The shelf list is data, not code: the `Category` model (slug PK, label, english, group, sortOrder,
+  active) is seeded once from `CATEGORY_SEED` in `packages/shared/src/constants.ts` on first boot
+  (`ensureCategories()` in `apps/api/src/services/categories.ts`). Adding, renaming, regrouping or
+  retiring a shelf is an admin action, not a release.
+- Five groups (`romance-relationships`, `thriller-crime`, `horror-fantasy`, `action-drama`, `formats`)
+  carry 46 shelves. Both clients render the catalogue grouped; nothing hardcodes a slug list, and the
+  shipped list is only the offline fallback in `useCategories()`.
+- `GET /categories` returns `{ groups, all }` with active shelves only. `?all=1` includes inactive ones
+  **for admins only** (`CONTENT` capability), which is why an unauthenticated curl sees 45 rows after a
+  shelf is switched off, not a bug.
+- A story carries **one to five** distinct active slugs; `storyCategories` in `packages/shared/src/schemas.ts`
+  validates count, repeats and unknown/retired slugs, and `Story.category` stays the rank-0 primary.
+- Admin: `POST /admin/categories`, `PATCH /admin/categories/:slug` (label/english/group/sortOrder/active).
+  The web `CategoriesPanel` (`components/AdminPanels.tsx`) lives on the admin श्रेणियाँ tab, next to
+  कहानियाँ. Each row has an explicit "बंद करें / चालू करें" button rather than a bare checkbox — a
+  mis-click on an unlabelled switch silently hides a shelf from every picker.
+- Retiring a shelf hides it from pickers, filters and the admin add form but keeps its `StoryCategory`
+  rows, so its stories stay readable and reappear if the shelf is switched back on.
+- Admin-added shelves have no `t()` entry; `registerCategoryLabels()` in each client's `format.ts`
+  feeds the server label into `categoryLabel(slug)` so a new slug renders instead of falling back to
+  the raw slug.
+
+## Three-shelf categories (superseded by §9, kept for history)
 - `Story.category` stays the denormalised primary shelf (rank 0); `StoryCategory` holds the ordered
-  three. Every write path validates the shared `storyCategories` schema, so the array arrives as
-  exactly three distinct slugs and `category` is always its first element.
+  picks. Every write path validates the shared `storyCategories` schema, so the array arrives as one
+  to five distinct active slugs and `category` is always its first element.
 - The web picker (`components/CategoryPicker.tsx`) numbers the picks as they are made; the edit form
   and create form both use it, and older stories with a single row still open fine.
 - Category and sticker names do not go through `t()`. They live in a module-level locale in
   `lib/format.ts`, so anything that renders them must call `useLabelLocale()` to re-render when the
   app language changes; the provider sets the locale in an effect, after the first paint.
-- `prisma/seed.ts` tops up existing demo stories to three categories on re-run (`topUpCategories`)
-  instead of skipping them, so a dev database seeded before this model catches up without a reset.
+- `prisma/seed.ts` tops up existing demo stories on re-run (`topUpCategories`) instead of skipping
+  them, so a dev database seeded before a model change catches up without a reset.
 
 ## Shelf following (For you signal)
 - `CategoryFollow { userId, slug }` (`@@unique([userId, slug])`) records a reader's subscribed shelves.
   It is separate from `Follow`, which stays author-to-author.
 - API: `GET /categories/following` returns `{ slugs }` in follow order; `POST /categories/:slug/follow`
   toggles exactly like `POST /writers/:id/follow` (`{ following, followedCount }`) and 404s on a slug
-  missing from `CATEGORY_SLUGS`. Client methods: `api.followingCategories()` / `api.followCategory(slug)`.
-- Ranking: `packages/shared/ranking.ts` treats a story as matching when **any** of its three shelves is
+  missing from the live catalogue. Client methods: `api.followingCategories()` / `api.followCategory(slug)`.
+- Ranking: `packages/shared/ranking.ts` treats a story as matching when **any** of its shelves is
   followed (`matchesFollowedCategory`), adding `3` in the light ranker and
   `AFFINITY_WEIGHTS.followedCategory` (0.6) in the heavy one. An explicit follow therefore outranks
   inferred reading affinity, which is capped at 0.2. Read history also credits every shelf of a story,

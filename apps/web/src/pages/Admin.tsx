@@ -65,6 +65,7 @@ const TABS: Array<{ id: Tab; key: StringKey; icon: IconName; capability: AdminCa
   { id: 'moderation', key: 'tabModeration', icon: 'eye', capability: 'CONTENT' },
   { id: 'users', key: 'tabUsers', icon: 'users', capability: 'SUPPORT' },
   { id: 'stories', key: 'tabStories', icon: 'book', capability: 'CONTENT' },
+  { id: 'categories', key: 'tabCategories', icon: 'book', capability: 'CONTENT' },
   { id: 'reports', key: 'tabReports', icon: 'alert', capability: 'MODERATION' },
   { id: 'calls', key: 'tabCalls', icon: 'send', capability: 'MODERATION' },
   { id: 'comments', key: 'tabComments', icon: 'help', capability: 'MODERATION' },
@@ -74,7 +75,6 @@ const TABS: Array<{ id: Tab; key: StringKey; icon: IconName; capability: AdminCa
   { id: 'ads', key: 'tabAds', icon: 'chart', capability: 'FINANCE' },
   { id: 'system', key: 'tabSystem', icon: 'settings', capability: 'SYSTEM' },
   { id: 'languages', key: 'tabLanguages', icon: 'globe', capability: 'SYSTEM' },
-  { id: 'categories', key: 'tabCategories', icon: 'book', capability: 'CONTENT' },
   { id: 'roles', key: 'tabRoles', icon: 'shield', capability: 'ROLES' },
 ];
 
