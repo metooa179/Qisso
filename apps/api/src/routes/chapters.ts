@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { CHAPTER_ACCESS, createChapterSchema, updateChapterSchema } from '@qisso/shared';
+import { createChapterSchema, updateChapterSchema } from '@qisso/shared';
 import { decrypt, encrypt } from '../lib/crypto.js';
 import { loadUserFromRequest } from '../lib/auth.js';
 import { prisma } from '../lib/db.js';
@@ -17,6 +17,7 @@ import { refreshStoryCounters } from '../services/stories.js';
 import { recordAuthorEarning } from '../services/coins.js';
 import { isFreeTierChapter, resolveChapterAccess } from '../services/chapterAccess.js';
 import { hasWriterBatch } from '../services/writerBadge.js';
+import { loadAdSettings } from '../services/ads.js';
 
 export async function chapterRoutes(app: FastifyInstance): Promise<void> {
   app.post('/stories/:storyId/chapters', async (req, reply) => {
@@ -321,7 +322,15 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
 
     const chapter = await prisma.chapter.findUnique({
       where: { id },
-      include: { story: { select: { authorId: true } } },
+      include: {
+        story: {
+          select: {
+            authorId: true,
+            adsEnabled: true,
+            rewardedAdsEnabled: true,
+          },
+        },
+      },
     });
     if (!chapter || chapter.status !== 'PUBLISHED') throw notFound('Chapter not found');
     if (!chapter.isPremium || isFreeTierChapter(chapter.index)) {
@@ -335,23 +344,52 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
       );
     }
 
+    if (!chapter.story.adsEnabled || !chapter.story.rewardedAdsEnabled) {
+      throw forbidden(
+        'The writer turned off rewarded unlocks for this story.',
+        'ad_unlock_disabled',
+      );
+    }
+
+    const adSettings = await loadAdSettings();
+    const rewardedRules = await prisma.adPlacement.findUnique({ where: { key: 'rewarded' } });
+    if (!rewardedRules?.enabled) {
+      throw forbidden('Rewarded ads are switched off right now.', 'ad_unlock_disabled');
+    }
+
     const existing = await prisma.unlock.findUnique({
       where: { userId_chapterId: { userId: auth.id, chapterId: id } },
     });
 
     if (!existing) {
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const adUnlocks = await prisma.unlock.count({
-        where: { userId: auth.id, method: 'AD', createdAt: { gte: since } },
+      const claimsToday = await prisma.adRewardClaim.count({
+        where: { userId: auth.id, createdAt: { gte: since } },
       });
-      if (adUnlocks >= CHAPTER_ACCESS.adUnlocksPerDay) {
+      if (claimsToday >= adSettings.rewardedPerDay) {
         throw tooManyRequests('Daily ad unlocks are used up. Try again in 24 hours.');
       }
 
       try {
         await prisma.$transaction([
           prisma.adImpression.create({
-            data: { placement: 'rewarded', storyId: chapter.storyId, userId: auth.id },
+            data: {
+              placement: 'rewarded',
+              format: 'rewarded',
+              storyId: chapter.storyId,
+              chapterId: chapter.id,
+              userId: auth.id,
+            },
+          }),
+          prisma.adRewardClaim.create({
+            data: {
+              userId: auth.id,
+              storyId: chapter.storyId,
+              chapterId: chapter.id,
+              // The client reports completion; there is no provider callback yet,
+              // so the daily cap is the guard rail.
+              verified: false,
+            },
           }),
           prisma.unlock.create({
             data: { userId: auth.id, chapterId: id, coinsSpent: 0, method: 'AD' },

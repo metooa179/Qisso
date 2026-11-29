@@ -80,21 +80,60 @@ export const BOT_LANGUAGES = CONTENT_LANGUAGES;
 export type BotLocale = ContentLocale;
 export const BOT_LOCALES = CONTENT_LANGUAGES.map((l) => l.code) as BotLocale[];
 
+/**
+ * The writer studio's shelf list. A story carries three of these, so the slugs
+ * are the published vocabulary: renaming one orphans every story already filed
+ * under it (`categoryLabel()` falls back to the raw slug for those).
+ */
 export const CATEGORIES = [
-  { slug: 'romance', label: 'रोमांस', english: 'Romance' },
-  { slug: 'thriller', label: 'रोमांच', english: 'Thriller' },
-  { slug: 'horror', label: 'डरावनी', english: 'Horror' },
-  { slug: 'fantasy', label: 'फ़ैंटेसी', english: 'Fantasy' },
-  { slug: 'drama', label: 'सामाजिक', english: 'Drama' },
-  { slug: 'historical', label: 'ऐतिहासिक', english: 'Historical' },
-  { slug: 'comedy', label: 'हास्य', english: 'Comedy' },
-  { slug: 'mystery', label: 'रहस्य', english: 'Mystery' },
+  { slug: 'action-thriller', label: 'एक्शन और रोमांच', english: 'Action & Adventure' },
+  { slug: 'romance', label: 'प्रेम', english: 'Romance' },
+  { slug: 'thriller', label: 'सस्पेंस / थ्रिलर', english: 'Suspense / Thriller' },
+  { slug: 'ceo-romance', label: 'CEO रोमांस', english: 'CEO Romance' },
+  { slug: 'translation', label: 'अनुवाद', english: 'Translated' },
   { slug: 'spiritual', label: 'आध्यात्मिक', english: 'Spiritual' },
-  { slug: 'children', label: 'बाल कहानी', english: "Children's" },
+  { slug: 'crime', label: 'आपराधिक', english: 'Crime' },
+  { slug: 'novel', label: 'उपन्यास', english: 'Novel' },
+  { slug: 'contract-marriage', label: 'कॉन्ट्रैक्ट मैरिज', english: 'Contract Marriage' },
+  { slug: 'crime-love-story', label: 'क्राइम बेस्ड लव स्टोरी', english: 'Crime-based Love Story' },
+  { slug: 'detective', label: 'जासूसी', english: 'Detective' },
+  { slug: 'life', label: 'जीवन', english: 'Life' },
+  { slug: 'desh', label: 'देश', english: 'Nation' },
+  { slug: 'drama', label: 'नाटक', english: 'Drama' },
+  { slug: 'travel', label: 'पर्यटन', english: 'Travel' },
+  { slug: 'family', label: 'पारिवारिक', english: 'Family' },
+  { slug: 'mens-special', label: 'पुरुष विशेष', english: "Men's Special" },
+  { slug: 'mythology', label: 'पौराणिक', english: 'Mythology' },
+  { slug: 'qisso-kids', label: 'Qisso किड्स', english: 'Qisso Kids' },
+  { slug: 'diaspora', label: 'प्रवासी साहित्य', english: 'Diaspora Writing' },
+  { slug: 'motivational', label: 'प्रेरक', english: 'Motivational' },
+  { slug: 'female-horror', label: 'फीमेल बेस्ड हॉरर', english: 'Female-led Horror' },
+  { slug: 'fantasy', label: 'फैंटेसी', english: 'Fantasy' },
+  { slug: 'fan-fiction', label: 'फैन फिक्शन', english: 'Fan Fiction' },
+  { slug: 'family-drama', label: 'फैमिली ड्रामा', english: 'Family Drama' },
+  { slug: 'children', label: 'बाल-साहित्य', english: "Children's Literature" },
+  { slug: 'entertainment', label: 'मनोरंजन', english: 'Entertainment' },
+  { slug: 'murder-mystery', label: 'मर्डर मिस्ट्री', english: 'Murder Mystery' },
+  { slug: 'political', label: 'राजनैतिक', english: 'Political' },
+  { slug: 'radio-fiction', label: 'रेडियो फिक्शन', english: 'Radio Fiction' },
+  { slug: 'short-story', label: 'लघुकथा', english: 'Short Story' },
+  { slug: 'web-series', label: 'वेबसीरीज', english: 'Web Series' },
+  { slug: 'memoir', label: 'संस्मरण', english: 'Memoir' },
+  { slug: 'cyber-crime', label: 'साइबर क्राइम', english: 'Cyber Crime' },
+  { slug: 'sci-fi', label: 'साइंस फिक्शन', english: 'Science Fiction' },
+  { slug: 'social', label: 'सामाजिक', english: 'Social' },
+  { slug: 'series', label: 'सीरीज लेखन', english: 'Series Writing' },
+  { slug: 'feminist', label: 'स्त्री-विमर्श', english: "Women's Discourse" },
+  { slug: 'health-wellness', label: 'स्वास्थ्य और कल्याण', english: 'Health & Wellness' },
+  { slug: 'satire', label: 'हास्य-व्यंग्य', english: 'Humour & Satire' },
+  { slug: 'horror', label: 'हॉरर', english: 'Horror' },
 ] as const;
 
 export type CategorySlug = (typeof CATEGORIES)[number]['slug'];
 export const CATEGORY_SLUGS = CATEGORIES.map((c) => c.slug) as CategorySlug[];
+
+/** A story is filed under exactly this many categories; the first is its shelf. */
+export const CATEGORIES_PER_STORY = 3;
 
 export const ROLES = ['READER', 'WRITER', 'MODERATOR', 'FINANCE', 'SUPPORT', 'ADMIN'] as const;
 export type Role = (typeof ROLES)[number];
@@ -176,17 +215,43 @@ export function findGiftSticker(id: string): GiftSticker | undefined {
   return GIFT_STICKERS.find((sticker) => sticker.id === id);
 }
 
-/** Every place an ad can be mounted. The API only records impressions for these. */
+/** Ad formats the Ad Manager can schedule. */
+export const AD_FORMATS = ['banner', 'native', 'interstitial', 'rewarded', 'app_open', 'sponsored'] as const;
+export type AdFormat = (typeof AD_FORMATS)[number];
+
+/** Ad networks. Approval, eligibility and SDK support stay external to Qisso. */
+export const AD_NETWORKS = ['adsense', 'admob', 'meta'] as const;
+export type AdNetworkKey = (typeof AD_NETWORKS)[number];
+
+/**
+ * Every place an ad can be mounted. Private chat, voice/video calls and Meera's
+ * answers are deliberately absent: the PRD forbids ads there, so there is no
+ * slot to switch on.
+ */
 export const AD_PLACEMENTS = [
-  'list-banner',
-  'story-sidebar',
+  'home-feed',
+  'explore',
+  'category',
+  'story-details',
   'chapter-end',
-  'interstitial',
-  'feed-inline',
-  'bot-inline',
   'rewarded',
+  'app-open',
 ] as const;
 export type AdPlacement = (typeof AD_PLACEMENTS)[number];
+
+/** Which formats each placement may run, and how often by default. */
+export const AD_PLACEMENT_META: Record<
+  AdPlacement,
+  { formats: AdFormat[]; everyN: number | null }
+> = {
+  'home-feed': { formats: ['native', 'banner'], everyN: 6 },
+  explore: { formats: ['native', 'banner'], everyN: 6 },
+  category: { formats: ['native', 'banner'], everyN: 8 },
+  'story-details': { formats: ['banner', 'native'], everyN: null },
+  'chapter-end': { formats: ['banner', 'native'], everyN: 1 },
+  rewarded: { formats: ['rewarded'], everyN: null },
+  'app-open': { formats: ['app_open'], everyN: null },
+};
 
 /** Ad frequency rules from the PRD, applied identically on every platform. */
 export const ADS = {

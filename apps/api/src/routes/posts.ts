@@ -62,7 +62,7 @@ function toPostView(post: PostWithRelations, viewerId: string | null, likedIds: 
 export async function postRoutes(app: FastifyInstance): Promise<void> {
   /** The feed is the one social surface a signed-out visitor may still read. */
   app.get('/posts', async (req) => {
-    const viewer = await app.authenticate(req);
+    const viewer = await app.optionalUser(req);
     const query = req.query as { limit?: string; authorId?: string };
     const limit = Math.min(Number(query.limit ?? 20) || 20, 50);
 
@@ -73,13 +73,15 @@ export async function postRoutes(app: FastifyInstance): Promise<void> {
       include: postInclude,
     });
 
-    const liked = await prisma.postLike.findMany({
-      where: { userId: viewer.id, postId: { in: posts.map((post) => post.id) } },
-      select: { postId: true },
-    });
+    const liked = viewer
+      ? await prisma.postLike.findMany({
+          where: { userId: viewer.id, postId: { in: posts.map((post) => post.id) } },
+          select: { postId: true },
+        })
+      : [];
 
     return posts.map((post) =>
-      toPostView(post, viewer.id, new Set(liked.map((row) => row.postId))),
+      toPostView(post, viewer?.id ?? null, new Set(liked.map((row) => row.postId))),
     );
   });
 

@@ -1,6 +1,12 @@
 import type {
+  AdConfig,
+  AdFormat,
   AdPlacement,
+  AdSettingsView,
   AdStats,
+  AdUnitView,
+  StoryAdSettings,
+  WriterAdEarnings,
   ChatMessageView,
   ChatRoomView,
   MembershipPlanView,
@@ -30,6 +36,8 @@ import type {
   PayoutAccountView,
   AuthorAnalytics,
   AuthorSummary,
+  FollowListPage,
+  PublicProfileView,
   ChapterContent,
   CoinPackView,
   CoinTransactionView,
@@ -323,12 +331,12 @@ export class QissoClient {
 
   /** Ranked "For you" page; works signed out (popularity fallback). */
   forYou(limit = 24) {
-    return this.request<{ items: StorySummary[]; mode: 'PERSONALISED' | 'POPULAR' }>(
-      'GET',
-      '/feed/for-you',
-      undefined,
-      { limit },
-    );
+    return this.request<{
+      items: StorySummary[];
+      mode: 'PERSONALISED' | 'POPULAR';
+      /** True when the catalogue only holds the viewer's own stories, which the feed skips. */
+      ownStoriesOnly?: boolean;
+    }>('GET', '/feed/for-you', undefined, { limit });
   }
 
   getStory(slug: string) {
@@ -407,10 +415,55 @@ export class QissoClient {
     return this.request<CommentView>('POST', `/stories/${storyId}/comments`, { body });
   }
 
+  /** Shelves the signed-in reader subscribed to, oldest first. */
+  followingCategories() {
+    return this.request<{ slugs: string[] }>('GET', '/categories/following');
+  }
+
+  /** Toggles one shelf; the feed boosts stories on it, including secondary shelves. */
+  followCategory(slug: string) {
+    return this.request<{ following: boolean; followedCount: number }>(
+      'POST',
+      `/categories/${encodeURIComponent(slug)}/follow`,
+    );
+  }
+
   followAuthor(authorId: string) {
     return this.request<{ following: boolean; followerCount: number }>(
       'POST',
       `/writers/${authorId}/follow`,
+    );
+  }
+
+  /** Any account's public profile — readers included, not just writers. */
+  userProfile(userId: string) {
+    return this.request<PublicProfileView>('GET', `/users/${userId}`);
+  }
+
+  userFollowers(userId: string, params: { cursor?: string; limit?: number } = {}) {
+    return this.request<FollowListPage>(
+      'GET',
+      `/users/${userId}/followers`,
+      undefined,
+      params,
+    );
+  }
+
+  userFollowing(userId: string, params: { cursor?: string; limit?: number } = {}) {
+    return this.request<FollowListPage>(
+      'GET',
+      `/users/${userId}/following`,
+      undefined,
+      params,
+    );
+  }
+
+  userStories(userId: string, params: { cursor?: string; limit?: number } = {}) {
+    return this.request<Paginated<StorySummary>>(
+      'GET',
+      `/users/${userId}/stories`,
+      undefined,
+      params,
     );
   }
 
@@ -479,8 +532,110 @@ export class QissoClient {
     return this.request<AuthorAnalytics>('GET', '/me/analytics');
   }
 
+  /** Kept for older clients; the Ad Manager records both impressions and clicks. */
   recordAdImpression(input: { placement: AdPlacement; storyId?: string; network?: string }) {
     return this.request<{ status: string }>('POST', '/ads/impression', input);
+  }
+
+  adConfig() {
+    return this.request<AdConfig>('GET', '/ads/config');
+  }
+
+  recordAdEvent(input: {
+    kind?: 'IMPRESSION' | 'CLICK';
+    placement: AdPlacement;
+    format?: AdFormat;
+    network?: string;
+    storyId?: string;
+    chapterId?: string;
+    country?: string;
+  }) {
+    return this.request<{ status: string; reason?: string }>('POST', '/ads/event', input);
+  }
+
+  adRewardEligibility(chapterId: string) {
+    return this.request<{
+      allowed: boolean;
+      claimedToday: number;
+      limitPerDay: number;
+      reason: string | null;
+    }>('GET', `/ads/reward-eligibility/${chapterId}`);
+  }
+
+  storyAdSettings(storyId: string) {
+    return this.request<StoryAdSettings>('GET', `/stories/${storyId}/ads`);
+  }
+
+  updateStoryAds(storyId: string, input: { adsEnabled?: boolean; rewardedAdsEnabled?: boolean }) {
+    return this.request<{ adsEnabled: boolean; rewardedAdsEnabled: boolean }>(
+      'PATCH',
+      `/stories/${storyId}/ads`,
+      input,
+    );
+  }
+
+  updateChapterAds(chapterId: string, input: { adEligible: boolean }) {
+    return this.request<{ id: string; adEligible: boolean }>(
+      'PATCH',
+      `/chapters/${chapterId}/ads`,
+      input,
+    );
+  }
+
+  adEarnings() {
+    return this.request<WriterAdEarnings>('GET', '/me/ad-earnings');
+  }
+
+  adminAdSettings(input: Partial<AdSettingsView>) {
+    return this.request<AdSettingsView>('PATCH', '/admin/ads/settings', input);
+  }
+
+  adminAdNetwork(input: {
+    key: string;
+    enabled?: boolean;
+    appId?: string | null;
+    mediation?: boolean;
+  }) {
+    return this.request<AdConfig['networks'][number]>('PATCH', '/admin/ads/networks', input);
+  }
+
+  adminAdPlacement(input: {
+    key: string;
+    enabled?: boolean;
+    formats?: string[];
+    everyN?: number | null;
+  }) {
+    return this.request<AdConfig['placements'][number]>('PATCH', '/admin/ads/placements', input);
+  }
+
+  adminSaveAdUnit(input: {
+    network: string;
+    placement: string;
+    format: string;
+    unitId?: string | null;
+    enabled?: boolean;
+  }) {
+    return this.request<AdUnitView>('POST', '/admin/ads/units', input);
+  }
+
+  adminDeleteAdUnit(id: string) {
+    return this.request<{ deleted: boolean }>('DELETE', `/admin/ads/units/${id}`);
+  }
+
+  adminImportAdRevenue(input: {
+    network: string;
+    day: string;
+    country?: string;
+    impressions?: number;
+    clicks?: number;
+    revenuePaise?: number;
+    fillRateBp?: number;
+  }) {
+    return this.request<{ network: string; day: string; revenuePaise: number }>(
+      'POST',
+      '/admin/ads/revenue',
+      input,
+    );
   }
 
   /** Local-only helper that simulates a successful Razorpay capture. */
@@ -514,8 +669,8 @@ export class QissoClient {
     );
   }
 
-  adminAds() {
-    return this.request<AdStats>('GET', '/admin/ads');
+  adminAds(days?: number) {
+    return this.request<AdStats>('GET', `/admin/ads${days ? `?days=${days}` : ''}`);
   }
 
   kyc() {

@@ -16,6 +16,7 @@ let app: FastifyInstance;
 interface ForYouBody {
   mode: 'PERSONALISED' | 'POPULAR';
   items: Array<{ id: string; title: string }>;
+  ownStoriesOnly?: boolean;
 }
 
 async function publish(
@@ -98,6 +99,7 @@ describe('for-you feed', () => {
 
     const body = await forYou(writer);
     expect(body.items.map((row) => row.id)).not.toContain(mine.id);
+    expect(body.ownStoriesOnly).toBe(true);
   });
 
   it('demotes a story the reader already started', async () => {

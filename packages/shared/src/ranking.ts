@@ -29,7 +29,10 @@ export interface RankCandidate extends EngagementCounters {
   id: string;
   authorId: string;
   language: string;
+  /** Primary shelf. Kept for callers that still hold one category per story. */
   category: string;
+  /** Every shelf the story sits on, primary first. Defaults to `[category]`. */
+  categories?: readonly string[];
   /** Epoch ms; used for the recency half-life. */
   publishedAtMs: number;
 }
@@ -37,6 +40,8 @@ export interface RankCandidate extends EngagementCounters {
 export interface RankViewer {
   language: string;
   followedAuthorIds: readonly string[];
+  /** Shelves the viewer subscribed to; a story matches on any of its shelves. */
+  followedCategories?: readonly string[];
   readStoryIds: readonly string[];
   /** 0..1 per author: share of this viewer's reading that came from that author. */
   authorAffinity: Readonly<Record<string, number>>;
@@ -81,7 +86,28 @@ export const AFFINITY_WEIGHTS = {
   author: 0.4,
   language: 0.25,
   category: 0.2,
+  /**
+   * An explicit shelf follow outranks inferred reading affinity: the reader said
+   * so, while `category` is only what they happened to read.
+   */
+  followedCategory: 0.6,
 } as const;
+
+/** Shelves a candidate sits on; older callers only send the primary one. */
+export function candidateCategories(candidate: RankCandidate): readonly string[] {
+  const shelves = candidate.categories ?? [candidate.category];
+  return shelves.length > 0 ? shelves : [candidate.category];
+}
+
+/** True when any of the story's three shelves is on the viewer's follow list. */
+export function matchesFollowedCategory(
+  candidate: RankCandidate,
+  viewer: RankViewer | null,
+): boolean {
+  const followed = viewer?.followedCategories ?? [];
+  if (followed.length === 0) return false;
+  return candidateCategories(candidate).some((slug) => followed.includes(slug));
+}
 
 /** Gentle recency decay: a story loses half its reach weight every two weeks. */
 export const RECENCY_HALF_LIFE_HOURS = 14 * 24;
@@ -153,11 +179,16 @@ export function lightRankScore(
 
   const followsAuthor = viewer.followedAuthorIds.includes(candidate.authorId);
   const sameLanguage = candidate.language === viewer.language;
+  const affinity = Math.max(
+    0,
+    ...candidateCategories(candidate).map((slug) => viewer.categoryAffinity[slug] ?? 0),
+  );
   return (
     popularity +
     (followsAuthor ? 3 : 0) +
+    (matchesFollowedCategory(candidate, viewer) ? 3 : 0) +
     (sameLanguage ? 1.5 : 0) +
-    (viewer.categoryAffinity[candidate.category] ?? 0)
+    affinity
   );
 }
 
@@ -184,7 +215,14 @@ export function heavyRankScore(
     );
     score += AFFINITY_WEIGHTS.author * affinity;
     score += AFFINITY_WEIGHTS.language * (candidate.language === viewer.language ? 1 : 0);
-    score += AFFINITY_WEIGHTS.category * (viewer.categoryAffinity[candidate.category] ?? 0);
+    const shelfAffinity = Math.max(
+      0,
+      ...candidateCategories(candidate).map((slug) => viewer.categoryAffinity[slug] ?? 0),
+    );
+    score += AFFINITY_WEIGHTS.category * shelfAffinity;
+    if (matchesFollowedCategory(candidate, viewer)) {
+      score += AFFINITY_WEIGHTS.followedCategory;
+    }
     if (viewer.readStoryIds.includes(candidate.id)) {
       score += HEAVY_RANKER_WEIGHTS.negativeFeedback * 0.3;
     }

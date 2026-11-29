@@ -123,7 +123,7 @@ describe('accounts', () => {
         title: 'कहानी',
         description: 'एक लंबा विवरण जो दस अक्षरों से ज़्यादा है।',
         language: 'hi',
-        category: 'drama',
+        categories: ['drama', 'social', 'life'],
       },
     });
     expect(response.statusCode).toBe(201);

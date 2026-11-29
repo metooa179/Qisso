@@ -9,6 +9,8 @@ import { captureError } from './lib/observability.js';
 import { isTransientDbError } from './lib/retry.js';
 import { authRoutes } from './routes/auth.js';
 import { storyRoutes } from './routes/stories.js';
+import { categoryRoutes } from './routes/categories.js';
+import { profileRoutes } from './routes/profiles.js';
 import { chapterRoutes } from './routes/chapters.js';
 import { engagementRoutes } from './routes/engagement.js';
 import { commerceRoutes } from './routes/commerce.js';
@@ -20,6 +22,7 @@ import { adminSupportRoutes } from './routes/adminSupport.js';
 import { adminFinanceRoutes } from './routes/adminFinance.js';
 import { adminContentRoutes } from './routes/adminContent.js';
 import { analyticsRoutes } from './routes/analytics.js';
+import { adRoutes } from './routes/ads.js';
 import { postRoutes } from './routes/posts.js';
 import { chatRoutes } from './routes/chat.js';
 import { notificationRoutes } from './routes/notifications.js';
@@ -149,6 +152,8 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
 
   await app.register(authRoutes);
   await app.register(storyRoutes);
+  await app.register(categoryRoutes);
+  await app.register(profileRoutes);
   await app.register(chapterRoutes);
   await app.register(engagementRoutes);
   await app.register(commerceRoutes);
@@ -161,6 +166,7 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
   await app.register(membershipRoutes);
   await app.register(uploadRoutes);
   await app.register(analyticsRoutes);
+  await app.register(adRoutes);
   await app.register(adminRoutes);
   await app.register(adminSupportRoutes);
   await app.register(adminFinanceRoutes);

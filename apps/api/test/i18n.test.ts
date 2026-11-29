@@ -54,6 +54,16 @@ describe('i18n', () => {
     expect(t('ta', 'terms')).toBe(STRINGS.en.terms);
     expect(t('hi', 'terms')).toBe(STRINGS.hi.terms);
   });
+
+  it('uses the singular entry when a count is one', () => {
+    expect(t('en', 'partsCount', { count: 1 })).toBe('1 part');
+    expect(t('en', 'partsCount', { count: 2 })).toBe('2 parts');
+    expect(t('en', 'followers', { count: 1 })).toBe('Follower');
+    expect(t('hi', 'acrossStoriesHint', { count: 1 })).toBe('1 कहानी पर');
+    expect(t('hi', 'storiesReadCount', { count: 1 })).toBe('1 कहानी पढ़ी');
+    expect(t('en', 'wTxCount', { count: 1 })).toBe('1 transaction');
+    expect(t('en', 'partsCount')).toBe('{count} parts');
+  });
 });
 
 describe('screen copy', () => {
@@ -79,13 +89,13 @@ describe('screen copy', () => {
 describe('ad placements', () => {
   it('lists every placement the apps mount', () => {
     expect([...AD_PLACEMENTS]).toEqual([
-      'list-banner',
-      'story-sidebar',
+      'home-feed',
+      'explore',
+      'category',
+      'story-details',
       'chapter-end',
-      'interstitial',
-      'feed-inline',
-      'bot-inline',
       'rewarded',
+      'app-open',
     ]);
   });
 });

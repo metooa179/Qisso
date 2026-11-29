@@ -1,8 +1,7 @@
 import type { FastifyInstance } from 'fastify';
-import { AD_PLACEMENTS, ADS } from '@qisso/shared';
 import { prisma } from '../lib/db.js';
 import { loadUserFromRequest } from '../lib/auth.js';
-import { badRequest, notFound } from '../lib/errors.js';
+import { notFound } from '../lib/errors.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -98,7 +97,10 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
         _sum: { authorCoins: true },
       }),
       prisma.adImpression.count({
-        where: storyIds.length > 0 ? { storyId: { in: storyIds } } : { id: '__none__' },
+        where:
+          storyIds.length > 0
+            ? { storyId: { in: storyIds }, kind: 'IMPRESSION' }
+            : { id: '__none__' },
       }),
       noStories ? Promise.resolve(offsets.map(() => 0)) : Promise.all(offsets.map(countComments)),
       noStories ? Promise.resolve(offsets.map(() => 0)) : Promise.all(offsets.map(countShares)),
@@ -118,7 +120,10 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
 
     const adPlacements = await prisma.adImpression.groupBy({
       by: ['placement'],
-      where: storyIds.length > 0 ? { storyId: { in: storyIds } } : { id: '__none__' },
+      where:
+        storyIds.length > 0
+          ? { storyId: { in: storyIds }, kind: 'IMPRESSION' }
+          : { id: '__none__' },
       _count: { _all: true },
       orderBy: { _count: { placement: 'desc' } },
     });
@@ -160,34 +165,4 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
       })),
     };
   });
-
-  /** Ad impression beacon. Anonymous-friendly so a logged-out reader still counts. */
-  app.post('/ads/impression', async (req) => {
-    const body = (req.body ?? {}) as { placement?: string; storyId?: string; network?: string };
-    const placement = body.placement ?? '';
-    if (!AD_PLACEMENTS.includes(placement as (typeof AD_PLACEMENTS)[number])) {
-      throw badRequest(
-        'unknown_placement',
-        `Unknown ad placement. Use one of: ${AD_PLACEMENTS.join(', ')}`,
-      );
-    }
-    const viewer = await loadUserFromRequest(req);
-
-    await prisma.adImpression.create({
-      data: {
-        placement,
-        storyId: body.storyId ?? null,
-        userId: viewer?.id ?? null,
-        network: body.network === 'adsense' ? 'adsense' : 'house',
-      },
-    });
-
-    return { status: 'recorded' };
-  });
-
-  app.get('/ads/config', async () => ({
-    placements: AD_PLACEMENTS,
-    adsenseClient: process.env.VITE_ADSENSE_CLIENT ?? null,
-    interstitialEvery: ADS.interstitialEveryNChapters,
-  }));
 }

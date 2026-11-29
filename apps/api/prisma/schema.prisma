@@ -32,7 +32,9 @@ model User {
   /// Base32 TOTP secret, AES-encrypted. Only admins and moderators enrol.
   totpSecret          String?
   totpEnabledAt       DateTime?
-  /** Last TOTP step already spent, so a code cannot be replayed inside its window. */
+  /**
+   * Last TOTP step already spent, so a code cannot be replayed inside its window.
+   */
   totpLastStep        Int?
   lastLoginAt         DateTime?
   /// Set once the address is confirmed through the mail link.
@@ -60,6 +62,7 @@ model User {
   comments      Comment[]
   following     Follow[]            @relation("Follower")
   followers     Follow[]            @relation("Following")
+  categoryFollows CategoryFollow[]
   unlocks       Unlock[]
   chapterWaits  ChapterUnlockWait[]
   coinTx        CoinTransaction[]
@@ -146,6 +149,8 @@ model Story {
   title            String
   description      String
   language         String
+  /// The story's shelf: the first of its three categories, kept denormalised
+  /// because discover filters, indexes and the reader's affinity read it alone.
   category         String
   coverUrl         String?
   status           String    @default("DRAFT") // DRAFT | PUBLISHED | ARCHIVED
@@ -168,6 +173,9 @@ model Story {
   publishAt        DateTime?
   /// Curated rail position. Null keeps a story off the featured shelf.
   featuredRank     Int?
+  /// Writer-level ad switches (PRD 19.6). Delivery still follows network policy.
+  adsEnabled           Boolean @default(true)
+  rewardedAdsEnabled   Boolean @default(true)
 
   author       User               @relation(fields: [authorId], references: [id], onDelete: Cascade)
   chapters     Chapter[]
@@ -177,12 +185,26 @@ model Story {
   gifts        Gift[]
   progress     ReadProgress[]
   translations StoryTranslation[]
+  categories   StoryCategory[]
 
   @@index([status, publishedAt])
   @@index([language, category, status])
   @@index([authorId])
   @@index([featuredRank])
   @@index([publishAt])
+}
+
+/// The three shelves a story is filed under. `rank` keeps the writer's order so
+/// `categories[0]` stays the story's primary `category`.
+model StoryCategory {
+  storyId String
+  slug    String
+  rank    Int    @default(0)
+
+  story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@id([storyId, slug])
+  @@index([slug, storyId])
 }
 
 model Chapter {
@@ -195,6 +217,8 @@ model Chapter {
   coinPrice   Int       @default(0)
   wordCount   Int       @default(0)
   status      String    @default("DRAFT") // DRAFT | PUBLISHED
+  /// Writer-level switch: a chapter can opt out of ads on its own (PRD 19.6).
+  adEligible  Boolean   @default(true)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   publishedAt DateTime?
@@ -290,6 +314,23 @@ model Comment {
   story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
 
   @@index([storyId, createdAt])
+}
+
+/**
+ * A reader can subscribe to a shelf without subscribing to an author. The feed
+ * treats these as a strong affinity hint and a story can match on any of its
+ * three shelves, not only the primary one.
+ */
+model CategoryFollow {
+  id        String   @id @default(cuid())
+  userId    String
+  slug      String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, slug])
+  @@index([slug])
 }
 
 model Follow {
@@ -412,16 +453,100 @@ model AuditLog {
   @@index([targetType, targetId])
 }
 
+/// One ad event. `kind` separates impressions from clicks so CTR is derived,
+/// never guessed; revenue is only ever provider-reported, never estimated here.
 model AdImpression {
-  id        String   @id @default(cuid())
-  placement String
-  storyId   String?
-  userId    String?
-  network   String   @default("house")
-  createdAt DateTime @default(now())
+  id            String   @id @default(cuid())
+  kind          String   @default("IMPRESSION") // IMPRESSION | CLICK
+  placement     String
+  format        String   @default("banner")
+  storyId       String?
+  chapterId     String?
+  userId        String?
+  network       String   @default("house")
+  country       String?
+  revenuePaise  Int      @default(0)
+  createdAt     DateTime @default(now())
 
   @@index([placement, createdAt])
   @@index([createdAt])
+  @@index([kind, createdAt])
+  @@index([network, createdAt])
+}
+
+/// Singleton row holding the platform-wide ad switches.
+model AdSettings {
+  id                        String   @id @default("global")
+  revSharePercent           Int      @default(60)
+  premiumExcluded           Boolean  @default(true)
+  writerEligibility         Boolean  @default(true)
+  consentRequired           Boolean  @default(true)
+  rewardedPerDay            Int      @default(10)
+  interstitialEveryNChapters Int     @default(3)
+  updatedAt                 DateTime @updatedAt
+}
+
+/// An ad network the Ad Manager can switch on. Approval itself stays external.
+model AdNetwork {
+  key       String   @id // adsense | admob | meta
+  label     String
+  enabled   Boolean  @default(false)
+  appId     String?
+  mediation Boolean  @default(false)
+  note      String?
+  updatedAt DateTime @updatedAt
+}
+
+/// A concrete ad unit for one network + placement + format.
+model AdUnit {
+  id        String   @id @default(cuid())
+  network   String
+  placement String
+  format    String
+  unitId    String?
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([network, placement, format])
+}
+
+/// Per-placement rules: on/off, which formats may run, and the frequency.
+model AdPlacement {
+  key       String   @id
+  enabled   Boolean  @default(true)
+  formats   String   @default("banner") // csv of AdFormat
+  everyN    Int?
+  updatedAt DateTime @updatedAt
+}
+
+/// Server-side record of a rewarded unlock, so limits survive a client restart.
+model AdRewardClaim {
+  id        String   @id @default(cuid())
+  userId    String
+  storyId   String
+  chapterId String
+  network   String   @default("house")
+  verified  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+/// Provider-reported revenue, imported per network/day/country.
+model AdRevenueDay {
+  id            String   @id @default(cuid())
+  network       String
+  day           DateTime
+  country       String   @default("ALL")
+  impressions   Int      @default(0)
+  clicks        Int      @default(0)
+  revenuePaise  Int      @default(0)
+  /// Fill rate in basis points (0-10000), as reported by the network.
+  fillRateBp    Int      @default(0)
+
+  @@unique([network, day, country])
+  @@index([day])
 }
 
 model Kyc {
@@ -573,19 +698,19 @@ model ChatMessage {
 }
 
 model Notification {
-  id        String    @id @default(cuid())
-  userId    String
-  type      String // POST_LIKE | POST_COMMENT | FOLLOW | MESSAGE | MEMBERSHIP | SYSTEM
-  title     String // Hindi rendering, kept for clients that do not know the key
-  body      String?
+  id         String    @id @default(cuid())
+  userId     String
+  type       String // POST_LIKE | POST_COMMENT | FOLLOW | MESSAGE | MEMBERSHIP | SYSTEM
+  title      String // Hindi rendering, kept for clients that do not know the key
+  body       String?
   // Copy that the client translates: the inbox is read in the user's language.
   titleKey   String?
   params     String? // JSON, fills {placeholders} in titleKey
   bodyKey    String?
   bodyParams String?
-  href      String?
-  readAt    DateTime?
-  createdAt DateTime  @default(now())
+  href       String?
+  readAt     DateTime?
+  createdAt  DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

@@ -34,6 +34,12 @@ export async function resetDb(): Promise<void> {
   await prisma.readProgress.deleteMany();
   await prisma.report.deleteMany();
   await prisma.adImpression.deleteMany();
+  await prisma.adRewardClaim.deleteMany();
+  await prisma.adRevenueDay.deleteMany();
+  await prisma.adUnit.deleteMany();
+  await prisma.adPlacement.deleteMany();
+  await prisma.adNetwork.deleteMany();
+  await prisma.adSettings.deleteMany();
   await prisma.auditLog.deleteMany();
   await prisma.broadcast.deleteMany();
   await prisma.settlementRun.deleteMany();
@@ -81,7 +87,13 @@ export async function registerUser(
 export async function createStory(
   app: FastifyInstance,
   user: TestUser,
-  overrides: Partial<{ title: string; description: string; language: string; category: string }> = {},
+  overrides: Partial<{
+    title: string;
+    description: string;
+    language: string;
+    category: string;
+    categories: string[];
+  }> = {},
 ): Promise<{ id: string; slug: string }> {
   const response = await app.inject({
     method: 'POST',
@@ -91,7 +103,14 @@ export async function createStory(
       title: overrides.title ?? 'अंधेरे में एक दीया',
       description: overrides.description ?? 'एक छोटी कहानी जो रोशनी की तलाश में निकलती है।',
       language: overrides.language ?? 'hi',
-      category: overrides.category ?? 'drama',
+      // A story needs three shelves; callers that only care about the primary
+      // one get two fillers that no assertion looks at.
+      categories:
+        overrides.categories ??
+        [
+          overrides.category ?? 'drama',
+          ...['social', 'life', 'novel'].filter((slug) => slug !== (overrides.category ?? 'drama')),
+        ].slice(0, 3),
     },
   });
   if (response.statusCode !== 201) throw new Error(`story failed: ${response.body}`);

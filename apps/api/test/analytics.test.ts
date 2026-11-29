@@ -25,7 +25,7 @@ async function publishedStory() {
       title: 'साझा कहानी',
       description: 'एक कहानी जिसे पाठक साझा करते हैं।',
       language: 'hi',
-      category: 'drama',
+      categories: ['drama', 'social', 'life'],
     },
   });
   const story = created.json() as { id: string; slug: string };
@@ -144,7 +144,7 @@ describe('ad impressions', () => {
     await app.inject({
       method: 'POST',
       url: '/ads/impression',
-      payload: { placement: 'list-banner' },
+      payload: { placement: 'explore' },
     });
 
     const analytics = await app.inject({

@@ -243,57 +243,6 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     return { id: updated.id, verified: updated.verified, verifiedTier: updated.verifiedTier };
   });
 
-  app.get('/admin/ads', async (req) => {
-    await requireCapability(app, req, 'FINANCE');
-    const since = new Date(Date.now() - 14 * DAY);
-    const [total, grouped, byNetwork, reach, recent] = await Promise.all([
-      prisma.adImpression.count(),
-      prisma.adImpression.groupBy({
-        by: ['placement'],
-        _count: { _all: true },
-        orderBy: { _count: { placement: 'desc' } },
-      }),
-      prisma.adImpression.groupBy({
-        by: ['network'],
-        _count: { _all: true },
-        orderBy: { _count: { network: 'desc' } },
-      }),
-      prisma.adImpression.findMany({
-        where: { createdAt: { gte: since }, userId: { not: null } },
-        select: { userId: true },
-        distinct: ['userId'],
-      }),
-      prisma.adImpression.findMany({
-        where: { createdAt: { gte: since } },
-        select: { createdAt: true, placement: true },
-      }),
-    ]);
-
-    const daily: Array<{ day: string; impressions: number }> = [];
-    for (let offset = 13; offset >= 0; offset -= 1) {
-      const key = new Date(Date.now() - offset * DAY).toISOString().slice(0, 10);
-      daily.push({
-        day: key,
-        impressions: recent.filter((row) => row.createdAt.toISOString().slice(0, 10) === key)
-          .length,
-      });
-    }
-
-    return {
-      total,
-      byPlacement: grouped.map((row) => ({
-        placement: row.placement,
-        impressions: row._count._all,
-      })),
-      byNetwork: byNetwork.map((row) => ({
-        network: row.network,
-        impressions: row._count._all,
-      })),
-      reach: reach.length,
-      daily,
-    };
-  });
-
   app.get('/admin/stories', async (req) => {
     await requireCapability(app, req, 'CONTENT');
     const query = req.query as { status?: string; q?: string };

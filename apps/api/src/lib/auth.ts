@@ -56,6 +56,13 @@ export function registerAuth(app: FastifyInstance): void {
     return user;
   });
 
+  // For surfaces a signed-out visitor may read: same lookup, no 401.
+  app.decorate('optionalUser', async (req: FastifyRequest): Promise<AuthUser | null> => {
+    const user = await loadUserFromRequest(req);
+    if (user) req.currentUser = user;
+    return user;
+  });
+
   app.decorate(
     'requireRole',
     async (req: FastifyRequest, roles: string[]): Promise<AuthUser> => {
@@ -71,6 +78,7 @@ export function registerAuth(app: FastifyInstance): void {
 declare module 'fastify' {
   interface FastifyInstance {
     authenticate: (req: FastifyRequest) => Promise<AuthUser>;
+    optionalUser: (req: FastifyRequest) => Promise<AuthUser | null>;
     requireRole: (req: FastifyRequest, roles: string[]) => Promise<AuthUser>;
   }
 }

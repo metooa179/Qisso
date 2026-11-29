@@ -115,6 +115,8 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     return {
       ...toStorySummary({ ...story, authorWriterBadge: writerBadge }),
       chapters: chapters.map((c) => toChapterSummary(c, unlockedIds.has(c.id))),
+      adsEnabled: story.adsEnabled,
+      rewardedAdsEnabled: story.rewardedAdsEnabled,
       isFollowingAuthor: Boolean(follow),
       myRating: rating?.stars ?? null,
       myReviewed: Boolean(rating) || review > 0,
@@ -123,12 +125,15 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
   });
 
   /**
-   * "Read next" shelf: same category outranks same language, which outranks plain
-   * popularity. The story being viewed is always excluded.
+   * "Read next" shelf: a shared shelf outranks the same language, which outranks
+   * plain popularity. The story being viewed is always excluded.
    */
   app.get('/stories/:slug/similar', async (req) => {
     const { slug } = req.params as { slug: string };
-    const story = await prisma.story.findFirst({ where: { slug } });
+    const story = await prisma.story.findFirst({
+      where: { slug },
+      include: { categories: { orderBy: { rank: 'asc' } } },
+    });
     if (!story) throw new AppError(404, 'story_not_found', 'Story not found');
 
     const candidates = await prisma.story.findMany({
@@ -138,8 +143,12 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
       take: 60,
     });
 
+    const myShelves = new Set<string>(
+      story.categories.length ? story.categories.map((row) => row.slug) : [story.category],
+    );
     const score = (row: (typeof candidates)[number]) =>
-      (row.category === story.category ? 2 : 0) + (row.language === story.language ? 1 : 0);
+      (row.categories.some((row2) => myShelves.has(row2.slug)) ? 2 : 0) +
+      (row.language === story.language ? 1 : 0);
 
     const badges = await writerBadgesFor(candidates.map((row) => row.authorId));
     return candidates
@@ -158,8 +167,12 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
         title: input.title,
         description: input.description,
         language: input.language,
-        category: input.category,
+        // The schema pins three categories, so the first one always exists.
+        category: input.categories[0]!,
         coverUrl: input.coverUrl ?? null,
+        categories: {
+          create: input.categories.map((slug, rank) => ({ slug, rank })),
+        },
       },
       include: storyInclude,
     });
@@ -183,7 +196,16 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
         ...(input.title ? { title: input.title } : {}),
         ...(input.description ? { description: input.description } : {}),
         ...(input.language ? { language: input.language } : {}),
-        ...(input.category ? { category: input.category } : {}),
+        ...(input.categories
+          ? {
+              // The schema pins three categories, so the first one always exists.
+        category: input.categories[0]!,
+              categories: {
+                deleteMany: {},
+                create: input.categories.map((slug, rank) => ({ slug, rank })),
+              },
+            }
+          : {}),
         ...(input.coverUrl !== undefined ? { coverUrl: input.coverUrl } : {}),
       },
       include: storyInclude,

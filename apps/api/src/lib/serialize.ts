@@ -63,6 +63,7 @@ export function toStorySummary(
   story: Story & {
     author: Pick<User, 'id' | 'displayName' | 'avatarUrl' | 'verified'>;
     authorWriterBadge?: boolean;
+    categories?: { slug: string }[];
   },
 ) {
   return {
@@ -72,10 +73,16 @@ export function toStorySummary(
     description: story.description,
     language: story.language,
     category: story.category,
+    // Stories filed before three shelves existed only carry their primary one.
+    categories: story.categories?.length
+      ? story.categories.map((row) => row.slug)
+      : [story.category],
     coverUrl: story.coverUrl,
     status: story.status,
     chapterCount: story.chapterCount,
     freeChapterCount: story.freeChapterCount,
+    // Premium is a derived fact: paid chapters make a story a premium story.
+    isPremium: story.chapterCount > story.freeChapterCount,
     likeCount: story.likeCount,
     ratingAverage: ratingAverage(story),
     ratingCount: story.ratingCount,
@@ -105,6 +112,7 @@ export function toChapterSummary(chapter: Chapter, isUnlocked: boolean) {
     status: chapter.status,
     isUnlocked: isFreeTier || !chapter.isPremium || isUnlocked,
     isFreeTier,
+    adEligible: chapter.adEligible,
     wordCount: chapter.wordCount,
     publishedAt: chapter.publishedAt?.toISOString() ?? null,
   };

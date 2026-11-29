@@ -14,7 +14,7 @@ const STORIES = [
     description:
       'पुरानी दिल्ली की एक गली में रहने वाली मीरा की कहानी, जो हर रात छत पर चाँद से बातें करती है और एक दिन उसी छत पर किसी और को खड़ा पाती है।',
     language: 'hi',
-    category: 'romance',
+    categories: ['romance', 'family-drama', 'social'],
     chapters: [
       {
         title: 'पहली रात',
@@ -43,7 +43,7 @@ const STORIES = [
     description:
       'एक पुराने हवेली में तबादला हुआ परिवार हर रात तीन बजे एक आवाज़ सुनता है। आवाज़ किसी की नहीं, खुद हवेली की है।',
     language: 'hi',
-    category: 'horror',
+    categories: ['horror', 'female-horror', 'murder-mystery'],
     chapters: [
       {
         title: 'तीन बजे',
@@ -67,7 +67,7 @@ const STORIES = [
     description:
       'A retired teacher returns to her ancestral house in Thanjavur and finds that the garden her father planted still blooms on the same day every year — the day he died.',
     language: 'ta',
-    category: 'drama',
+    categories: ['drama', 'family', 'memoir'],
     chapters: [
       {
         title: 'The house remembers',
@@ -86,7 +86,7 @@ const STORIES = [
     description:
       'A Mumbai local train driver has one rule: never look at the platform clock after midnight. One night, the clock looks back.',
     language: 'en',
-    category: 'thriller',
+    categories: ['thriller', 'murder-mystery', 'crime'],
     chapters: [
       {
         title: 'Platform 3',
@@ -105,7 +105,7 @@ const STORIES = [
     description:
       'गाँव के स्टेशन पर एक छोटी रेलगाड़ी रुकती है जो कहीं नहीं जाती — सिर्फ़ बच्चों को घुमाकर वापस ले आती है। आज उसमें बड़े भी चढ़ गए।',
     language: 'hi',
-    category: 'children',
+    categories: ['children', 'qisso-kids', 'fantasy'],
     chapters: [
       {
         title: 'छोटी रेलगाड़ी',
@@ -124,7 +124,7 @@ const STORIES = [
     description:
       'नौकरी के लिए शहर आई एक युवा औरत के 30 दिन — किराए का कमरा, मेट्रो की भीड़, और रोज़ बढ़ती हुई अकेलेपन की आवाज़।',
     language: 'hi',
-    category: 'drama',
+    categories: ['drama', 'feminist', 'life'],
     chapters: [
       {
         title: 'पहला दिन',
@@ -139,6 +139,18 @@ const STORIES = [
     ],
   },
 ];
+
+/* Stories seeded before the three-shelf model carry a single category, so a
+   re-run tops them up from the same STORIES list instead of skipping them. */
+async function topUpCategories(storyId: string, slugs: string[]): Promise<void> {
+  const have = await prisma.storyCategory.count({ where: { storyId } });
+  if (have >= slugs.length) return;
+  await prisma.storyCategory.deleteMany({ where: { storyId } });
+  await prisma.storyCategory.createMany({
+    data: slugs.map((slug, rank) => ({ storyId, slug, rank })),
+  });
+  await prisma.story.update({ where: { id: storyId }, data: { category: slugs[0]! } });
+}
 
 async function main(): Promise<void> {
   console.log('Seeding Qisso…');
@@ -219,7 +231,10 @@ async function main(): Promise<void> {
       .replace(/^-|-$/g, '')
       .slice(0, 40)}-demo`;
     const existing = await prisma.story.findUnique({ where: { slug } });
-    if (existing) continue;
+    if (existing) {
+      await topUpCategories(existing.id, story.categories);
+      continue;
+    }
 
     const created = await prisma.story.create({
       data: {
@@ -228,7 +243,10 @@ async function main(): Promise<void> {
         title: story.title,
         description: story.description,
         language: story.language,
-        category: story.category,
+        category: story.categories[0]!,
+        categories: {
+          create: story.categories.map((slug, rank) => ({ slug, rank })),
+        },
         status: 'PUBLISHED',
         publishedAt: new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000),
         readCount: Math.floor(Math.random() * 400) + 40,

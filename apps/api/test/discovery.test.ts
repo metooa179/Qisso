@@ -73,6 +73,49 @@ describe('discovery', () => {
     expect(horror.json().items[0].title).toBe('आधी रात की आवाज़');
   });
 
+  it('files a story under three categories and searches all of them', async () => {
+    const filed = await createStory(app, writer, {
+      title: 'तीन रैक की कहानी',
+      categories: ['romance', 'murder-mystery', 'cyber-crime'],
+    });
+    await addChapter(app, writer, filed.id, { publish: true });
+    await publishStory(app, writer, filed.id);
+
+    for (const shelf of ['romance', 'murder-mystery', 'cyber-crime']) {
+      const listed = await app.inject({ method: 'GET', url: `/stories?category=${shelf}` });
+      expect((listed.json().items as Array<{ id: string }>).map((item) => item.id)).toContain(
+        filed.id,
+      );
+    }
+
+    const detail = await app.inject({ method: 'GET', url: `/stories/${filed.slug}` });
+    const body = detail.json() as { category: string; categories: string[] };
+    expect(body.categories).toEqual(['romance', 'murder-mystery', 'cyber-crime']);
+    // The first pick is the story's shelf, so shelves stay sortable in one column.
+    expect(body.category).toBe('romance');
+  });
+
+  it('refuses a story without exactly three distinct categories', async () => {
+    const payload = {
+      title: 'अधूरी रैक',
+      description: 'एक कहानी जिसमें श्रेणियों की गिनती अधूरी है।',
+      language: 'hi',
+    };
+    const post = (categories: string[]) =>
+      app.inject({
+        method: 'POST',
+        url: '/stories',
+        headers: writer.auth,
+        payload: { ...payload, categories },
+      });
+
+    expect((await post(['romance', 'thriller'])).statusCode).toBe(400);
+    expect((await post(['romance', 'thriller', 'horror', 'crime'])).statusCode).toBe(400);
+    expect((await post(['romance', 'romance', 'horror'])).statusCode).toBe(400);
+    expect((await post(['romance', 'thriller', 'not-a-shelf'])).statusCode).toBe(400);
+    expect((await post(['romance', 'thriller', 'horror'])).statusCode).toBe(201);
+  });
+
   it('searches title, description and writer name', async () => {
     const byTitle = await app.inject({ method: 'GET', url: '/stories?q=चाँद' });
     expect(byTitle.json().items).toHaveLength(1);

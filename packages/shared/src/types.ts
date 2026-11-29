@@ -53,6 +53,50 @@ export interface AuthorSummary extends PublicUser {
   isFollowing?: boolean;
 }
 
+/**
+ * What any signed-in reader sees about any other account, reader or writer.
+ * Own-profile-only numbers (earnings, drafts, coins) never appear here.
+ */
+export interface PublicProfileView {
+  id: string;
+  displayName: string;
+  avatarUrl: string | null;
+  verified: boolean;
+  verifiedTier: TickTier | null;
+  role: Role;
+  /** Rachana language — the shelves and stories this account works in. */
+  contentLocale: LanguageCode;
+  joinedAt: string;
+  followerCount: number;
+  followingCount: number;
+  /** Published stories only; drafts stay private to their author. */
+  storyCount: number;
+  /** Reads summed over those published stories. */
+  totalReads: number;
+  writerBadge: boolean;
+  isFollowing: boolean;
+  isSelf: boolean;
+}
+
+/** One row of a follower/following list, with enough to follow back in place. */
+export interface FollowListUser {
+  id: string;
+  displayName: string;
+  avatarUrl: string | null;
+  verified: boolean;
+  verifiedTier: TickTier | null;
+  role: Role;
+  followerCount: number;
+  storyCount: number;
+  isFollowing: boolean;
+  isSelf: boolean;
+}
+
+export interface FollowListPage {
+  items: FollowListUser[];
+  nextCursor: string | null;
+}
+
 /** One-shot payload for the profile screen, so the header never renders half-empty. */
 export interface MyProfileView {
   followerCount: number;
@@ -95,11 +139,18 @@ export interface StorySummary {
   title: string;
   description: string;
   language: LanguageCode;
+  /** The first category is the story's shelf; all three stay searchable. */
   category: CategorySlug;
+  categories: CategorySlug[];
   coverUrl: string | null;
   status: StoryStatus;
   chapterCount: number;
   freeChapterCount: number;
+  /**
+   * True when at least one chapter is paid, which is what puts the story on the
+   * Qisso Premium shelf. Derived from the chapter counters, never stored.
+   */
+  isPremium: boolean;
   likeCount: number;
   ratingAverage: number | null;
   ratingCount: number;
@@ -123,12 +174,16 @@ export interface ChapterSummary {
   isUnlocked: boolean;
   /** True for the free opening chapters that ignore `coinPrice`. */
   isFreeTier: boolean;
+  /** Writers can switch the end-of-chapter ad off for a single chapter. */
+  adEligible: boolean;
   wordCount: number;
   publishedAt: string | null;
 }
 
 export interface StoryDetail extends StorySummary {
   chapters: ChapterSummary[];
+  adsEnabled: boolean;
+  rewardedAdsEnabled: boolean;
   isFollowingAuthor: boolean;
   myRating: number | null;
   /** True once the viewer has rated or reviewed this story. */
@@ -626,16 +681,110 @@ export interface AuthorAnalytics {
   adPlacements: Array<{ placement: string; impressions: number }>;
 }
 
-export type { AdPlacement } from './constants.js';
+export type { AdPlacement, AdFormat, AdNetworkKey } from './constants.js';
 
-export interface AdStats {
-  total: number;
-  byPlacement: Array<{ placement: string; impressions: number }>;
-  /** Which ad network filled the slot: house promos versus a third party. */
-  byNetwork: Array<{ network: string; impressions: number }>;
+export interface AdNetworkView {
+  key: string;
+  label: string;
+  enabled: boolean;
+  appId: string | null;
+  mediation: boolean;
+  note: string | null;
+}
+
+export interface AdPlacementView {
+  key: string;
+  enabled: boolean;
+  formats: string[];
+  everyN: number | null;
+}
+
+export interface AdUnitView {
+  id: string;
+  network: string;
+  placement: string;
+  format: string;
+  unitId: string | null;
+  enabled: boolean;
+}
+
+export interface AdSettingsView {
+  revSharePercent: number;
+  premiumExcluded: boolean;
+  writerEligibility: boolean;
+  consentRequired: boolean;
+  rewardedPerDay: number;
+  interstitialEveryNChapters: number;
+}
+
+/** What a client needs to mount ads. Unit IDs are public in any shipped app. */
+export interface AdConfig {
+  networks: AdNetworkView[];
+  placements: AdPlacementView[];
+  units: AdUnitView[];
+  settings: AdSettingsView;
+}
+
+export interface AdMetrics {
+  impressions: number;
+  clicks: number;
+  /** Clicks per impression, in basis points, so no floats cross the wire. */
+  ctrBp: number;
+  /** What the networks reported, in paise. Never invented by Qisso. */
+  providerRevenuePaise: number;
+  /** Rough forecast used for planning; always labelled as an estimate. */
+  estimatedRevenuePaise: number;
+  /** Fill rate in basis points, from the imported provider rows. */
+  fillRateBp: number;
+  ecpmPaise: number;
+}
+
+export interface AdTotals extends AdMetrics {
+  platformRevenuePaise: number;
+  writerRevenuePaise: number;
+}
+
+export interface AdManagerReport {
+  totals: AdTotals;
+  byNetwork: Array<AdMetrics & { network: string }>;
+  byPlacement: Array<AdMetrics & { placement: string }>;
+  byDay: Array<{ day: string; impressions: number; clicks: number; providerRevenuePaise: number }>;
+  byCountry: Array<{ country: string; impressions: number; clicks: number; providerRevenuePaise: number }>;
   /** Distinct readers who saw at least one ad in the window. */
   reach: number;
-  daily: Array<{ day: string; impressions: number }>;
+  networks: AdNetworkView[];
+  placements: AdPlacementView[];
+  units: AdUnitView[];
+  settings: AdSettingsView;
+  /** Last day with imported provider revenue, so gaps are visible. */
+  revenueImportedThrough: string | null;
+}
+
+/** Backwards-compatible shape of the old `/admin/ads` payload. */
+export interface AdStats extends AdManagerReport {
+  total: number;
+}
+
+export interface StoryAdSettings {
+  storyId: string;
+  adsEnabled: boolean;
+  rewardedAdsEnabled: boolean;
+  /** Writer-level eligibility for the ad revenue share. */
+  revenueEligible: boolean;
+  revenueSharePercent: number;
+  chapters: Array<{ id: string; index: number; title: string; adEligible: boolean }>;
+}
+
+export interface WriterAdEarnings {
+  eligible: boolean;
+  sharePercent: number;
+  impressions: number;
+  clicks: number;
+  providerRevenuePaise: number;
+  writerRevenuePaise: number;
+  /** Per-story split so a writer can see where the money came from. */
+  byStory: Array<{ storyId: string; title: string; impressions: number; revenuePaise: number }>;
+  note: string;
 }
 
 export interface PostAuthor {

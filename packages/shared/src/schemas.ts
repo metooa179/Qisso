@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  CATEGORIES_PER_STORY,
   CATEGORY_SLUGS,
   BOT_LOCALES,
   LANGUAGE_CODES,
@@ -14,6 +15,15 @@ import {
 const language = z.enum(LANGUAGE_CODES as [string, ...string[]]);
 const systemLanguage = z.enum(SYSTEM_LOCALES as [string, ...string[]]);
 const category = z.enum(CATEGORY_SLUGS as [string, ...string[]]);
+
+/** A story is filed under three distinct categories; the first one is its shelf. */
+const storyCategories = z
+  .array(category)
+  .length(CATEGORIES_PER_STORY, `pick exactly ${CATEGORIES_PER_STORY} categories`)
+  .refine(
+    (list) => new Set(list).size === list.length,
+    `the ${CATEGORIES_PER_STORY} categories must differ`,
+  );
 
 export const registerSchema = z.object({
   email: z.string().email().max(254),
@@ -60,7 +70,7 @@ export const createStorySchema = z.object({
   title: z.string().trim().min(2).max(140),
   description: z.string().trim().min(10).max(2000),
   language,
-  category,
+  categories: storyCategories,
   coverUrl: z.string().url().max(500).nullable().optional(),
 });
 

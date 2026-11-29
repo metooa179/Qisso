@@ -6,7 +6,11 @@ import { randomId } from '../lib/crypto.js';
 
 const authorSelect = { id: true, displayName: true, avatarUrl: true, verified: true, verifiedTier: true } as const;
 
-export const storyInclude = { author: { select: authorSelect } } as const;
+export const storyInclude = {
+  author: { select: authorSelect },
+  // The writer's order is the shelf order: rank 0 is the story's primary category.
+  categories: { orderBy: { rank: 'asc' } },
+} as const;
 
 export function slugify(title: string): string {
   const base = title
@@ -69,7 +73,8 @@ export async function discoverStories(params: {
 }) {
   const where: Prisma.StoryWhereInput = { status: 'PUBLISHED' };
   if (params.language) where.language = params.language;
-  if (params.category) where.category = params.category;
+  // A story is filed under three shelves, so a category filter matches any of them.
+  if (params.category) where.categories = { some: { slug: params.category } };
   if (params.q) {
     where.OR = [
       { title: { contains: params.q } },
