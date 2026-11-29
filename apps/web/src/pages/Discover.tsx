@@ -9,7 +9,7 @@ import { EmptyState, Spinner } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { usePrefs } from '../lib/prefs';
-import { compactNumber } from '../lib/format';
+import { categoryLabel, compactNumber, useLabelLocale } from '../lib/format';
 
 type Tab = 'for-you' | 'categories';
 
@@ -17,6 +17,7 @@ export function Discover() {
   const location = useLocation();
   const { user } = useAuth();
   const { t } = usePrefs();
+  useLabelLocale();
   const searchRef = useRef<HTMLInputElement | null>(null);
 
   const [tab, setTab] = useState<Tab>('for-you');
@@ -31,6 +32,9 @@ export function Discover() {
     null,
   );
   const [featured, setFeatured] = useState<StorySummary[]>([]);
+  const [followed, setFollowed] = useState<string[]>([]);
+  const [followBusy, setFollowBusy] = useState('');
+  const [ownStoriesOnly, setOwnStoriesOnly] = useState(false);
 
   // The curated shelf: admins pin stories by rank, so it is fetched once.
   useEffect(() => {
@@ -58,7 +62,10 @@ export function Discover() {
     const filtered = Boolean(query || language || category);
     const request =
       tab === 'for-you' && !filtered
-        ? api.forYou(24).then((page) => page.items)
+        ? api.forYou(24).then((page) => {
+            setOwnStoriesOnly(Boolean(page.ownStoriesOnly));
+            return page.items;
+          })
         : api
             .discover({
               q: query || undefined,
@@ -80,6 +87,36 @@ export function Discover() {
     };
   }, [tab, query, language, category, sort]);
 
+  // Shelf follows are per account, so the list is dropped on sign-out.
+  useEffect(() => {
+    if (!user) {
+      setFollowed([]);
+      return;
+    }
+    let cancelled = false;
+    void api
+      .followingCategories()
+      .then((body) => !cancelled && setFollowed(body.slugs))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const toggleFollow = (slug: string) => {
+    if (followBusy) return;
+    setFollowBusy(slug);
+    void api
+      .followCategory(slug)
+      .then((body) => {
+        setFollowed((current) =>
+          body.following ? [...current, slug] : current.filter((item) => item !== slug),
+        );
+      })
+      .catch((err) => setError(errorMessage(err)))
+      .finally(() => setFollowBusy(''));
+  };
+
   useEffect(() => {
     if (!user) {
       setContinueStory(null);
@@ -94,10 +131,7 @@ export function Discover() {
       .catch(() => setContinueStory(null));
   }, [user]);
 
-  const premium = useMemo(
-    () => stories.filter((story) => story.chapterCount > story.freeChapterCount).slice(0, 8),
-    [stories],
-  );
+  const premium = useMemo(() => stories.filter((story) => story.isPremium).slice(0, 8), [stories]);
 
   const languageOptions = useMemo(
     () => [
@@ -158,6 +192,36 @@ export function Discover() {
             </span>
           </Link>
 
+          {followed.length > 0 && (
+            <section className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-base font-semibold text-ink-900">
+                  {t('yourShelves')}
+                </h2>
+                <button
+                  onClick={() => setTab('categories')}
+                  className="text-xs font-semibold text-saffron-600"
+                >
+                  {t('seeAll')}
+                </button>
+              </div>
+              <div className="no-scrollbar -mx-3 flex gap-2 overflow-x-auto px-3 sm:mx-0 sm:px-0">
+                {followed.map((slug) => (
+                  <button
+                    key={slug}
+                    onClick={() => {
+                      setCategory(slug);
+                      setTab('categories');
+                    }}
+                    className="chip"
+                  >
+                    {categoryLabel(slug)}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
           {premium.length > 0 && (
             <section className="space-y-3">
               <div className="flex items-center justify-between">
@@ -191,7 +255,17 @@ export function Discover() {
 
             {loading && <Spinner />}
             {!loading && stories.length === 0 && (
-              <EmptyState title={t('emptyStories')} hint={t('emptyStoriesHint')} />
+              <EmptyState
+                title={ownStoriesOnly ? t('forYouOwnOnly') : t('emptyStories')}
+                hint={ownStoriesOnly ? t('forYouOwnOnlyHint') : t('emptyStoriesHint')}
+                action={
+                  ownStoriesOnly ? (
+                    <button onClick={() => setTab('categories')} className="btn-ghost mt-2 text-xs">
+                      {t('browseCategories')}
+                    </button>
+                  ) : undefined
+                }
+              />
             )}
 
             <div className="space-y-2.5">
@@ -199,7 +273,7 @@ export function Discover() {
                 <Fragment key={story.id}>
                   <StoryRow story={story} />
                   {ADS.bannerAtChapterEnd && (index + 1) % ADS.bannerEveryNStoriesInList === 0 && (
-                    <AdSlot placement="list-banner" />
+                    <AdSlot placement={category ? 'category' : 'explore'} />
                   )}
                 </Fragment>
               ))}
@@ -208,11 +282,37 @@ export function Discover() {
         </div>
       ) : (
         <div className="space-y-4">
+          <section className="rounded-xl border border-ink-300 bg-ink-100/60 p-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="font-display text-sm font-semibold text-ink-900">{t('yourShelves')}</h2>
+              {followed.length > 0 && (
+                <span className="text-[11px] text-ink-500">{followed.length}</span>
+              )}
+            </div>
+            <p className="mt-0.5 text-[11px] text-ink-500">{t('shelvesFollowHint')}</p>
+            {followed.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {followed.map((slug) => (
+                  <span key={slug} className="chip chip-active gap-1 pr-1">
+                    <button onClick={() => setCategory(slug)}>{categoryLabel(slug)}</button>
+                    <button
+                      onClick={() => toggleFollow(slug)}
+                      aria-label={`${t('unfollowShelf')}: ${categoryLabel(slug)}`}
+                      className="rounded-full px-1 text-[11px] leading-none opacity-70 hover:opacity-100"
+                    >
+                      ✕
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </section>
+
           {tab === 'categories' && featured.length > 0 && (
             <section>
               <div className="flex items-baseline justify-between">
                 <h2 className="font-display text-base font-semibold text-ink-900">{t('editorsPicks')}</h2>
-                <span className="text-[11px] text-ink-500">{featured.length} {t('storiesCount')}</span>
+                <span className="text-[11px] text-ink-500">{featured.length} {t('storiesCount', { count: featured.length })}</span>
               </div>
               <div className="no-scrollbar -mx-3 mt-2 flex gap-3 overflow-x-auto px-3 pb-1 sm:mx-0 sm:px-0">
                 {featured.map((story) => (
@@ -263,12 +363,31 @@ export function Discover() {
               <button
                 key={item.slug}
                 onClick={() => setCategory(item.slug)}
-                className={`chip ${category === item.slug ? 'chip-active' : ''}`}
+                className={`chip gap-1 ${category === item.slug ? 'chip-active' : ''}`}
               >
-                {item.label}
+                {followed.includes(item.slug) && (
+                  <Icon name="check" size={11} aria-hidden="true" />
+                )}
+                {categoryLabel(item.slug)}
               </button>
             ))}
           </div>
+
+          {category && user && (
+            <button
+              onClick={() => toggleFollow(category)}
+              disabled={followBusy === category}
+              aria-pressed={followed.includes(category)}
+              className={`chip ${
+                followed.includes(category) ? 'chip-active' : ''
+              } disabled:opacity-60`}
+            >
+              {followed.includes(category)
+                ? `✓ ${t('followingShelf')}`
+                : `+ ${t('followShelf')}`}
+              {` · ${categoryLabel(category)}`}
+            </button>
+          )}
 
           <div className="flex items-center gap-2 text-xs text-ink-500">
             {t('sortBy')}
@@ -308,7 +427,7 @@ export function Discover() {
       )}
 
       {continueStory && (
-        <div className="fixed inset-x-0 bottom-[72px] z-20 mx-auto max-w-5xl px-3 pb-2">
+        <div className="fixed inset-x-0 bottom-[72px] z-20 mx-auto max-w-5xl pb-2 pl-3 pr-32 md:bottom-4 md:pr-3">
           <Link
             to={`/read/${continueStory.story.id}/${continueStory.index}`}
             className="flex items-center gap-3 rounded-xl border border-ink-300 bg-ink-200/95 px-3 py-2 shadow-lift backdrop-blur"

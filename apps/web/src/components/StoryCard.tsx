@@ -1,10 +1,11 @@
 import { Link } from 'react-router-dom';
 import type { StorySummary } from '@qisso/shared';
-import { categoryLabel, compactNumber, languageLabel } from '../lib/format';
+import { categoryLabel, compactNumber, languageLabel, useLabelLocale } from '../lib/format';
 import { Cover } from './Cover';
 import { Icon } from './Icon';
 
 export function StoryCard({ story }: { story: StorySummary }) {
+  useLabelLocale();
   return (
     <Link to={`/story/${story.slug}`} className="group block">
       <Cover story={story} className="transition duration-200 group-hover:-translate-y-1 group-hover:shadow-lift" />
@@ -12,7 +13,7 @@ export function StoryCard({ story }: { story: StorySummary }) {
         {story.title}
       </h3>
       <p className="mt-1 truncate text-[11px] text-ink-500">
-        {categoryLabel(story.category)} · {languageLabel(story.language)}
+        {story.categories.map(categoryLabel).join(' · ')} · {languageLabel(story.language)}
       </p>
       <div className="mt-1.5 flex items-center gap-3 text-[11px] text-ink-500">
         <span className="inline-flex items-center gap-1 text-ink-700">
@@ -30,6 +31,7 @@ export function StoryCard({ story }: { story: StorySummary }) {
 
 /** Horizontal row used in list sections (search results, library). */
 export function StoryRow({ story }: { story: StorySummary }) {
+  useLabelLocale();
   return (
     <Link
       to={`/story/${story.slug}`}

@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import {
   CATEGORIES,
   ECONOMY,
@@ -9,9 +10,26 @@ import {
 
 let labelLocale: Locale = 'en';
 
+const labelListeners = new Set<() => void>();
+
 /** Category names are the one label set that does not go through `t()`. */
 export function setLabelLocale(locale: Locale) {
+  if (locale === labelLocale) return;
   labelLocale = locale;
+  for (const notify of labelListeners) notify();
+}
+
+/** Subscribes a component to locale changes for the label sets outside `t()`. */
+export function useLabelLocale(): Locale {
+  return useSyncExternalStore(
+    (notify) => {
+      labelListeners.add(notify);
+      return () => {
+        labelListeners.delete(notify);
+      };
+    },
+    () => labelLocale,
+  );
 }
 
 /** Modules without React context (fetch and checkout errors) read the locale from here. */
@@ -38,10 +56,13 @@ export function stickerLabel(id: string | null, fallback?: string | null): strin
 
 /** Ad placements, shared by the dashboard and the admin ads tab. */
 export const PLACEMENT_LABEL: Record<string, StringKey> = {
-  'list-banner': 'placementListBanner',
-  'story-sidebar': 'placementStorySidebar',
+  'home-feed': 'placementHomeFeed',
+  explore: 'placementExplore',
+  category: 'placementCategory',
+  'story-details': 'placementStoryDetails',
   'chapter-end': 'placementChapterEnd',
-  interstitial: 'placementInterstitial',
+  rewarded: 'placementRewarded',
+  'app-open': 'placementAppOpen',
 };
 
 export function rupees(paise: number): string {

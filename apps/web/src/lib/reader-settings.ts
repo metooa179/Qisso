@@ -51,8 +51,9 @@ export function useReaderSettings() {
  */
 let lastInterstitialAt = 0;
 
-export function shouldShowInterstitial(chaptersRead: number): boolean {
-  if (chaptersRead === 0 || chaptersRead % 3 !== 0) return false;
+export function shouldShowInterstitial(chaptersRead: number, everyN = 3): boolean {
+  const cadence = Math.max(1, everyN);
+  if (chaptersRead === 0 || chaptersRead % cadence !== 0) return false;
   return Date.now() - lastInterstitialAt > 3 * 60 * 1000;
 }
 

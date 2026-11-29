@@ -1,5 +1,6 @@
 import type { StorySummary } from '@qisso/shared';
 import { coverGradient } from '../lib/format';
+import { PremiumDiamond } from './PremiumDiamond';
 
 /** Book cover: real artwork when the story has it, otherwise deterministic art with the title. */
 export function Cover({
@@ -8,13 +9,12 @@ export function Cover({
   size = 'md',
   thumbnail = false,
 }: {
-  story: Pick<StorySummary, 'id' | 'title' | 'coverUrl' | 'author' | 'chapterCount' | 'freeChapterCount'>;
+  story: Pick<StorySummary, 'id' | 'title' | 'coverUrl' | 'author' | 'chapterCount' | 'freeChapterCount' | 'isPremium'>;
   className?: string;
   size?: 'sm' | 'md' | 'lg';
   /** Thumbnail mode: just the initial, no title block. For compact list rows. */
   thumbnail?: boolean;
 }) {
-  const premium = story.chapterCount - story.freeChapterCount;
   const titleClass =
     size === 'lg' ? 'text-lg' : size === 'sm' ? 'text-[11px]' : 'text-sm';
 
@@ -37,6 +37,7 @@ export function Cover({
             {story.title.trim().slice(0, 1)}
           </span>
         )}
+        {story.isPremium && <PremiumDiamond className="absolute left-1 top-1 h-4 w-auto" />}
       </div>
     );
   }
@@ -72,11 +73,7 @@ export function Cover({
           </div>
         </>
       )}
-      {premium > 0 && (
-        <span className="absolute left-1.5 top-1.5 rounded bg-gold-500 px-1.5 py-0.5 text-[9px] font-bold text-night-950">
-          {premium}
-        </span>
-      )}
+      {story.isPremium && <PremiumDiamond className="absolute left-1.5 top-1.5 h-5 w-auto" />}
     </div>
   );
 }

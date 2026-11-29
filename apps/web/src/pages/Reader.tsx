@@ -8,6 +8,7 @@ import { Icon } from '../components/Icon';
 import { Alert, Avatar, Spinner } from '../components/UI';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { api, errorMessage } from '../lib/api';
+import { useAdConfig, usePlacement } from '../lib/adConfig';
 import { cacheChapter, cachedChapter } from '../lib/offline';
 import { useAuth } from '../lib/auth';
 import { compactNumber, formatDuration } from '../lib/format';
@@ -38,6 +39,7 @@ export function Reader() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [interstitial, setInterstitial] = useState(false);
+  const config = useAdConfig();
   const [chaptersRead, setChaptersRead] = useState(0);
   const [rating, setRating] = useState(0);
   const [ratingSaved, setRatingSaved] = useState(false);
@@ -145,14 +147,16 @@ export function Reader() {
 
   // A लेखक-batch writer's stories carry no ads at all, interstitials included.
   const adsAllowed = chapter ? !chapter.author.writerBadge : true;
+  const interstitialRule = usePlacement('chapter-end');
+  const interstitialEvery = config?.settings.interstitialEveryNChapters ?? 3;
 
   useEffect(() => {
-    if (!adsAllowed) return;
-    if (chapter && !chapter.locked && shouldShowInterstitial(chaptersRead)) {
+    if (!adsAllowed || !interstitialRule.enabled) return;
+    if (chapter && !chapter.locked && shouldShowInterstitial(chaptersRead, interstitialEvery)) {
       setInterstitial(true);
       markInterstitialShown();
     }
-  }, [chapter, chaptersRead, adsAllowed]);
+  }, [chapter, chaptersRead, adsAllowed, interstitialRule.enabled, interstitialEvery]);
 
   useEffect(() => {
     if (!chapter?.locked || !chapter.freeAt) return;
@@ -186,14 +190,31 @@ export function Reader() {
     }
   }
 
-  function unlockWithAd() {
+  async function unlockWithAd() {
     if (!chapter) return;
     if (!user) {
       navigate('/login', { state: { next: `/read/${storyId}/${chapterIndex}` } });
       return;
     }
     setNotice('');
-    setAdOpen(true);
+    // The Ad Manager decides whether this reader may unlock with an ad at all.
+    try {
+      const eligibility = await api.adRewardEligibility(chapter.id);
+      if (!eligibility.allowed) {
+        setNotice(adReasonText(eligibility.reason));
+        return;
+      }
+      setAdOpen(true);
+    } catch (err) {
+      setNotice(errorMessage(err));
+    }
+  }
+
+  function adReasonText(reason: string | null): string {
+    if (reason === 'ad_free') return t('adUnlockAdFree');
+    if (reason === 'daily_limit') return t('adUnlockDailyLimit');
+    if (reason === 'placement_disabled' || reason === 'writer_disabled') return t('adUnlockOff');
+    return t('adUnlockFailed');
   }
 
   async function finishAd() {
@@ -291,6 +312,8 @@ export function Reader() {
         author: chapter.author,
         chapterCount: 1,
         freeChapterCount: 1,
+        // A single-chapter thumbnail carries no premium claim of its own.
+        isPremium: false,
       }
     : null;
 
@@ -372,7 +395,7 @@ export function Reader() {
                     {t('unlockFor', { price: chapter.coinPrice })}
                   </button>
                   {chapter.unlockMethods.includes('AD') && (
-                    <button className="btn-ghost" onClick={unlockWithAd} disabled={busy}>
+                    <button className="btn-ghost" onClick={() => void unlockWithAd()} disabled={busy}>
                       {t('unlockWithAd')}
                     </button>
                   )}
@@ -501,9 +524,16 @@ export function Reader() {
                       )}
                       {reviews.map((review) => (
                         <div key={review.id} className="flex gap-2">
-                          <Avatar name={review.author.displayName} size={26} />
+                          <Link to={`/author/${review.author.id}`}>
+                            <Avatar name={review.author.displayName} size={26} />
+                          </Link>
                           <div className="min-w-0">
-                            <p className="text-[11px] font-semibold">{review.author.displayName}</p>
+                            <Link
+                              to={`/author/${review.author.id}`}
+                              className="text-[11px] font-semibold"
+                            >
+                              {review.author.displayName}
+                            </Link>
                             <p className="text-xs" style={{ color: 'var(--reader-muted)' }}>
                               {review.body}
                             </p>
@@ -647,7 +677,7 @@ export function Reader() {
       </div>
 
       {interstitial && adsAllowed && (
-        <InterstitialAd onClose={() => setInterstitial(false)} />
+        <InterstitialAd onClose={() => setInterstitial(false)} storyId={storyId} />
       )}
       {adOpen && (
         <RewardedAdModal

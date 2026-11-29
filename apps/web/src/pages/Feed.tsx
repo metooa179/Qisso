@@ -355,16 +355,21 @@ export function Feed() {
               <div key={post.id} className="space-y-4">
                 <article className="card p-4">
                   <header className="flex items-center gap-2.5">
-                    <Avatar name={post.author.displayName} size={38} />
-                    <div className="min-w-0 flex-1">
-                      <p className="flex items-center gap-1 truncate text-sm font-semibold text-ink-900">
-                        {post.author.displayName}
-                        {post.author.verified && (
-                          <VerifiedBadge tier={post.author.verifiedTier ?? 'SILVER'} size={13} />
-                        )}
-                      </p>
-                      <p className="text-[11px] text-ink-400">{formatWhen(post.createdAt)}</p>
-                    </div>
+                    <Link
+                      to={`/author/${post.author.id}`}
+                      className="flex min-w-0 flex-1 items-center gap-2.5"
+                    >
+                      <Avatar name={post.author.displayName} size={38} />
+                      <div className="min-w-0 flex-1">
+                        <p className="flex items-center gap-1 truncate text-sm font-semibold text-ink-900">
+                          {post.author.displayName}
+                          {post.author.verified && (
+                            <VerifiedBadge tier={post.author.verifiedTier ?? 'SILVER'} size={13} />
+                          )}
+                        </p>
+                        <p className="text-[11px] text-ink-400">{formatWhen(post.createdAt)}</p>
+                      </div>
+                    </Link>
                     {post.author.id === user?.id && (
                       <button
                         className="text-xs text-ink-400 hover:text-coral-400"
@@ -457,7 +462,7 @@ export function Feed() {
                     </button>
                   </div>
                 </article>
-                {index > 0 && (index + 1) % 4 === 0 && <AdSlot placement="feed-inline" />}
+                {index > 0 && (index + 1) % 4 === 0 && <AdSlot placement="home-feed" />}
               </div>
             ))
           )}

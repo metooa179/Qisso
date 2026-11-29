@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { BOT_LANGUAGES, type BotLocale, type SupportAction, type SupportReply } from '@qisso/shared';
 import { api, errorMessage } from '../lib/api';
 import { usePrefs } from '../lib/prefs';
-import { AdSlot } from './AdSlot';
 import { Icon } from './Icon';
 
 interface ChatMessage {
@@ -225,7 +224,7 @@ export function SupportBot() {
           )}
 
           <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
-            {messages.map((message, index) => (
+            {messages.map((message) => (
               <div key={message.id} className="space-y-3">
                 <div className={`flex ${message.from === 'me' ? 'justify-end' : 'justify-start'}`}>
                   <div
@@ -276,7 +275,6 @@ export function SupportBot() {
                   </div>
                 </div>
                 {/* A sponsored card after every third reply keeps the helper free to run. */}
-                {index > 0 && index % 3 === 0 && <AdSlot placement="bot-inline" />}
               </div>
             ))}
             {busy && (

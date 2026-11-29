@@ -1,14 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { EarningsSummary, KycView, StorySummary, TdsSummary } from '@qisso/shared';
+import { PAYOUT } from '@qisso/shared';
+import type {
+  EarningsSummary,
+  KycView,
+  StorySummary,
+  TdsSummary,
+  WriterAdEarnings,
+} from '@qisso/shared';
 import { Alert, Button, EmptyState, Field, Spinner, Stat } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { usePrefs } from '../lib/prefs';
-import { categoryLabel, coinRupees, languageLabel, relativeDate } from '../lib/format';
+import { categoryLabel, coinRupees, languageLabel, relativeDate, useLabelLocale } from '../lib/format';
 
 export function WriterDashboard() {
   const { t } = usePrefs();
+  useLabelLocale();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
 
@@ -21,21 +29,27 @@ export function WriterDashboard() {
 
   const [pan, setPan] = useState('');
   const [payout, setPayout] = useState({ coins: '', bankAccount: '', ifsc: '', accountHolderName: '' });
+  const [payoutTouched, setPayoutTouched] = useState(false);
+  const [payoutError, setPayoutError] = useState('');
+  const [payoutBusy, setPayoutBusy] = useState(false);
   const [tds, setTds] = useState<TdsSummary | null>(null);
+  const [adEarnings, setAdEarnings] = useState<WriterAdEarnings | null>(null);
 
   const isWriter = user?.role === 'WRITER' || user?.role === 'ADMIN';
 
   const load = useCallback(async () => {
-    const [storyList, earningsSummary, kycState, tdsSummary] = await Promise.all([
+    const [storyList, earningsSummary, kycState, tdsSummary, adSummary] = await Promise.all([
       api.myStories(),
       isWriter ? api.earnings() : Promise.resolve(null),
       isWriter ? api.kyc() : Promise.resolve(null),
       isWriter ? api.earningsTds().catch(() => null) : Promise.resolve(null),
+      isWriter ? api.adEarnings().catch(() => null) : Promise.resolve(null),
     ]);
     setStories(storyList);
     setEarnings(earningsSummary);
     setKyc(kycState);
     setTds(tdsSummary);
+    setAdEarnings(adSummary);
   }, [isWriter]);
 
   useEffect(() => {
@@ -77,20 +91,51 @@ export function WriterDashboard() {
     }
   }
 
+  const minPayoutCoins = earnings?.minPayoutCoins ?? PAYOUT.minCoins;
+  const availableCoins = earnings?.availableCoins ?? 0;
+  const kycVerified = kyc?.status === 'VERIFIED';
+
+  const payoutIssues: Partial<Record<keyof typeof payout, string>> = {};
+  const coinsValue = Number(payout.coins);
+  if (!payout.coins.trim()) payoutIssues.coins = t('wPayoutCoinsRequired');
+  else if (!Number.isInteger(coinsValue)) payoutIssues.coins = t('wPayoutCoinsWhole');
+  else if (coinsValue < minPayoutCoins) payoutIssues.coins = t('wPayoutCoinsMin', { min: minPayoutCoins });
+  else if (coinsValue > availableCoins) payoutIssues.coins = t('wPayoutCoinsMax', { max: availableCoins });
+
+  const account = payout.bankAccount.replace(/\s/g, '');
+  if (!/^\d{9,18}$/.test(account)) payoutIssues.bankAccount = t('wPayoutAccountInvalid');
+  if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(payout.ifsc.trim())) payoutIssues.ifsc = t('wPayoutIfscInvalid');
+  if (payout.accountHolderName.trim().length < 2) payoutIssues.accountHolderName = t('wPayoutNameRequired');
+
+  const payoutBlocked = Object.values(payoutIssues).some(Boolean);
+  const payoutIssue = (field: keyof typeof payout) =>
+    payoutTouched ? payoutIssues[field] : undefined;
+
   async function submitPayout() {
     setNotice('');
+    setPayoutError('');
+    setPayoutTouched(true);
+    if (!kycVerified) {
+      setPayoutError(t('wPayoutKycFirst'));
+      return;
+    }
+    if (payoutBlocked) return;
+    setPayoutBusy(true);
     try {
       const result = await api.requestPayout({
-        coins: Number(payout.coins),
-        bankAccount: payout.bankAccount,
-        ifsc: payout.ifsc.toUpperCase(),
-        accountHolderName: payout.accountHolderName,
+        coins: coinsValue,
+        bankAccount: account,
+        ifsc: payout.ifsc.trim().toUpperCase(),
+        accountHolderName: payout.accountHolderName.trim(),
       });
       setNotice(t('payoutRequested', { amount: coinRupees(result.coins), status: result.status }));
       setPayout({ coins: '', bankAccount: '', ifsc: '', accountHolderName: '' });
+      setPayoutTouched(false);
       await load();
     } catch (err) {
-      setNotice(errorMessage(err));
+      setPayoutError(errorMessage(err));
+    } finally {
+      setPayoutBusy(false);
     }
   }
 
@@ -134,7 +179,7 @@ export function WriterDashboard() {
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium text-ink-900">{story.title}</p>
                 <p className="text-xs text-ink-400">
-                  {languageLabel(story.language)} · {categoryLabel(story.category)} ·{' '}
+                  {languageLabel(story.language)} · {story.categories.map(categoryLabel).join(' · ')} ·{' '}
                   {t('writerChapterCount', { count: story.chapterCount })} · {relativeDate(story.publishedAt)}
                 </p>
               </div>
@@ -192,6 +237,29 @@ export function WriterDashboard() {
                 <p className="text-xs text-ink-400">{t('noEarningsYet')}</p>
               )}
             </div>
+            {adEarnings && (
+              <div className="rounded-xl border border-ink-100 bg-ink-50/60 px-3 py-2 text-[11px] text-ink-600">
+                <p className="font-semibold text-ink-800">{t('adEarnings')}</p>
+                <div className="mt-1 flex justify-between">
+                  <span>{t('adImpressions')}</span>
+                  <span className="text-ink-800">{adEarnings.impressions.toLocaleString('en-IN')}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>{t('adRevenue')}</span>
+                  <span className="text-ink-800">
+                    ₹{Math.round(adEarnings.providerRevenuePaise / 100).toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>{t('adWriterShare', { percent: adEarnings.sharePercent })}</span>
+                  <span className="text-ink-800">
+                    ₹{Math.round(adEarnings.writerRevenuePaise / 100).toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <p className="mt-1 text-ink-400">{adEarnings.note}</p>
+              </div>
+            )}
+
             {tds && (
               <div className="rounded-xl border border-ink-100 bg-ink-50/60 px-3 py-2 text-[11px] text-ink-600">
                 <p className="font-semibold text-ink-800">
@@ -249,36 +317,56 @@ export function WriterDashboard() {
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid gap-2 sm:grid-cols-2">
             <Field
               label={t('payoutCoins')}
               type="number"
+              min={minPayoutCoins}
+              max={availableCoins}
+              inputMode="numeric"
               value={payout.coins}
+              error={payoutIssue('coins')}
+              hint={t('wPayoutCoinsAvailable', { max: availableCoins })}
               onChange={(event) => setPayout({ ...payout, coins: event.target.value })}
               placeholder="200"
             />
             <Field
               label={t('bankAccountNumber')}
+              inputMode="numeric"
+              maxLength={18}
               value={payout.bankAccount}
+              error={payoutIssue('bankAccount')}
               onChange={(event) => setPayout({ ...payout, bankAccount: event.target.value })}
               placeholder="123456789012"
             />
             <Field
               label="IFSC"
+              maxLength={11}
               value={payout.ifsc}
+              error={payoutIssue('ifsc')}
               onChange={(event) => setPayout({ ...payout, ifsc: event.target.value.toUpperCase() })}
               placeholder="HDFC0001234"
             />
             <Field
               label={t('accountHolderName')}
               value={payout.accountHolderName}
+              error={payoutIssue('accountHolderName')}
               onChange={(event) => setPayout({ ...payout, accountHolderName: event.target.value })}
               placeholder={t('fullNamePlaceholder')}
             />
           </div>
-          <Button variant="accent" className="w-full" onClick={submitPayout}>
-            {t('requestPayout')}
+          {payoutError && <Alert>{payoutError}</Alert>}
+          <Button
+            variant="accent"
+            className="w-full"
+            onClick={submitPayout}
+            disabled={payoutBusy || !kycVerified}
+          >
+            {payoutBusy ? t('wPayoutSending') : t('requestPayout')}
           </Button>
+          {!kycVerified && (
+            <p className="text-center text-xs text-ink-400">{t('wPayoutKycFirst')}</p>
+          )}
         </div>
       </section>
       )}

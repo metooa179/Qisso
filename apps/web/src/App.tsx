@@ -9,6 +9,9 @@ import { usePrefs } from './lib/prefs';
 // or the admin console.
 const Account = lazy(() => import('./pages/Account').then((m) => ({ default: m.Account })));
 const Admin = lazy(() => import('./pages/Admin').then((m) => ({ default: m.Admin })));
+const AuthorProfile = lazy(() =>
+  import('./pages/AuthorProfile').then((m) => ({ default: m.AuthorProfile })),
+);
 const Auth = lazy(() => import('./pages/Auth').then((m) => ({ default: m.Auth })));
 const Chat = lazy(() => import('./pages/Chat').then((m) => ({ default: m.Chat })));
 const Coins = lazy(() => import('./pages/Coins').then((m) => ({ default: m.Coins })));
@@ -64,6 +67,7 @@ export function App() {
       >
         <Route index element={<Discover />} />
         <Route path="/story/:slug" element={<StoryPage />} />
+        <Route path="/author/:id" element={<AuthorProfile />} />
         <Route path="/feed" element={<Feed />} />
         <Route path="/chat/:roomId" element={<Chat />} />
         <Route path="/membership" element={<Membership />} />

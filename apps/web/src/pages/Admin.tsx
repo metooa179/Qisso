@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ADMIN_ROLES, PAYOUT, canAdmin, type AdminCapability, type StringKey } from '@qisso/shared';
+import { AdManagerPanel } from '../components/AdManagerPanel';
 import { coinRupees } from '../lib/format';
 import { Link } from 'react-router-dom';
 import type {
-  AdStats,
   AdminKycRow,
   AdminModerationRow,
   AdminOverview,
@@ -28,7 +28,7 @@ import {
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { usePrefs } from '../lib/prefs';
-import { PLACEMENT_LABEL, categoryLabel, compactNumber, languageLabel, relativeDate, rupees } from '../lib/format';
+import { categoryLabel, compactNumber, languageLabel, relativeDate, rupees } from '../lib/format';
 
 type Tab =
   | 'overview'
@@ -111,7 +111,6 @@ export function Admin() {
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [stories, setStories] = useState<AdminStoryRow[]>([]);
   const [reports, setReports] = useState<AdminReportRow[]>([]);
-  const [ads, setAds] = useState<AdStats | null>(null);
   const [kycQueue, setKycQueue] = useState<AdminKycRow[]>([]);
   const [moderationQueue, setModerationQueue] = useState<AdminModerationRow[]>([]);
   const [query, setQuery] = useState('');
@@ -137,7 +136,6 @@ export function Admin() {
         if (target === 'users') setUsers(await api.adminUsers({ q: query || undefined }));
         if (target === 'stories') setStories(await api.adminStories());
         if (target === 'reports') setReports(await api.adminReports());
-        if (target === 'ads') setAds(await api.adminAds());
         if (target === 'kyc') setKycQueue(await api.adminKycQueue());
         if (target === 'moderation') setModerationQueue(await api.adminModerationQueue());
       } catch (err) {
@@ -162,12 +160,6 @@ export function Admin() {
     const series = overview?.series ?? [];
     return { series, max: Math.max(1, ...series.map((point) => point.paise)) };
   }, [overview]);
-
-  const daily = useMemo(() => ads?.daily ?? [], [ads]);
-  const dailyMax = useMemo(
-    () => Math.max(1, ...daily.map((point) => point.impressions)),
-    [daily],
-  );
 
   if (loading) return <Spinner />;
   if (!isStaff) {
@@ -877,48 +869,7 @@ export function Admin() {
         </section>
       )}
 
-      {tab === 'ads' && (
-        <section className="space-y-3">
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            <Kpi label={t('totalImpressions')} value={compactNumber(ads?.total ?? 0)} tone="aqua" />
-            <Kpi label={t('adsReach14')} value={compactNumber(ads?.reach ?? 0)} hint={t('adsReachHint')} />
-            {(ads?.byPlacement ?? []).slice(0, 3).map((row) => (
-              <Kpi
-                key={row.placement}
-                label={PLACEMENT_LABEL[row.placement] ? t(PLACEMENT_LABEL[row.placement]!) : row.placement}
-                value={compactNumber(row.impressions)}
-              />
-            ))}
-          </div>
-
-          <div className="card p-4">
-            <h2 className="text-sm font-semibold text-ink-900">{t('impressions14')}</h2>
-            <div className="mt-3 flex h-32 items-end gap-1.5">
-              {daily.map((row) => (
-                <div
-                  key={row.day}
-                  className="w-full flex-1 rounded-t bg-saffron-500/70"
-                  style={{
-                    height: `${(row.impressions / dailyMax) * 100}%`,
-                    minHeight: row.impressions ? 3 : 0,
-                  }}
-                  title={`${row.day}: ${row.impressions}`}
-                />
-              ))}
-            </div>
-            <div className="mt-1 flex gap-1.5">
-              {daily.map((row) => (
-                <span key={row.day} className="flex-1 text-center text-[9px] text-ink-400">
-                  {row.day.slice(8)}
-                </span>
-              ))}
-            </div>
-            <p className="mt-3 text-[11px] text-ink-500">
-              {t('adsenseNote')}
-            </p>
-          </div>
-        </section>
-      )}
+      {tab === 'ads' && <AdManagerPanel />}
 
       {tab === 'audit' && <AuditPanel />}
       {tab === 'comments' && <CommentsPanel />}

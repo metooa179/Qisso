@@ -6,8 +6,16 @@ import { Icon, type IconName } from '../components/Icon';
 import { Avatar, EmptyState } from '../components/UI';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { categoryLabel, useLabelLocale } from '../lib/format';
 import { THEMES, usePrefs } from '../lib/prefs';
-import { useReaderSettings } from '../lib/reader-settings';
+import { useReaderSettings, type ReaderTheme } from '../lib/reader-settings';
+
+/** Swatches match the `data-reader-theme` palettes in styles.css. */
+const READER_THEMES: Array<{ id: ReaderTheme; label: 'light' | 'sepia' | 'dark'; bg: string; fg: string }> = [
+  { id: 'light', label: 'light', bg: '#fdfbf7', fg: '#241c14' },
+  { id: 'sepia', label: 'sepia', bg: '#f3e7d0', fg: '#46331d' },
+  { id: 'dark', label: 'dark', bg: '#0a0b0d', fg: '#e6e9ee' },
+];
 
 const PREFS_KEY = 'qisso.prefs';
 
@@ -30,6 +38,7 @@ export function Settings() {
   const { user, signOut, refresh } = useAuth();
   const { settings, setTheme } = useReaderSettings();
   const { theme, setTheme: setAppTheme, locale, contentLocale, t } = usePrefs();
+  useLabelLocale();
   const navigate = useNavigate();
   const [prefs, setPrefs] = useState<Prefs>(readPrefs);
   const [notice, setNotice] = useState('');
@@ -51,7 +60,6 @@ export function Settings() {
     );
   }
 
-  const darkMode = settings.theme === 'dark';
 
   async function invite() {
     const url = `${window.location.origin}/signup?ref=${user?.id.slice(0, 6) ?? ''}`;
@@ -84,8 +92,8 @@ export function Settings() {
     {
       label: t('readingTheme'),
       icon: 'moon',
-      onClick: () => setTheme(darkMode ? 'light' : 'dark'),
-      hint: darkMode ? t('on') : t('off'),
+      onClick: () => document.getElementById('reading-theme')?.scrollIntoView({ behavior: 'smooth' }),
+      hint: t(settings.theme),
     },
     { label: t('inviteFriends'), icon: 'share', onClick: () => void invite() },
     { label: t('checkUpdates'), icon: 'download', onClick: () => setNotice(t('allUpToDate')) },
@@ -143,7 +151,7 @@ export function Settings() {
         ))}
       </section>
 
-      <section id="themes" className="card mt-4 p-4">
+      <section id="themes" className="card mt-4 scroll-mt-32 p-4">
         <h2 className="text-sm font-semibold text-ink-900">{t('theme')}</h2>
         <p className="text-[11px] text-ink-500">{t('themeHint')}</p>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -170,7 +178,35 @@ export function Settings() {
         </div>
       </section>
 
-      <section id="app-language" className="card mt-4 p-4">
+      <section id="reading-theme" className="card mt-4 scroll-mt-32 p-4">
+        <h2 className="text-sm font-semibold text-ink-900">{t('readingTheme')}</h2>
+        <p className="text-[11px] text-ink-500">{t('readingThemeHint')}</p>
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          {READER_THEMES.map((option) => (
+            <button
+              key={option.id}
+              onClick={() => setTheme(option.id)}
+              className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
+                settings.theme === option.id
+                  ? 'border-saffron-500 bg-saffron-500/10'
+                  : 'border-ink-300 bg-ink-200/40 hover:border-saffron-400'
+              }`}
+              aria-pressed={settings.theme === option.id}
+            >
+              <span
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-ink-300 text-[10px] font-semibold"
+                style={{ background: option.bg, color: option.fg }}
+              >
+                A
+              </span>
+              <span className="min-w-0 flex-1 truncate text-sm text-ink-800">{t(option.label)}</span>
+              {settings.theme === option.id && <Icon name="check" size={14} className="text-saffron-600" />}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section id="app-language" className="card mt-4 scroll-mt-32 p-4">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-ink-900">{t('appLanguage')}</h2>
@@ -263,7 +299,7 @@ export function Settings() {
                 }
                 className={`chip ${active ? 'chip-active' : ''}`}
               >
-                {category.label}
+                {categoryLabel(category.slug)}
               </button>
             );
           })}

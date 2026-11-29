@@ -295,7 +295,7 @@ export function Coins() {
         <div className="flex items-center justify-between px-4 pt-4">
           <h2 className="font-display text-base font-semibold text-ink-900">{t('wActivity')}</h2>
           <span className="text-[11px] text-ink-500">
-            {ledger.length === 1 ? t('wTxCountOne') : t('wTxCount', { count: ledger.length })}
+            {t('wTxCount', { count: ledger.length })}
           </span>
         </div>
 

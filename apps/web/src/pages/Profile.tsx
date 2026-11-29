@@ -192,18 +192,18 @@ export function Profile() {
       </section>
 
       <section className="relative z-10 -mt-8 grid grid-cols-2 divide-x divide-ink-300 rounded-2xl border border-ink-200 bg-ink-100 shadow-card">
-        <div className="px-3 py-3.5 text-center">
+        <Link to={`/author/${user.id}?tab=followers`} className="px-3 py-3.5 text-center">
           <p className="font-display text-xl font-semibold text-ink-900">
             {compactNumber(profile?.followerCount ?? 0)}
           </p>
           <p className="mt-0.5 text-[11px] text-ink-500">{t('followers')}</p>
-        </div>
-        <div className="px-3 py-3.5 text-center">
+        </Link>
+        <Link to={`/author/${user.id}?tab=following`} className="px-3 py-3.5 text-center">
           <p className="font-display text-xl font-semibold text-ink-900">
             {compactNumber(profile?.followingCount ?? 0)}
           </p>
           <p className="mt-0.5 text-[11px] text-ink-500">{t('following')}</p>
-        </div>
+        </Link>
       </section>
 
       {isWriter && profile?.writerStanding && (
@@ -334,7 +334,7 @@ export function Profile() {
                           </span>
                         )}
                         <span className="absolute right-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-md bg-saffron-500 px-1.5 py-0.5 text-[10px] font-bold text-night-950">
-                          {(story.ratingAverage ?? 0).toFixed(1)}
+                          {story.ratingAverage !== null ? story.ratingAverage.toFixed(1) : '—'}
                           <Icon name="star" size={8} filled />
                         </span>
                         <span className="absolute inset-x-0 bottom-0 inline-flex items-center gap-1 bg-black/65 px-1.5 py-1 text-[10px] font-medium text-white">

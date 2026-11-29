@@ -33,13 +33,23 @@ export function EmptyState({
 export function Field({
   label,
   hint,
+  error,
+  className,
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }) {
+}: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string; error?: string }) {
   return (
     <label className="block">
       <span className="label">{label}</span>
-      <input className="field" {...props} />
-      {hint && <span className="mt-1 block text-xs text-ink-400">{hint}</span>}
+      <input
+        className={`field ${error ? 'border-coral-500/70' : ''} ${className ?? ''}`}
+        aria-invalid={error ? true : undefined}
+        {...props}
+      />
+      {error ? (
+        <span className="mt-1 block text-xs text-coral-400">{error}</span>
+      ) : (
+        hint && <span className="mt-1 block text-xs text-ink-400">{hint}</span>
+      )}
     </label>
   );
 }

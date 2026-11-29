@@ -115,7 +115,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
           <p className="font-display text-lg font-semibold sm:text-xl lg:text-3xl">{t('appName')}</p>
           <p className="mt-1 text-[11px] text-white/80 sm:text-xs lg:text-sm">{t('tagline')}</p>
           <p className="mt-1 hidden text-[11px] text-white/55 sm:block">
-            {LANGUAGES.length} {t('languagesCount')} · {t('storiesCount')} · {t('readFree')}
+            {LANGUAGES.length} {t('languagesCount', { count: LANGUAGES.length })} · {t('storiesCount')} · {t('readFree')}
           </p>
         </div>
       </div>

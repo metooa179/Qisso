@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AdPlacement } from '@qisso/shared';
+import type { AdFormat, AdPlacement } from '@qisso/shared';
+import { useAdConfig, usePlacement } from '../lib/adConfig';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { usePrefs } from '../lib/prefs';
@@ -14,14 +15,29 @@ const NEUTRAL_SURFACE = {
 } as const;
 
 const PLACEMENT_COPY: Record<AdPlacement, { slot: string; height: string }> = {
-  'list-banner': { slot: 'qisso-list', height: 'h-20' },
-  'story-sidebar': { slot: 'qisso-sidebar', height: 'h-40' },
+  'home-feed': { slot: 'qisso-home-feed', height: 'h-24' },
+  explore: { slot: 'qisso-explore', height: 'h-20' },
+  category: { slot: 'qisso-category', height: 'h-20' },
+  'story-details': { slot: 'qisso-story-details', height: 'h-40' },
   'chapter-end': { slot: 'qisso-chapter-end', height: 'h-24' },
-  interstitial: { slot: 'qisso-interstitial', height: 'h-40' },
-  'feed-inline': { slot: 'qisso-feed', height: 'h-24' },
-  'bot-inline': { slot: 'qisso-bot', height: 'h-20' },
   rewarded: { slot: 'qisso-rewarded', height: 'h-44' },
+  'app-open': { slot: 'qisso-app-open', height: 'h-44' },
 };
+
+/** The unit the Ad Manager configured for this slot, if the admin added one. */
+function unitFor(
+  config: ReturnType<typeof useAdConfig>,
+  placement: AdPlacement,
+  format: AdFormat,
+): string | null {
+  const network = config?.networks.find((row) => row.enabled)?.key;
+  if (!network) return null;
+  return (
+    config?.units.find(
+      (row) => row.network === network && row.placement === placement && row.format === format,
+    )?.unitId ?? null
+  );
+}
 
 declare global {
   interface Window {
@@ -46,19 +62,25 @@ export function AdSlot({
 }) {
   const { t } = usePrefs();
   const { user } = useAuth();
-  const adFree = Boolean(user?.adFree);
+  const config = useAdConfig();
+  const rule = usePlacement(placement);
+  const adFree = Boolean(user?.adFree) && (config?.settings.premiumExcluded ?? true);
   const reported = useRef(false);
   const [dismissed, setDismissed] = useState(false);
   const copy = PLACEMENT_COPY[placement];
+  const format = (rule.formats[0] as AdFormat | undefined) ?? 'banner';
+  const network = config?.networks.find((row) => row.enabled)?.key ?? 'house';
+  const adUnit = unitFor(config, placement, format);
 
   useEffect(() => {
-    if (reported.current || adFree) return;
+    if (reported.current || adFree || !rule.enabled) return;
     reported.current = true;
     void api
-      .recordAdImpression({
+      .recordAdEvent({
         placement,
+        format,
         storyId,
-        network: ADSENSE_CLIENT ? 'adsense' : 'house',
+        network: ADSENSE_CLIENT ? 'adsense' : network,
       })
       .catch(() => undefined);
     if (ADSENSE_CLIENT) {
@@ -68,9 +90,9 @@ export function AdSlot({
         /* the script may not be loaded yet; AdSense retries on its own */
       }
     }
-  }, [placement, storyId, adFree]);
+  }, [placement, format, storyId, adFree, rule.enabled, network]);
 
-  if (dismissed || adFree) return null;
+  if (dismissed || adFree || !rule.enabled) return null;
 
   return (
     <aside
@@ -100,7 +122,7 @@ export function AdSlot({
           className="adsbygoogle block"
           style={{ display: 'block' }}
           data-ad-client={ADSENSE_CLIENT}
-          data-ad-slot={copy.slot}
+          data-ad-slot={adUnit ?? copy.slot}
           data-ad-format="auto"
           data-full-width-responsive="true"
         />
@@ -120,14 +142,21 @@ export function AdSlot({
 }
 
 /** Full-screen ad shown between chapters, capped by the PRD frequency rules. */
-export function InterstitialAd({ onClose }: { onClose: () => void }) {
+export function InterstitialAd({ onClose, storyId }: { onClose: () => void; storyId?: string }) {
   const { t } = usePrefs();
   const { user } = useAuth();
-  useEffect(() => {
-    void api.recordAdImpression({ placement: 'interstitial' }).catch(() => undefined);
-  }, []);
+  const config = useAdConfig();
+  const rule = usePlacement('chapter-end');
+  const adFree = Boolean(user?.adFree) && (config?.settings.premiumExcluded ?? true);
 
-  if (user?.adFree) return null;
+  useEffect(() => {
+    if (adFree || !rule.enabled) return;
+    void api
+      .recordAdEvent({ placement: 'chapter-end', format: 'interstitial', storyId })
+      .catch(() => undefined);
+  }, [adFree, rule.enabled, storyId]);
+
+  if (adFree || !rule.enabled) return null;
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur">
@@ -144,7 +173,7 @@ export function InterstitialAd({ onClose }: { onClose: () => void }) {
           <ins
             className="adsbygoogle block"
             data-ad-client={ADSENSE_CLIENT}
-            data-ad-slot={PLACEMENT_COPY.interstitial.slot}
+            data-ad-slot={PLACEMENT_COPY['chapter-end'].slot}
             data-ad-format="auto"
             data-full-width-responsive="true"
           />

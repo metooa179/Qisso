@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  CATEGORIES,
+  CATEGORIES_PER_STORY,
   CHAPTER_ACCESS,
   CONTENT_LANGUAGES,
   ECONOMY,
@@ -11,7 +11,7 @@ import {
 import { Icon } from '../components/Icon';
 import { Alert, Button, Field, Spinner, TextArea } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
-import { categoryLabel } from '../lib/format';
+import { CategoryPicker } from '../components/CategoryPicker';
 import { useAuth } from '../lib/auth';
 import { usePrefs } from '../lib/prefs';
 
@@ -20,6 +20,7 @@ interface ChapterRow {
   index: number;
   title: string;
   coinPrice: number;
+  adEligible: boolean;
   status: string;
 }
 
@@ -34,18 +35,22 @@ export function StoryEditor() {
     title: string;
     description: string;
     language: LanguageCode;
-    category: string;
+    categories: string[];
     coverUrl: string;
   }>({
     title: '',
     description: '',
     // New stories start in the writer's rachana language, not always Hindi.
     language: contentLocale,
-    category: 'drama',
+    categories: [],
     coverUrl: '',
   });
   const [story, setStory] = useState<StoryDetail | null>(null);
   const [chapters, setChapters] = useState<ChapterRow[]>([]);
+  const [adSettings, setAdSettings] = useState<{ adsEnabled: boolean; rewardedAdsEnabled: boolean } | null>(
+    null,
+  );
+  const [adBusy, setAdBusy] = useState(false);
   const [draft, setDraft] = useState({ title: '', body: '', coinPrice: '0' });
   const nextChapterIndex = chapters.reduce((max, chapter) => Math.max(max, chapter.index), 0) + 1;
   const [busy, setBusy] = useState(false);
@@ -94,7 +99,7 @@ export function StoryEditor() {
       title: detail.title,
       description: detail.description,
       language: detail.language,
-      category: detail.category,
+      categories: detail.categories,
       coverUrl: detail.coverUrl ?? '',
     });
     setChapters(
@@ -103,9 +108,14 @@ export function StoryEditor() {
         index: chapter.index,
         title: chapter.title,
         coinPrice: chapter.coinPrice,
+        adEligible: chapter.adEligible,
         status: chapter.publishedAt ? 'PUBLISHED' : 'DRAFT',
       })),
     );
+    setAdSettings({
+      adsEnabled: detail.adsEnabled,
+      rewardedAdsEnabled: detail.rewardedAdsEnabled,
+    });
   }, [isNew, storyId, t]);
 
   useEffect(() => {
@@ -128,6 +138,10 @@ export function StoryEditor() {
 
   async function createStory(event: React.FormEvent) {
     event.preventDefault();
+    if (meta.categories.length !== CATEGORIES_PER_STORY) {
+      setError(t('pickThreeCategories'));
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -147,6 +161,10 @@ export function StoryEditor() {
 
   async function saveMeta(event: React.FormEvent) {
     event.preventDefault();
+    if (meta.categories.length !== CATEGORIES_PER_STORY) {
+      setError(t('pickThreeCategories'));
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -177,6 +195,33 @@ export function StoryEditor() {
       setError(errorMessage(err));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function saveStoryAds(input: { adsEnabled?: boolean; rewardedAdsEnabled?: boolean }) {
+    if (!story) return;
+    setAdBusy(true);
+    try {
+      const next = await api.updateStoryAds(story.id, input);
+      setAdSettings(next);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setAdBusy(false);
+    }
+  }
+
+  async function saveChapterAds(chapterId: string, adEligible: boolean) {
+    setAdBusy(true);
+    try {
+      await api.updateChapterAds(chapterId, { adEligible });
+      setChapters((current) =>
+        current.map((row) => (row.id === chapterId ? { ...row, adEligible } : row)),
+      );
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setAdBusy(false);
     }
   }
 
@@ -226,38 +271,26 @@ export function StoryEditor() {
             required
             minLength={10}
           />
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block">
-              <span className="label">{t('language')}</span>
-              <select
-                className="field"
-                value={meta.language}
-                onChange={(event) =>
-                  setMeta({ ...meta, language: event.target.value as typeof meta.language })
-                }
-              >
-                {CONTENT_LANGUAGES.map((language) => (
-                  <option key={language.code} value={language.code}>
-                    {language.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block">
-              <span className="label">{t('categoryField')}</span>
-              <select
-                className="field"
-                value={meta.category}
-                onChange={(event) => setMeta({ ...meta, category: event.target.value })}
-              >
-                {CATEGORIES.map((category) => (
-                  <option key={category.slug} value={category.slug}>
-                    {categoryLabel(category.slug)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+          <label className="block">
+            <span className="label">{t('language')}</span>
+            <select
+              className="field"
+              value={meta.language}
+              onChange={(event) =>
+                setMeta({ ...meta, language: event.target.value as typeof meta.language })
+              }
+            >
+              {CONTENT_LANGUAGES.map((language) => (
+                <option key={language.code} value={language.code}>
+                  {language.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <CategoryPicker
+            value={meta.categories}
+            onChange={(categories) => setMeta({ ...meta, categories })}
+          />
           {error && <Alert>{error}</Alert>}
           <Button type="submit" className="w-full" disabled={busy}>
             {t('createStory')}
@@ -315,38 +348,26 @@ export function StoryEditor() {
             value={meta.description}
             onChange={(event) => setMeta({ ...meta, description: event.target.value })}
           />
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block">
-              <span className="label">{t('language')}</span>
-              <select
-                className="field"
-                value={meta.language}
-                onChange={(event) =>
-                  setMeta({ ...meta, language: event.target.value as typeof meta.language })
-                }
-              >
-                {CONTENT_LANGUAGES.map((language) => (
-                  <option key={language.code} value={language.code}>
-                    {language.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block">
-              <span className="label">{t('categoryField')}</span>
-              <select
-                className="field"
-                value={meta.category}
-                onChange={(event) => setMeta({ ...meta, category: event.target.value })}
-              >
-                {CATEGORIES.map((category) => (
-                  <option key={category.slug} value={category.slug}>
-                    {categoryLabel(category.slug)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+          <label className="block">
+            <span className="label">{t('language')}</span>
+            <select
+              className="field"
+              value={meta.language}
+              onChange={(event) =>
+                setMeta({ ...meta, language: event.target.value as typeof meta.language })
+              }
+            >
+              {CONTENT_LANGUAGES.map((language) => (
+                <option key={language.code} value={language.code}>
+                  {language.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <CategoryPicker
+            value={meta.categories}
+            onChange={(categories) => setMeta({ ...meta, categories })}
+          />
           <div>
             <span className="label">{t('coverPhoto')}</span>
             <div className="flex items-center gap-3">
@@ -428,6 +449,33 @@ export function StoryEditor() {
         </form>
 
         <div className="space-y-4">
+          {story && adSettings && (
+            <div className="card space-y-2 p-5">
+              <h2 className="font-display text-lg font-semibold">{t('adWriterControls')}</h2>
+              <p className="text-[11px] text-ink-500">{t('adStoryAdsHint')}</p>
+              <label className="flex items-center justify-between gap-3 py-1 text-sm text-ink-700">
+                <span>{t('adStoryAds')}</span>
+                <input
+                  type="checkbox"
+                  checked={adSettings.adsEnabled}
+                  disabled={adBusy}
+                  onChange={(event) => void saveStoryAds({ adsEnabled: event.target.checked })}
+                />
+              </label>
+              <label className="flex items-center justify-between gap-3 py-1 text-sm text-ink-700">
+                <span>{t('adRewardedUnlock')}</span>
+                <input
+                  type="checkbox"
+                  checked={adSettings.rewardedAdsEnabled}
+                  disabled={adBusy || !adSettings.adsEnabled}
+                  onChange={(event) =>
+                    void saveStoryAds({ rewardedAdsEnabled: event.target.checked })
+                  }
+                />
+              </label>
+            </div>
+          )}
+
           <div className="card p-5">
             <h2 className="font-display text-lg font-semibold">{t('chaptersHeading')}</h2>
             <ul className="mt-3 divide-y divide-ink-100">
@@ -442,6 +490,18 @@ export function StoryEditor() {
                       ? t('earningRowCoins', { count: chapter.coinPrice })
                       : t('free')}
                   </span>
+                  <label
+                    className="flex items-center gap-1 text-[10px] text-ink-500"
+                    title={t('adChapterAdEligible')}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={chapter.adEligible}
+                      disabled={adBusy}
+                      onChange={(event) => void saveChapterAds(chapter.id, event.target.checked)}
+                    />
+                    {t('tabAds')}
+                  </label>
                   {chapter.status === 'PUBLISHED' ? (
                     <span className="rounded-full bg-leaf-400/20 px-2 py-0.5 text-[10px] text-leaf-600">
                       {t('chapterLive')}

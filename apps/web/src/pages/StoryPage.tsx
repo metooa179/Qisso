@@ -13,10 +13,11 @@ import { AdSlot } from '../components/AdSlot';
 import { Cover } from '../components/Cover';
 import { GiftSheet } from '../components/GiftSheet';
 import { Icon } from '../components/Icon';
+import { PremiumDiamond } from '../components/PremiumDiamond';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { categoryLabel, compactNumber, languageLabel, relativeDate } from '../lib/format';
+import { categoryLabel, compactNumber, languageLabel, relativeDate, useLabelLocale } from '../lib/format';
 import { usePrefs } from '../lib/prefs';
 
 const SEASON_SIZE = 100;
@@ -32,6 +33,7 @@ export function StoryPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { t } = usePrefs();
+  useLabelLocale();
 
   const [story, setStory] = useState<StoryDetail | null>(null);
   const [error, setError] = useState('');
@@ -103,9 +105,9 @@ export function StoryPage() {
   const tags = useMemo(() => {
     if (!story) return [];
     return [
-      `#${categoryLabel(story.category)}`,
+      ...story.categories.map((slug) => `#${categoryLabel(slug)}`),
       `#${languageLabel(story.language)}`,
-      story.chapterCount > story.freeChapterCount ? t('tagPremium') : t('tagFree'),
+      story.isPremium ? t('tagPremium') : t('tagFree'),
       t('tagOriginal'),
     ];
   }, [story, t]);
@@ -228,10 +230,16 @@ export function StoryPage() {
               {story.author.verified && <VerifiedBadge size={14} tier={(story.author as { verifiedTier?: 'SILVER' | 'GOLD' | 'DIAMOND' | null }).verifiedTier ?? 'SILVER'} />}
             </Link>
 
-            <div className="mt-3 flex flex-wrap gap-2">
-              <span className="rounded-full border border-ink-300 px-3 py-1 text-[11px] text-ink-600">
-                {categoryLabel(story.category)}
-              </span>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {story.isPremium && <PremiumDiamond className="h-6 w-auto" />}
+              {story.categories.map((slug) => (
+                <span
+                  key={slug}
+                  className="rounded-full border border-ink-300 px-3 py-1 text-[11px] text-ink-600"
+                >
+                  {categoryLabel(slug)}
+                </span>
+              ))}
               <span className="rounded-full border border-ink-300 px-3 py-1 text-[11px] text-ink-600">
                 {languageLabel(story.language)}
               </span>
@@ -360,10 +368,10 @@ export function StoryPage() {
           <Icon name="book" size={16} className="text-ink-500" />
           <div>
             <p className="text-sm font-semibold text-ink-900">
-              {t('season')} - {season + 1}
+              {t('season')} {season + 1}
             </p>
             <p className="text-[11px] text-ink-500">
-              {seasons.length} {t('seasonsAvailable')}
+              {seasons.length} {t('seasonsCount', { count: seasons.length })}
             </p>
           </div>
           <span className="ml-auto text-xs text-ink-500">
@@ -434,8 +442,8 @@ export function StoryPage() {
                     {relativeDate(chapter.publishedAt)}
                   </span>
                 </div>
-                <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-saffron-500/40 px-2.5 py-1 text-[10px] text-saffron-600">
-                  {compactNumber(story.ratingCount)} {t('reviews')} ›
+                <span className="mt-2 inline-block whitespace-nowrap rounded-full border border-saffron-500/40 px-2.5 py-1 text-[10px] text-saffron-600">
+                  {compactNumber(story.ratingCount)} {t('reviews', { count: story.ratingCount })} ›
                 </span>
               </Link>
             </li>
@@ -444,6 +452,7 @@ export function StoryPage() {
       </section>
 
       <section className="card flex items-center gap-3 p-4">
+        <Link to={`/author/${story.author.id}`} className="flex min-w-0 flex-1 items-center gap-3">
         <Avatar name={story.author.displayName} size={48} />
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1 truncate text-sm font-semibold text-ink-900">
@@ -460,6 +469,7 @@ export function StoryPage() {
             {t('followForUpdates')}
           </p>
         </div>
+        </Link>
         <button
           onClick={follow}
           disabled={busy}
@@ -502,11 +512,11 @@ export function StoryPage() {
         </section>
       )}
 
-      {!story.author.writerBadge && <AdSlot placement="story-sidebar" storyId={story.id} />}
+      {!story.author.writerBadge && <AdSlot placement="story-details" storyId={story.id} />}
 
       {notice && <Alert tone="info">{notice}</Alert>}
 
-      <div className="fixed inset-x-0 bottom-[72px] z-20 mx-auto max-w-3xl px-3">
+      <div className="fixed inset-x-0 bottom-[72px] z-20 mx-auto max-w-3xl pb-2 pl-3 pr-32 md:bottom-4 md:pr-3">
         <div className="flex items-center gap-3 rounded-2xl border border-ink-300 bg-ink-100/95 p-2 shadow-lift backdrop-blur">
           <div className="min-w-0 flex-1 px-2">
             <p className="truncate text-sm font-semibold text-ink-900">{story.title}</p>

@@ -8,11 +8,11 @@ import { useAuth } from '../lib/auth';
 import { coinRupees } from '../lib/format';
 import { usePrefs } from '../lib/prefs';
 
-const PAYOUT_STATUS: Record<PayoutView['status'], 'wPayoutPending' | 'wPaidOut'> = {
+const PAYOUT_STATUS: Record<PayoutView['status'], 'wPayoutPending' | 'wPaidOut' | 'wPayoutRejected'> = {
   REQUESTED: 'wPayoutPending',
   PROCESSING: 'wPayoutPending',
   PAID: 'wPaidOut',
-  REJECTED: 'wPayoutPending',
+  REJECTED: 'wPayoutRejected',
 };
 
 /**

@@ -173,11 +173,7 @@ export function Membership() {
               <button
                 onClick={() => void subscribe(plan.tier)}
                 disabled={busy !== null}
-                className={`mt-4 w-full rounded-xl py-2.5 text-sm font-semibold ${
-                  active
-                    ? 'bg-ink-200 text-ink-600'
-                    : 'bg-gradient-to-r from-coral-500 to-coral-600 text-white'
-                }`}
+                className={`mt-4 w-full ${active ? 'btn-ghost' : 'btn-accent'}`}
               >
                 {busy === plan.tier
                   ? t('membershipStarting')
@@ -192,9 +188,16 @@ export function Membership() {
 
       <div className="card space-y-2 p-4 text-[12px] text-ink-600">
         <p className="text-sm font-semibold text-ink-900">{t('membershipWhatYouGet')}</p>
-        <p>· {t('membershipPerkAdFree')}</p>
-        <p>· {t('membershipPerkDiamondCoins')}</p>
-        <p>· {t('membershipPerkTick')}</p>
+        <ul className="space-y-1">
+          {(['membershipPerkAdFree', 'membershipPerkDiamondCoins', 'membershipPerkTick'] as const).map(
+            (perk) => (
+              <li key={perk} className="flex items-start gap-1.5">
+                <Icon name="check" size={13} className="mt-0.5 shrink-0 text-leaf-600" />
+                {t(perk)}
+              </li>
+            ),
+          )}
+        </ul>
         <p>
           {t('membershipPayment')} ·{' '}
           <Link to="/wallet" className="font-medium text-saffron-600">
