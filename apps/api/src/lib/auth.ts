@@ -37,7 +37,21 @@ export async function userFromToken(token: string): Promise<AuthUser | null> {
   const payload = verifyToken(token);
   if (!payload) return null;
 
-  const user: User | null = await prisma.user.findUnique({ where: { id: payload.sub } });
+  // A token minted for a session dies with that session, so "sign out this
+  // device" is immediate instead of waiting for the JWT to expire. One query
+  // fetches both the session and its user.
+  let user: User | null;
+  if (payload.sid) {
+    const session = await prisma.authSession.findUnique({
+      where: { id: payload.sid },
+      include: { user: true },
+    });
+    if (!session || session.userId !== payload.sub) return null;
+    if (session.revokedAt || session.expiresAt.getTime() <= Date.now()) return null;
+    user = session.user;
+  } else {
+    user = await prisma.user.findUnique({ where: { id: payload.sub } });
+  }
   if (!user || isSuspended(user) || user.deletedAt) return null;
   if ((payload.sv ?? 0) !== user.sessionVersion) return null;
   return {

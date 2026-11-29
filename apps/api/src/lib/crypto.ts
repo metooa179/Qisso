@@ -91,6 +91,8 @@ interface TokenPayload {
   sv?: number;
   /** Narrow tokens (a WebSocket ticket) carry a scope the normal JWT does not. */
   scope?: string;
+  /** Session row this token belongs to, so signing out kills it at once. */
+  sid?: string;
   iat: number;
   exp: number;
 }
@@ -107,6 +109,7 @@ export function signToken(
   sessionVersion = 0,
   ttlSeconds = config.jwtTtlSeconds,
   scope?: string,
+  sessionId?: string,
 ): string {
   const now = Math.floor(Date.now() / 1000);
   const header = b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
@@ -118,6 +121,7 @@ export function signToken(
       iat: now,
       exp: now + ttlSeconds,
       ...(scope ? { scope } : {}),
+      ...(sessionId ? { sid: sessionId } : {}),
     }),
   );
   const signature = b64url(hmacBase64(`${header}.${payload}`, config.jwtSecret));

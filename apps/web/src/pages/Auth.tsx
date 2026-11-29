@@ -76,7 +76,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
       navigate(HOME, { replace: true });
     });
 
-  const social = (provider: 'google' | 'facebook') =>
+  const social = (provider: 'google' | 'facebook' | 'apple') =>
     guard(async () => {
       const session = await api.socialSignIn({ provider });
       adoptSession(session);
@@ -181,7 +181,7 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
                 {t('continuePhone')}
               </button>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   onClick={() => void social('google')}
                   disabled={busy}
@@ -201,6 +201,17 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
                     f
                   </span>
                   Facebook
+                </button>
+                {/* Apple asks for this button wherever the app also offers Google. */}
+                <button
+                  onClick={() => void social('apple')}
+                  disabled={busy}
+                  className="flex items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/[0.06] px-3 py-3 text-sm font-medium text-white transition hover:bg-white/10 disabled:opacity-50"
+                >
+                  <span className="grid h-5 w-5 place-items-center rounded-full bg-white text-[13px] font-bold text-black">
+                    &#63743;
+                  </span>
+                  Apple
                 </button>
               </div>
 
@@ -360,9 +371,15 @@ export function Auth({ mode: initialMode = 'login' }: { mode?: 'login' | 'signup
                 >
                   {mode === 'login' ? t('newAccount') : t('existingAccount')}
                 </button>
-                <button type="button" onClick={() => setStep('welcome')}>
-                  {t('back')}
-                </button>
+                {mode === 'login' ? (
+                  <Link to="/forgot-password" className="text-[#14b8d0]">
+                    {t('forgotPassword')}
+                  </Link>
+                ) : (
+                  <button type="button" onClick={() => setStep('welcome')}>
+                    {t('back')}
+                  </button>
+                )}
               </div>
             </form>
           )}

@@ -13,11 +13,18 @@ Errors always look like:
 
 | Method | Path | Auth | Notes |
 | --- | --- | --- | --- |
-| POST | `/auth/register` | — | `{ email, password, displayName, role?, locale? }` → `{ token, user }` |
-| POST | `/auth/login` | — | `{ email, password }` → `{ token, user }` |
-| POST | `/auth/social` | — | `{ provider: google\|facebook, code, redirectUri }` → `{ token, user }`. Demo email shortcut only when `ALLOW_DEMO_AUTH` |
+| POST | `/auth/register` | — | `{ email, password, displayName, role?, locale? }` → `{ token, refreshToken, sessionId, user }` |
+| POST | `/auth/login` | — | `{ email, password, code? }` → `{ token, refreshToken, sessionId, user }`; a deactivated account comes back |
+| POST | `/auth/social` | — | `{ provider: google\|facebook\|apple, code, redirectUri }` → session. Demo email shortcut only when `ALLOW_DEMO_AUTH` |
 | POST | `/auth/phone/request` | — | `{ phone }` → `{ sent, provider, devCode?, expiresInSeconds }` |
-| POST | `/auth/phone/verify` | — | `{ phone, code, displayName? }` → `{ token, user }` |
+| POST | `/auth/phone/verify` | — | `{ phone, code, displayName? }` → session |
+| POST | `/auth/refresh` | — | `{ refreshToken }` → a new pair. Each token works once; a replay kills the session (`refresh_reused`) |
+| POST | `/auth/logout` | user | `{ refreshToken? }` → ends this device only |
+| POST | `/auth/logout-all` | user | Bumps `sessionVersion` and revokes every device |
+| GET | `/me/sessions` | user | `{ sessions: [{ id, deviceId, deviceName, ip, userAgent, createdAt, lastSeenAt, current }] }` |
+| DELETE | `/me/sessions/:id` | user | Signs that device out; `404` for someone else's row |
+| POST | `/auth/password/forgot/otp` | — | `{ phone }` → `{ sent, devCode?, expiresInSeconds }`; same answer for an unknown number |
+| POST | `/auth/password/reset/otp` | — | `{ phone, code, password }`; revokes every device |
 | POST | `/auth/email/verify/request` | user | Sends a confirmation link; `devLink` when mail is not configured |
 | POST | `/auth/email/verify/confirm` | — | `{ token }` → `{ verified: true }`; single use |
 | POST | `/auth/password/forgot` | — | `{ email }`; same answer for unknown addresses |
@@ -25,7 +32,8 @@ Errors always look like:
 | POST | `/auth/logout-all` | user | Bumps `sessionVersion`, invalidating old tokens |
 | GET | `/me` | user | Current profile |
 | PATCH | `/me` | user | `{ displayName?, locale?, avatarUrl? }` |
-| POST | `/me/password` | user | `{ currentPassword, newPassword }` → `{ token }`; other sessions die |
+| POST | `/me/password` | user | `{ currentPassword, newPassword }` → `{ token, refreshToken }`; other devices die, this one keeps reading |
+| POST | `/me/deactivate` | user | `{ password }` → hides the profile and signs every device out; the next sign-in restores it |
 | GET | `/me/export` | user | DPDP portability: account, stories, chapters, comments, earnings as JSON |
 | POST | `/me/delete` | user | `{ password, confirm: 'DELETE' }`; scrubs identifiers, keeps tax records |
 

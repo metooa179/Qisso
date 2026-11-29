@@ -332,9 +332,16 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   `services/sms.ts` and `services/mail.ts` are providers with a `none` driver. `none` returns
   `devCode` / `devLink` outside production so flows stay testable; inside production those
   fields disappear, never merely hide in the UI.
-- `User.sessionVersion` is the revocation lever: password change, password reset and
-  `/auth/logout-all` bump it, and `lib/auth.ts` rejects any token whose `ver` claim is behind.
-  When adding a session-scoped feature, check the claim rather than adding a second token table.
+- `User.sessionVersion` is the coarse revocation lever: password change, password reset,
+  deactivation and `/auth/logout-all` bump it, and `lib/auth.ts` rejects any token whose `ver`
+  claim is behind. The fine lever is `AuthSession` (`services/sessions.ts`): one row per device,
+  a refresh token stored as a hash, and a `sid` claim in the JWT. Signing out one device revokes
+  that row, and `userFromToken` refuses a token whose session is revoked or expired — so the
+  check happens on every request, not at the next token refresh. Do not add a third mechanism.
+- Never hand a sign-in its own token. `issueSession()` in `routes/auth.ts` is the single place a
+  proven identity becomes `{ token, refreshToken, sessionId, user }`; password, OTP and social
+  sign-in all go through it, which is what keeps the device list, rotation and the new-device
+  alert identical across providers.
 - TDS lives in `services/tds.ts` (`decideTds`): 10% after ₹30,000 in a financial year, 20% without a
   verified PAN. Payouts return `{ authorId, gross, net, tds }`; a payout becomes `PAID` only with a
   bank reference, whether `payoutTransfer.ts` moved the money or an admin typed the UTR.

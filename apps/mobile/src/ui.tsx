@@ -260,7 +260,7 @@ export function Button({
 }: {
   label: string;
   onPress: () => void;
-  variant?: 'primary' | 'accent' | 'ghost' | 'quiet' | 'gold';
+  variant?: 'primary' | 'accent' | 'ghost' | 'quiet' | 'gold' | 'danger';
   disabled?: boolean;
   busy?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -273,7 +273,9 @@ export function Button({
         ? styles.quiet
         : variant === 'gold'
           ? styles.gold
-          : styles.primary;
+          : variant === 'danger'
+            ? styles.danger
+            : styles.primary;
   const textStyle =
     variant === 'ghost'
       ? styles.ghostText
@@ -481,6 +483,13 @@ export const styles = StyleSheet.create({
   },
   primary: {
     backgroundColor: colors.accent,
+    paddingVertical: space(2.75),
+    paddingHorizontal: space(4),
+    borderRadius: radius.pill,
+    alignItems: 'center',
+  },
+  danger: {
+    backgroundColor: colors.danger,
     paddingVertical: space(2.75),
     paddingHorizontal: space(4),
     borderRadius: radius.pill,

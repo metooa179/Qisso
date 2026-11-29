@@ -39,6 +39,7 @@ import type {
   AdminSystemView,
   AdminPaymentDetail,
   AuthSession,
+  AuthSessionView,
   PayoutAccountView,
   AuthorAnalytics,
   AuthorSummary,
@@ -96,10 +97,30 @@ const CREDENTIAL_PATHS = [
   '/auth/email/verify/confirm',
 ];
 
+export interface DeviceInfo {
+  id: string;
+  name?: string;
+}
+
 export interface QissoClientOptions {
   baseUrl: string;
   /** Return the current bearer token, or null when signed out. */
   getToken?: () => string | null | undefined | Promise<string | null | undefined>;
+  /**
+   * Return the stored refresh token. When present, an expired access token is
+   * rotated silently instead of ending the session.
+   */
+  getRefreshToken?: () => string | null | undefined | Promise<string | null | undefined>;
+  /**
+   * Called with every new session (sign-in, or a rotation) so the platform can
+   * persist the new refresh token — the old one stops working the moment it does.
+   */
+  onSession?: (session: AuthSession) => void | Promise<void>;
+  /**
+   * Stable per-install id and human name, shown in the account's device list.
+   * A function is allowed because native apps read the id from async storage.
+   */
+  device?: DeviceInfo | (() => DeviceInfo);
   fetchImpl?: typeof fetch;
   /**
    * Called when a request that carried a token comes back 401: the session is gone
@@ -146,10 +167,55 @@ export interface UnlockResult {
 export class QissoClient {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
+  /** In-flight rotation, shared so parallel 401s do not burn each other's token. */
+  private rotating: Promise<AuthSession | null> | null = null;
 
   constructor(private readonly options: QissoClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/$/, '');
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
+  }
+
+  private headers(token: string | null, body?: unknown): Record<string, string> {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const device = typeof this.options.device === 'function' ? this.options.device() : this.options.device;
+    if (device) {
+      headers['x-device-id'] = device.id;
+      if (device.name) headers['x-device-name'] = device.name;
+    }
+    return headers;
+  }
+
+  /**
+   * Trades the stored refresh token for a new pair. Concurrent callers share one
+   * request: two rotations racing would present the same token twice, which the
+   * server rightly reads as a replay.
+   */
+  private async rotate(): Promise<AuthSession | null> {
+    if (!this.options.getRefreshToken) return null;
+    if (!this.rotating) {
+      this.rotating = (async () => {
+        try {
+          const refreshToken = await this.options.getRefreshToken?.();
+          if (!refreshToken) return null;
+          const response = await this.fetchImpl(`${this.baseUrl}/auth/refresh`, {
+            method: 'POST',
+            headers: this.headers(null, {}),
+            body: JSON.stringify({ refreshToken }),
+          });
+          if (!response.ok) return null;
+          const session = (await response.json()) as AuthSession;
+          await this.options.onSession?.(session);
+          return session;
+        } catch {
+          return null;
+        } finally {
+          this.rotating = null;
+        }
+      })();
+    }
+    return this.rotating;
   }
 
   private async request<T>(
@@ -157,15 +223,12 @@ export class QissoClient {
     path: string,
     body?: unknown,
     query?: Query,
+    retried = false,
   ): Promise<T> {
     const token = await this.options.getToken?.();
-    const headers: Record<string, string> = { Accept: 'application/json' };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
-    if (token) headers.Authorization = `Bearer ${token}`;
-
     const response = await this.fetchImpl(`${this.baseUrl}${path}${toQuery(query)}`, {
       method,
-      headers,
+      headers: this.headers(token ?? null, body),
       body: body === undefined ? undefined : JSON.stringify(body),
     });
 
@@ -181,11 +244,12 @@ export class QissoClient {
         error?.code ?? 'request_failed',
         error?.message ?? `Request failed with ${response.status}`,
       );
-      if (
-        response.status === 401 &&
-        token &&
-        !CREDENTIAL_PATHS.some((prefix) => path.startsWith(prefix))
-      ) {
+      const credentialPath = CREDENTIAL_PATHS.some((prefix) => path.startsWith(prefix));
+      if (response.status === 401 && token && !credentialPath) {
+        // An access token that merely ran out is not a sign-out: rotate it once
+        // and replay the request before telling the app the session is gone.
+        const rotated = retried ? null : await this.rotate();
+        if (rotated) return this.request<T>(method, path, body, query, true);
         this.options.onUnauthorized?.(apiError);
       }
       throw apiError;
@@ -232,7 +296,7 @@ export class QissoClient {
   }
 
   socialSignIn(input: {
-    provider: 'google' | 'facebook';
+    provider: 'google' | 'facebook' | 'apple';
     /** Authorization code from the provider's redirect; exchanged server-side. */
     code?: string;
     redirectUri?: string;
@@ -266,9 +330,46 @@ export class QissoClient {
     return this.request<{ updated: boolean }>('POST', '/auth/password/reset', input);
   }
 
+  /** Recovery when the reader still has the phone but not the mailbox. */
+  forgotPasswordOtp(phone: string) {
+    return this.request<{ sent: boolean; devCode?: string | null; expiresInSeconds: number }>(
+      'POST',
+      '/auth/password/forgot/otp',
+      { phone },
+    );
+  }
+
+  resetPasswordOtp(input: { phone: string; code: string; password: string }) {
+    return this.request<{ updated: boolean }>('POST', '/auth/password/reset/otp', input);
+  }
+
+  /** Exchanges a refresh token; the old one stops working immediately. */
+  refreshSession(refreshToken: string) {
+    return this.request<AuthSession>('POST', '/auth/refresh', { refreshToken });
+  }
+
+  /** Signs this device out and revokes its refresh token. */
+  logout(refreshToken?: string) {
+    return this.request<{ loggedOut: boolean }>('POST', '/auth/logout', { refreshToken });
+  }
+
   /** Kills every session, including this one. */
   logoutEverywhere() {
     return this.request<{ loggedOut: boolean }>('POST', '/auth/logout-all');
+  }
+
+  /** Signed-in devices, newest activity first. */
+  sessions() {
+    return this.request<{ sessions: AuthSessionView[] }>('GET', '/me/sessions');
+  }
+
+  revokeSession(sessionId: string) {
+    return this.request<{ revoked: boolean }>('DELETE', `/me/sessions/${sessionId}`);
+  }
+
+  /** Hides the account and ends every session; signing in again brings it back. */
+  deactivateAccount(password: string) {
+    return this.request<{ deactivated: boolean }>('POST', '/me/deactivate', { password });
   }
 
   /** DPDP portability: the whole account as a JSON document. */
@@ -958,10 +1059,11 @@ export class QissoClient {
 
   /** The response carries a fresh token because other sessions are revoked. */
   changePassword(currentPassword: string, newPassword: string) {
-    return this.request<{ updated: boolean; token: string }>('POST', '/me/password', {
-      currentPassword,
-      newPassword,
-    });
+    return this.request<{ updated: boolean; token: string; refreshToken?: string }>(
+      'POST',
+      '/me/password',
+      { currentPassword, newPassword },
+    );
   }
 
   adminRoles() {

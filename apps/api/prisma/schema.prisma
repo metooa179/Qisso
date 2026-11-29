@@ -42,6 +42,11 @@ model User {
   /// DPDP: soft-delete stamp. Rows stay for ledger integrity, PII is scrubbed.
   deletedAt           DateTime?
   deletionRequestedAt DateTime?
+  /**
+   * Account deactivated by its owner: the profile disappears and every session
+   * dies, but the row and its content stay. Signing in again clears it.
+   */
+  deactivatedAt       DateTime?
   /// Bumped on password change/reset and delete: old JWTs stop working immediately.
   sessionVersion      Int       @default(0)
   // Blue tick: granted by admins to authors with a verified identity.
@@ -85,6 +90,7 @@ model User {
   membership      Membership?
   emailTokens     EmailToken[]
   pushTokens      PushToken[]
+  sessions        AuthSession[]
 
   @@index([role])
 }
@@ -770,6 +776,8 @@ model Membership {
 model OtpCode {
   id         String    @id @default(cuid())
   phone      String
+  /// LOGIN signs in, RESET recovers a password — one code never does both.
+  purpose    String    @default("LOGIN")
   codeHash   String
   attempts   Int       @default(0)
   expiresAt  DateTime
@@ -777,6 +785,35 @@ model OtpCode {
   createdAt  DateTime  @default(now())
 
   @@index([phone, createdAt])
+}
+
+/**
+ * One signed-in device. The access token stays a stateless JWT; this row is what
+ * the refresh token rotates against and what the "your devices" list shows.
+ */
+model AuthSession {
+  id            String    @id @default(cuid())
+  userId        String
+  /// SHA-256 of the live refresh token. The token itself never lands here.
+  tokenHash     String    @unique
+  /// The token this one replaced. Seeing it again means a copy leaked.
+  previousHash  String?
+  /// Stable across rotations, so one device keeps one row.
+  deviceId      String
+  deviceName    String?
+  userAgent     String?
+  ip            String?
+  lastSeenAt    DateTime  @default(now())
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  /// LOGOUT | PASSWORD_CHANGE | REUSE | DEACTIVATE | DELETE
+  revokedReason String?
+  createdAt     DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([deviceId])
 }
 
 /// Single-use mail tokens: VERIFY_EMAIL and RESET_PASSWORD.

@@ -1,15 +1,20 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   changePasswordSchema,
+  deactivateAccountSchema,
   deleteAccountSchema,
   emailTokenSchema,
+  forgotPasswordOtpSchema,
   forgotPasswordSchema,
+  logoutSchema,
   isStaff,
   loginSchema,
   phoneRequestSchema,
   phoneVerifySchema,
   privacySchema,
+  refreshSessionSchema,
   registerSchema,
+  resetPasswordOtpSchema,
   resetPasswordSchema,
   socialAuthSchema,
   totpDisableSchema,
@@ -35,10 +40,31 @@ import { captureError } from '../lib/observability.js';
 import { audit } from '../lib/admin.js';
 import { isSuspended } from '../lib/auth.js';
 import { generateTotpSecret, otpauthUrl, totpMatchedStep, verifyTotp } from '../lib/totp.js';
-import { toPublicUser } from '../lib/serialize.js';
+import { toPublicUser, type UserWithMembership } from '../lib/serialize.js';
 import { hashToken, numericCode, opaqueToken } from '../lib/tokens.js';
-import { sendPasswordResetMail, sendVerificationMail } from '../services/mail.js';
-import { exchangeFacebookCode, exchangeGoogleCode, type OAuthProfile } from '../services/oauth.js';
+import {
+  sendNewDeviceMail,
+  sendPasswordResetMail,
+  sendVerificationMail,
+} from '../services/mail.js';
+import { notify } from '../services/notify.js';
+import {
+  exchangeAppleCode,
+  exchangeFacebookCode,
+  exchangeGoogleCode,
+  type OAuthProfile,
+} from '../services/oauth.js';
+import {
+  currentSessionId,
+  deviceFrom,
+  listSessions,
+  revokeAllSessions,
+  revokeSession,
+  revokeSessionByToken,
+  rotateSession,
+  startSession,
+  type DeviceInfo,
+} from '../services/sessions.js';
 import { sendOtp } from '../services/sms.js';
 
 /** Brute-force guard for the auth endpoints; tests lift it so a suite can register freely. */
@@ -84,10 +110,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       await issueEmailToken(user.id, email, 'VERIFY_EMAIL');
 
       reply.code(201);
-      return {
-        token: signToken(user.id, user.role, user.sessionVersion),
-        user: toPublicUser(user, user.membership),
-      };
+      return issueSession(req, user);
     },
   );
 
@@ -140,10 +163,13 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       await audit(user.id, 'ADMIN_LOGIN', 'USER', user.id, { role: user.role });
     }
 
-    return {
-      token: signToken(user.id, user.role, user.sessionVersion),
-      user: toPublicUser(user, user.membership),
-    };
+    // Deactivation is a pause, not a lock: the owner signing in again is exactly
+    // the proof that brings the account back.
+    if (user.deactivatedAt) {
+      await prisma.user.update({ where: { id: user.id }, data: { deactivatedAt: null } });
+    }
+
+    return issueSession(req, user);
   });
 
   /**
@@ -218,10 +244,13 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     const input = parse(phoneRequestSchema, req.body);
     const code = numericCode();
 
-    await prisma.otpCode.deleteMany({ where: { phone: input.phone, consumedAt: null } });
+    await prisma.otpCode.deleteMany({
+      where: { phone: input.phone, purpose: 'LOGIN', consumedAt: null },
+    });
     await prisma.otpCode.create({
       data: {
         phone: input.phone,
+        purpose: 'LOGIN',
         codeHash: hashToken(code),
         expiresAt: new Date(Date.now() + OTP_TTL_MS),
       },
@@ -240,7 +269,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   app.post('/auth/phone/verify', { config: { rateLimit: authLimit(20) } }, async (req) => {
     const input = parse(phoneVerifySchema, req.body);
     const record = await prisma.otpCode.findFirst({
-      where: { phone: input.phone, consumedAt: null },
+      where: { phone: input.phone, purpose: 'LOGIN', consumedAt: null },
       orderBy: { createdAt: 'desc' },
     });
     if (!record) throw unauthorized('Request a fresh code');
@@ -281,11 +310,12 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         include: { membership: true },
       });
     }
-    if (user.banned) throw forbidden('This account has been suspended');
-    return {
-      token: signToken(user.id, user.role, user.sessionVersion),
-      user: toPublicUser(user, user.membership),
-    };
+    if (isSuspended(user)) throw forbidden('This account has been suspended');
+    if (user.deletedAt) throw new AppError(403, 'account_deleted', 'This account was deleted');
+    if (user.deactivatedAt) {
+      await prisma.user.update({ where: { id: user.id }, data: { deactivatedAt: null } });
+    }
+    return issueSession(req, user);
   });
 
   /**
@@ -301,14 +331,24 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       profile =
         input.provider === 'google'
           ? await exchangeGoogleCode(input.code, input.redirectUri)
-          : await exchangeFacebookCode(input.code, input.redirectUri);
+          : input.provider === 'apple'
+            ? await exchangeAppleCode(input.code, {
+                redirectUri: input.redirectUri,
+                displayName: input.displayName,
+              })
+            : await exchangeFacebookCode(input.code, input.redirectUri);
     } else if (config.allowDemoAuth && input.email) {
       profile = {
         provider: input.provider,
         providerId: `demo-${input.provider}-${input.email}`,
         email: input.email.toLowerCase(),
         displayName:
-          input.displayName ?? (input.provider === 'google' ? 'Google पाठक' : 'Facebook पाठक'),
+          input.displayName ??
+          (input.provider === 'google'
+            ? 'Google पाठक'
+            : input.provider === 'apple'
+              ? 'Apple पाठक'
+              : 'Facebook पाठक'),
         emailVerified: true,
       };
     } else {
@@ -318,10 +358,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const user = await upsertSocialUser(profile);
-    return {
-      token: signToken(user.id, user.role, user.sessionVersion),
-      user: toPublicUser(user, user.membership),
-    };
+    return issueSession(req, user);
   });
 
   app.post(
@@ -400,13 +437,164 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     return { updated: true };
   });
 
+  /**
+   * Rotates a refresh token. The presented token dies here, so a client that
+   * loses the reply has to sign in again rather than reuse a burned token.
+   */
+  app.post('/auth/refresh', { config: { rateLimit: authLimit(60) } }, async (req) => {
+    const input = parse(refreshSessionSchema, req.body);
+    const rotated = await rotateSession(input.refreshToken);
+    const user = await prisma.user.findUnique({
+      where: { id: rotated.userId },
+      include: { membership: true },
+    });
+    if (!user || user.deletedAt) throw unauthorized('This session has ended. Sign in again.');
+    if (isSuspended(user)) throw forbidden('This account has been suspended');
+    return {
+      token: signToken(
+        user.id,
+        user.role,
+        user.sessionVersion,
+        undefined,
+        undefined,
+        rotated.session.id,
+      ),
+      refreshToken: rotated.refreshToken,
+      sessionId: rotated.session.id,
+      user: toPublicUser(user, user.membership),
+    };
+  });
+
+  /** Ends this device only. Other phones keep reading. */
+  /**
+   * Recovery when the mailbox is gone but the phone is still in hand. The answer
+   * never says whether the number is on an account.
+   */
+  app.post(
+    '/auth/password/forgot/otp',
+    { config: { rateLimit: authLimit(5) } },
+    async (req) => {
+      const input = parse(forgotPasswordOtpSchema, req.body);
+      const user = await prisma.user.findFirst({
+        where: { phone: input.phone, deletedAt: null },
+        orderBy: { createdAt: 'asc' },
+      });
+
+      const code = numericCode();
+      await prisma.otpCode.deleteMany({
+        where: { phone: input.phone, purpose: 'RESET', consumedAt: null },
+      });
+      let delivery: { sent: boolean } = { sent: false };
+      if (user) {
+        await prisma.otpCode.create({
+          data: {
+            phone: input.phone,
+            purpose: 'RESET',
+            codeHash: hashToken(code),
+            expiresAt: new Date(Date.now() + OTP_TTL_MS),
+          },
+        });
+        delivery = await sendOtp(input.phone, code);
+      }
+      return {
+        sent: true,
+        // Same rule as /auth/phone/request: no gateway means the code comes back
+        // so the flow can be finished locally, never in production.
+        devCode: user && !delivery.sent ? code : null,
+        expiresInSeconds: OTP_TTL_MS / 1000,
+      };
+    },
+  );
+
+  app.post(
+    '/auth/password/reset/otp',
+    { config: { rateLimit: authLimit(10) } },
+    async (req) => {
+      const input = parse(resetPasswordOtpSchema, req.body);
+      const record = await prisma.otpCode.findFirst({
+        where: { phone: input.phone, purpose: 'RESET', consumedAt: null },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (!record) throw unauthorized('Request a fresh code');
+      if (record.expiresAt.getTime() <= Date.now()) {
+        throw unauthorized('That code has expired. Request a new one.');
+      }
+      if (record.attempts >= OTP_MAX_ATTEMPTS) {
+        throw tooManyRequests('Too many wrong codes. Request a new one in a few minutes.');
+      }
+      const matches = config.allowDemoAuth
+        ? input.code === DEMO_OTP || safeEqual(hashToken(input.code), record.codeHash)
+        : safeEqual(hashToken(input.code), record.codeHash);
+      if (!matches) {
+        await prisma.otpCode.update({
+          where: { id: record.id },
+          data: { attempts: { increment: 1 } },
+        });
+        throw unauthorized('That code does not match');
+      }
+
+      const user = await prisma.user.findFirst({
+        where: { phone: input.phone, deletedAt: null },
+        orderBy: { createdAt: 'asc' },
+      });
+      if (!user) throw unauthorized('That code does not match');
+
+      await prisma.$transaction([
+        prisma.otpCode.update({ where: { id: record.id }, data: { consumedAt: new Date() } }),
+        prisma.user.update({
+          where: { id: user.id },
+          data: {
+            passwordHash: hashPassword(input.password),
+            // Whoever knew the old password is now signed out everywhere.
+            sessionVersion: { increment: 1 },
+            emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
+          },
+        }),
+      ]);
+      await revokeAllSessions(user.id, 'PASSWORD_CHANGE');
+      return { updated: true };
+    },
+  );
+
+  app.post('/auth/logout', async (req) => {
+    const input = parse(logoutSchema, req.body ?? {});
+    const auth = await app.authenticate(req);
+    if (input.refreshToken) {
+      await revokeSessionByToken(input.refreshToken, 'LOGOUT');
+    } else {
+      const id = await currentSessionId(auth.id, deviceFrom(req));
+      if (id) await revokeSession(id, 'LOGOUT');
+    }
+    return { loggedOut: true };
+  });
+
   app.post('/auth/logout-all', async (req) => {
     const auth = await app.authenticate(req);
     await prisma.user.update({
       where: { id: auth.id },
       data: { sessionVersion: { increment: 1 } },
     });
+    await revokeAllSessions(auth.id, 'LOGOUT');
     return { loggedOut: true };
+  });
+
+  /** The device list: what is signed in, from where, and when it was last used. */
+  app.get('/me/sessions', async (req) => {
+    const auth = await app.authenticate(req);
+    const current = await currentSessionId(auth.id, deviceFrom(req));
+    return { sessions: await listSessions(auth.id, current) };
+  });
+
+  app.delete('/me/sessions/:id', async (req) => {
+    const auth = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    const owned = await prisma.authSession.findFirst({
+      where: { id, userId: auth.id },
+      select: { id: true },
+    });
+    if (!owned) throw notFound('Session not found');
+    await revokeSession(id, 'LOGOUT');
+    return { revoked: true };
   });
 
   app.patch('/me/privacy', async (req) => {
@@ -443,8 +631,9 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       data: { passwordHash: hashPassword(input.newPassword), sessionVersion: { increment: 1 } },
       include: { membership: true },
     });
-    // Other devices are logged out; this one keeps reading with a fresh token.
-    return { updated: true, token: signToken(updated.id, updated.role, updated.sessionVersion) };
+    // Other devices are logged out; this one keeps reading with a fresh pair.
+    await revokeAllSessions(updated.id, 'PASSWORD_CHANGE');
+    return { updated: true, ...(await issueSession(req, updated)) };
   });
 
   app.patch('/me', async (req) => {
@@ -524,6 +713,32 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
   });
 
   /**
+   * Deactivation: the profile and the sessions go, the account does not. Signing
+   * in again is the undo, so nothing has to be restored by hand.
+   */
+  app.post('/me/deactivate', async (req) => {
+    const auth = await app.authenticate(req);
+    const input = parse(deactivateAccountSchema, req.body);
+    const user = await prisma.user.findUnique({ where: { id: auth.id } });
+    if (!user) throw notFound('User not found');
+    if (!verifyPassword(input.password, user.passwordHash)) {
+      throw unauthorized('Password is incorrect');
+    }
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        deactivatedAt: new Date(),
+        // Every token dies now; the next sign-in mints a fresh generation.
+        sessionVersion: { increment: 1 },
+      },
+    });
+    await revokeAllSessions(user.id, 'DEACTIVATE');
+    await audit(user.id, 'ACCOUNT_DEACTIVATED', 'USER', user.id, {});
+    return { deactivated: true };
+  });
+
+  /**
    * Soft delete: PII is scrubbed immediately and the sign-in is dead, while the
    * money ledger keeps its rows because payouts and TDS filings must reconcile.
    */
@@ -561,10 +776,51 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         where: { userId: user.id, usedAt: null },
         data: { usedAt: stamp },
       }),
+      prisma.authSession.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: stamp, revokedReason: 'DELETE' },
+      }),
     ]);
 
     return { deleted: true };
   });
+}
+
+/**
+ * The one place a sign-in turns into a token pair. Every route that proves an
+ * identity goes through here, so the device list, the rotation and the new-device
+ * alert cannot drift between password, OTP and social sign-in.
+ */
+async function issueSession(req: FastifyRequest, user: UserWithMembership) {
+  const device = deviceFrom(req);
+  const started = await startSession(user.id, device);
+  if (started.newDevice) void alertNewDevice(user.id, user.email, device);
+  return {
+    token: signToken(user.id, user.role, user.sessionVersion, undefined, undefined, started.session.id),
+    refreshToken: started.refreshToken,
+    sessionId: started.session.id,
+    user: toPublicUser(user, user.membership),
+  };
+}
+
+/**
+ * Suspicious sign-in: a device this account has never used. The owner is told in
+ * the inbox and by mail, so a stolen password is visible without them asking.
+ */
+async function alertNewDevice(userId: string, email: string, device: DeviceInfo): Promise<void> {
+  const label = device.deviceName ?? device.userAgent ?? 'Unknown device';
+  await notify({
+    userId,
+    type: 'SYSTEM',
+    titleKey: 'notifNewDeviceLogin',
+    params: { device: label },
+    href: '/settings',
+  });
+  try {
+    await sendNewDeviceMail(email, { device: label, ip: device.ip });
+  } catch (error) {
+    await captureError(error, { scope: 'mail', kind: 'new_device', userId });
+  }
 }
 
 /** Creates a single-use mail token and sends the matching link. */

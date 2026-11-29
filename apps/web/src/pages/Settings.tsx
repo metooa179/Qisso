@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CATEGORIES, SYSTEM_LANGUAGES, isStaff, roleLabel } from '@qisso/shared';
+import { CATEGORIES, SYSTEM_LANGUAGES, isStaff, roleLabel, type AuthSessionView } from '@qisso/shared';
 import { openLanguageSheet } from '../components/LanguageSheet';
 import { Icon, type IconName } from '../components/Icon';
 import { Avatar, EmptyState } from '../components/UI';
@@ -36,7 +36,7 @@ function readPrefs(): Prefs {
 }
 
 export function Settings() {
-  const { user, signOut, refresh } = useAuth();
+  const { user, signOut, signOutEverywhere, refresh } = useAuth();
   const { settings, setTheme } = useReaderSettings();
   const { theme, setTheme: setAppTheme, locale, contentLocale, t } = usePrefs();
   const contentLanguages = useContentLanguages();
@@ -44,6 +44,21 @@ export function Settings() {
   const navigate = useNavigate();
   const [prefs, setPrefs] = useState<Prefs>(readPrefs);
   const [notice, setNotice] = useState('');
+  const [devices, setDevices] = useState<AuthSessionView[]>([]);
+  const [deactivatePassword, setDeactivatePassword] = useState('');
+  const [confirmDeactivate, setConfirmDeactivate] = useState(false);
+
+  const loadDevices = useCallback(async () => {
+    try {
+      setDevices((await api.sessions()).sessions);
+    } catch {
+      /* the list is a nicety; a failure must not blank the settings screen */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user) void loadDevices();
+  }, [user, loadDevices]);
 
   useEffect(() => {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
@@ -305,6 +320,99 @@ export function Settings() {
             );
           })}
         </div>
+      </section>
+
+      <section id="devices" className="card mt-4 scroll-mt-32 p-4">
+        <h2 className="text-sm font-semibold text-ink-900">{t('devicesTitle')}</h2>
+        <p className="text-[11px] text-ink-500">{t('devicesHint')}</p>
+        <div className="mt-3 divide-y divide-ink-200">
+          {devices.map((session) => (
+            <div key={session.id} className="flex items-center gap-3 py-2.5">
+              <Icon
+                name={/iOS|Android/.test(session.deviceName ?? '') ? 'phone' : 'monitor'}
+                size={18}
+                className="shrink-0 text-saffron-600"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm text-ink-800">
+                  {session.deviceName ?? session.userAgent ?? t('devicesLabel')}
+                  {session.current && (
+                    <span className="ml-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-500">
+                      {t('thisDevice')}
+                    </span>
+                  )}
+                </p>
+                <p className="truncate text-[11px] text-ink-400">
+                  {t('lastActive', { when: new Date(session.lastSeenAt).toLocaleString(locale) })}
+                </p>
+              </div>
+              <button
+                onClick={async () => {
+                  await api.revokeSession(session.id).catch(() => undefined);
+                  if (session.current) {
+                    signOut();
+                    navigate('/');
+                    return;
+                  }
+                  await loadDevices();
+                }}
+                className="btn-quiet shrink-0 px-2 text-[11px]"
+              >
+                {t('signOutDevice')}
+              </button>
+            </div>
+          ))}
+        </div>
+        <button
+          onClick={async () => {
+            await signOutEverywhere();
+            navigate('/');
+          }}
+          className="btn-ghost mt-3 w-full text-xs"
+        >
+          {t('signOutEverywhere')}
+        </button>
+      </section>
+
+      <section className="card mt-4 p-4">
+        <h2 className="text-sm font-semibold text-ink-900">{t('deactivateAccount')}</h2>
+        <p className="text-[11px] text-ink-500">{t('deactivateHint')}</p>
+        {confirmDeactivate ? (
+          <div className="mt-3 space-y-2">
+            <input
+              type="password"
+              value={deactivatePassword}
+              onChange={(event) => setDeactivatePassword(event.target.value)}
+              placeholder={t('passwordRequired')}
+              className="field"
+              autoFocus
+            />
+            <div className="flex gap-2">
+              <button
+                onClick={async () => {
+                  try {
+                    await api.deactivateAccount(deactivatePassword);
+                    signOut();
+                    navigate('/');
+                  } catch {
+                    setNotice(t('wrongPassword'));
+                  }
+                }}
+                disabled={deactivatePassword.length < 8}
+                className="btn bg-coral-500 text-white disabled:opacity-50"
+              >
+                {t('deactivateConfirm')}
+              </button>
+              <button onClick={() => setConfirmDeactivate(false)} className="btn-quiet">
+                {t('cancel')}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button onClick={() => setConfirmDeactivate(true)} className="btn-ghost mt-3 text-xs">
+            {t('deactivateAccount')}
+          </button>
+        )}
       </section>
 
       <section className="card mt-4 divide-y divide-ink-200 overflow-hidden">

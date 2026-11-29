@@ -49,6 +49,7 @@ const PATHS = {
   image: 'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm2.5 11 3.2-3.6L14 17m2.5-3.2L19 16M8.5 8.6h.01',
   video: 'M4 6h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm12 4.5 5-3v9l-5-3v-3Z',
   play: 'M8 5.5 19 12 8 18.5v-13Z',
+  monitor: 'M3 5h18a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm6 14h6m-3-2v2',
 } as const;
 
 export type IconName = keyof typeof PATHS;

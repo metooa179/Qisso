@@ -79,3 +79,35 @@ export async function sendPasswordResetMail(to: string, token: string): Promise<
   });
   return { ...result, link };
 }
+
+/**
+ * Sent when an account signs in from a device it has never used. The owner is the
+ * only person who can act on it, so the mail says what to do rather than only
+ * what happened.
+ */
+export async function sendNewDeviceMail(
+  to: string,
+  info: { device: string; ip?: string | null },
+): Promise<MailResult> {
+  const when = new Date().toISOString().replace('T', ' ').slice(0, 16);
+  const where = info.ip ? ` from ${info.ip}` : '';
+  return deliver({
+    to,
+    subject: 'New sign-in to your Qisso account',
+    text: `A new device signed in to your Qisso account: ${info.device}${where} at ${when} UTC. If this was not you, change your password and sign out every device.`,
+    html: shell(
+      'New sign-in to your account',
+      `A new device signed in: <b>${escapeHtml(info.device)}</b>${escapeHtml(where)} at ${when} UTC.
+       If this was not you, change your password and use "sign out everywhere".`,
+      { label: 'Review your account', href: `${config.appUrl}/settings` },
+    ),
+  });
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}

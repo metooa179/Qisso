@@ -22,6 +22,7 @@ const cardSelect = {
   contentLocale: true,
   createdAt: true,
   deletedAt: true,
+  deactivatedAt: true,
 } as const;
 
 function pageLimit(raw: unknown): number {
@@ -32,7 +33,8 @@ function pageLimit(raw: unknown): number {
 async function targetUserOrThrow(id: string) {
   const user = await prisma.user.findUnique({ where: { id }, select: cardSelect });
   // A soft-deleted account keeps its row for the ledger; the profile is gone.
-  if (!user || user.deletedAt) throw notFound('User not found');
+  // A deactivated one is only hidden until its owner signs in again.
+  if (!user || user.deletedAt || user.deactivatedAt) throw notFound('User not found');
   return user;
 }
 

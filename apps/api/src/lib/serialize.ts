@@ -29,6 +29,9 @@ export function isAdFree(membership: Membership | null | undefined): boolean {
   );
 }
 
+/** A user row with the membership relation loaded, as the auth routes fetch it. */
+export type UserWithMembership = User & { membership: Membership | null };
+
 export function toPublicUser(
   user: User,
   membership?: Membership | null,

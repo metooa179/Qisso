@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import type { Purchase } from 'react-native-iap';
-import type { StoreBridge, StoreOffer, StoreReceipt } from './types';
+import type { StoreBridge, StoreReceipt } from './types';
 
 type IapModule = typeof import('react-native-iap');
 

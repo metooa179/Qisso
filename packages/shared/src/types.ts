@@ -392,7 +392,28 @@ export interface Paginated<T> {
 
 export interface AuthSession {
   token: string;
+  /**
+   * Rotating refresh token. Every sign-in hands one out and every `/auth/refresh`
+   * replaces it, so a stolen copy is only good until the real device rotates.
+   */
+  refreshToken?: string;
+  /** Row in the device list this sign-in belongs to. */
+  sessionId?: string;
   user: PublicUser;
+}
+
+/** One signed-in device, as the "your devices" screen shows it. */
+export interface AuthSessionView {
+  id: string;
+  deviceId: string;
+  deviceName: string | null;
+  userAgent: string | null;
+  ip: string | null;
+  /** True for the device asking. */
+  current: boolean;
+  lastSeenAt: string;
+  createdAt: string;
+  expiresAt: string;
 }
 
 export interface SupportAction {

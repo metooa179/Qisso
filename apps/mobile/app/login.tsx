@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { DEFAULT_LOCALE, SYSTEM_LANGUAGES, type Locale } from '@qisso/shared';
 import { useContentLanguages } from '../src/languages';
@@ -74,7 +74,7 @@ export default function LoginScreen() {
     setError('');
     try {
       const session = await api.verifyPhoneCode({ phone: phone.trim(), code: otp.trim() });
-      await tokenStore.set(session.token);
+      await tokenStore.setSession(session);
       await refresh();
       router.replace('/');
     } catch (err) {
@@ -84,12 +84,12 @@ export default function LoginScreen() {
     }
   }
 
-  async function social(provider: 'google' | 'facebook') {
+  async function social(provider: 'google' | 'facebook' | 'apple') {
     setBusy(true);
     setError('');
     try {
       const session = await api.socialSignIn({ provider });
-      await tokenStore.set(session.token);
+      await tokenStore.setSession(session);
       await refresh();
       router.replace('/');
     } catch (err) {
@@ -163,6 +163,12 @@ export default function LoginScreen() {
           <Pressable onPress={() => void social('facebook')} style={styles.social}>
             <Text style={styles.socialText}>f · Facebook</Text>
           </Pressable>
+          {/* App Store rule: an app offering Google sign-in must offer Apple too. */}
+          {Platform.OS === 'ios' && (
+            <Pressable onPress={() => void social('apple')} style={styles.social}>
+              <Text style={styles.socialText}> · Apple</Text>
+            </Pressable>
+          )}
         </View>
       </View>
 
@@ -249,6 +255,12 @@ export default function LoginScreen() {
           {mode === 'login' ? t('switchToSignup') : t('switchToSignin')}
         </Text>
       </Pressable>
+
+      {mode === 'login' && (
+        <Pressable onPress={() => router.push('/recover')}>
+          <Text style={styles.switch}>{t('forgotPassword')}</Text>
+        </Pressable>
+      )}
 
       <View style={styles.helper}>
         <MeeraFace size={30} />

@@ -27,6 +27,26 @@ that is what the PRD calls "असली फ़ोन पर जाँचना 
 | ऑडियो/वीडियो कॉल (WebRTC, P2P) | Code complete on web, Android, iOS and desktop; needs a TURN server in production | `apps/api/src/routes/calls.ts`, `apps/web/src/lib/call.tsx`, `apps/mobile/src/call.tsx`, `apps/mobile/src/call/engine*.ts`, `apps/desktop/src/main.cjs` |
 | शिकायत, मॉडरेशन, कॉपीराइट हटाने की व्यवस्था | Reports and admin review done; takedown workflow still open | `apps/api/src/routes/moderation.ts`, `apps/web/src/pages/Admin.tsx` |
 
+## Registration and sign-in (§6)
+
+| PRD line | Status | Where it lives |
+| --- | --- | --- |
+| ईमेल, मोबाइल, Google, Apple से रजिस्ट्रेशन | Code complete, tested (Apple needs credentials) | `apps/api/src/routes/auth.ts`, `apps/api/src/services/oauth.ts` (`appleClientSecret`), `apple-signin.test.ts` |
+| OTP से मोबाइल सत्यापन | Code complete, tested | `/auth/phone/request`, `/auth/phone/verify`; `apps/api/src/services/sms.ts` |
+| ईमेल सत्यापन | Code complete, tested | `/auth/email/verify/request`, `/auth/email/verify/confirm` |
+| ईमेल-पासवर्ड, मोबाइल OTP, Google, Apple से लॉगिन | Code complete, tested | Same routes; `apps/web/src/pages/Auth.tsx`, `apps/mobile/app/login.tsx` |
+| सुरक्षित सेशन प्रबंधन | Code complete, tested | `apps/api/src/services/sessions.ts`, `/auth/refresh`, `/me/sessions`, `auth-sessions.test.ts` |
+| पासवर्ड भूलने पर रीसेट | Code complete, tested | `/auth/password/forgot`, `/reset-password`; `apps/web/src/pages/Recovery.tsx`, `apps/mobile/app/recover.tsx` |
+| OTP से अकाउंट रिकवरी | Code complete, tested | `/auth/password/forgot/otp`, `/auth/password/reset/otp` |
+| लॉगिन पर रेट लिमिट, सुरक्षित हैशिंग, JWT | Code complete, tested | `apps/api/src/routes/auth.ts` (`authLimit`), `apps/api/src/lib/crypto.ts` (scrypt, HS256) |
+
+**Sessions in one paragraph.** Every sign-in writes an `AuthSession` row for the device that asked
+(the client sends `x-device-id` and `x-device-name`), returns a short-lived JWT bound to that row
+(`sid` claim) and a long-lived refresh token stored only as a hash. A refresh rotates the token; a
+second use of a spent token is treated as theft and the whole session is revoked. Because the JWT
+carries `sid`, "sign out this device" takes effect immediately instead of waiting for expiry. A
+sign-in from a device the account has never used raises an in-app notice and an email.
+
 ## Roles (§3)
 
 Each row below is the role as the PRD describes it, and what the code actually grants.

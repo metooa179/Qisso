@@ -48,6 +48,11 @@ export const config = {
   appUrl: process.env.APP_URL ?? 'http://localhost:12000',
   jwtSecret: secret('JWT_SECRET', 'dev-only-jwt-secret-change-me'),
   jwtTtlSeconds: Number(process.env.JWT_TTL_SECONDS ?? 60 * 60 * 24 * 30),
+  /**
+   * Refresh tokens rotate on every use and outlive a single access token; after
+   * this many days the device has to sign in again.
+   */
+  refreshTtlDays: Number(process.env.REFRESH_TTL_DAYS ?? 60),
   /** 32-byte key, hex or any 32+ char string; hashed to exactly 32 bytes below. */
   dataKey: secret('DATA_ENCRYPTION_KEY', 'dev-only-data-key-change-me-32chars'),
   panPepper: secret('PAN_HASH_PEPPER', 'dev-only-pan-pepper-change-me'),
@@ -93,6 +98,18 @@ export const config = {
       appId: optional('FACEBOOK_APP_ID'),
       appSecret: optional('FACEBOOK_APP_SECRET'),
       redirectUri: optional('FACEBOOK_REDIRECT_URI'),
+    },
+    /**
+     * Sign in with Apple. `clientId` is the Services ID on the web and the app's
+     * bundle ID on iOS; the client secret is a short-lived ES256 JWT the server
+     * signs with the .p8 key, which is why the key never leaves this process.
+     */
+    apple: {
+      clientId: optional('APPLE_SIGNIN_CLIENT_ID') ?? optional('APPLE_BUNDLE_ID'),
+      teamId: optional('APPLE_TEAM_ID'),
+      keyId: optional('APPLE_SIGNIN_KEY_ID') ?? optional('APPLE_KEY_ID'),
+      privateKey: optional('APPLE_SIGNIN_PRIVATE_KEY') ?? optional('APPLE_PRIVATE_KEY'),
+      redirectUri: optional('APPLE_SIGNIN_REDIRECT_URI'),
     },
   },
   sms: {

@@ -99,8 +99,8 @@ export function Account() {
     setNotice('');
     try {
       const result = await api.changePassword(currentPassword, newPassword);
-      // Other devices were signed out; this one carries on with the new token.
-      replaceToken(result.token);
+      // Other devices were signed out; this one carries on with the new pair.
+      replaceToken(result);
       setCurrentPassword('');
       setNewPassword('');
       setNotice(t('passwordChanged'));

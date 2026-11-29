@@ -29,6 +29,7 @@ const Notifications = lazy(() =>
 );
 const Profile = lazy(() => import('./pages/Profile').then((m) => ({ default: m.Profile })));
 const Reader = lazy(() => import('./pages/Reader').then((m) => ({ default: m.Reader })));
+const Recovery = lazy(() => import('./pages/Recovery').then((m) => ({ default: m.Recovery })));
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
 const StoryEditor = lazy(() =>
   import('./pages/StoryEditor').then((m) => ({ default: m.StoryEditor })),
@@ -49,6 +50,9 @@ export function App() {
       {/* Public: the sign-in wall links here, so they must open without a session. */}
       <Route path="/terms" element={<Legal doc="terms" />} />
       <Route path="/privacy" element={<Legal doc="privacy" />} />
+      {/* Recovery has to work signed out — that is the whole point. */}
+      <Route path="/forgot-password" element={<Recovery mode="forgot" />} />
+      <Route path="/reset-password" element={<Recovery mode="reset" />} />
 
       <Route
         path="/read/:storyId/:index"

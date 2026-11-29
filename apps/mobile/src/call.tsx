@@ -11,7 +11,6 @@ import {
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { CallConfigView, CallKind, CallView } from '@qisso/shared';
 import { api, errorMessage } from './api';
-import { useAuth } from './auth';
 import { CallMedia } from './call/CallMedia';
 import { engine } from './call/engine';
 import type { PeerLike, StreamLike } from './call/types';
@@ -36,7 +35,6 @@ const CallContext = createContext<CallValue | null>(null);
 
 /** Same flow as the web client: the server introduces, the devices talk directly. */
 export function CallProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
   const { on } = useRealtime();
   const { t } = usePrefs();
 

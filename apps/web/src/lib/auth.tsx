@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { AuthSession, PublicUser } from '@qisso/shared';
-import { api, onSessionExpired, TOKEN_KEY } from './api';
+import { api, onSessionExpired, REFRESH_KEY, TOKEN_KEY } from './api';
 
 interface AuthState {
   user: PublicUser | null;
@@ -23,12 +23,15 @@ interface AuthState {
     locale?: string;
     contentLocale?: string;
   }) => Promise<void>;
+  /** Ends this browser only; other devices keep reading. */
   signOut: () => void;
+  /** Ends every device, including this one. */
+  signOutEverywhere: () => Promise<void>;
   refresh: () => Promise<void>;
   /** Adopt a session the caller already obtained (phone OTP, Google, Facebook). */
   adoptSession: (session: AuthSession) => void;
-  /** Swap the stored token after the server rotated it (password change). */
-  replaceToken: (token: string) => void;
+  /** Adopt a token pair the server rotated (password change). */
+  replaceToken: (session: Pick<AuthSession, 'token' | 'refreshToken'>) => void;
   /** True when the last sign-out was the server rejecting the token, not the user. */
   sessionExpired: boolean;
   clearSessionExpired: () => void;
@@ -50,6 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(await api.me());
     } catch {
       localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(REFRESH_KEY);
       setUser(null);
     }
   }, []);
@@ -69,38 +73,65 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const signIn = useCallback(async (email: string, password: string, code?: string) => {
-    const session = await api.login({ email, password, code });
+  const store = useCallback((session: AuthSession) => {
     localStorage.setItem(TOKEN_KEY, session.token);
-    setUser(session.user);
-    setSessionExpired(false);
+    if (session.refreshToken) localStorage.setItem(REFRESH_KEY, session.refreshToken);
   }, []);
 
-  const signUp = useCallback<AuthState['signUp']>(async (input) => {
-    const session = await api.register(input);
-    localStorage.setItem(TOKEN_KEY, session.token);
-    setUser(session.user);
-  }, []);
+  const signIn = useCallback(
+    async (email: string, password: string, code?: string) => {
+      const session = await api.login({ email, password, code });
+      store(session);
+      setUser(session.user);
+      setSessionExpired(false);
+    },
+    [store],
+  );
 
-  const adoptSession = useCallback((session: AuthSession) => {
-    localStorage.setItem(TOKEN_KEY, session.token);
-    setUser(session.user);
-    setSessionExpired(false);
-  }, []);
+  const signUp = useCallback<AuthState['signUp']>(
+    async (input) => {
+      const session = await api.register(input);
+      store(session);
+      setUser(session.user);
+    },
+    [store],
+  );
 
-  const replaceToken = useCallback((token: string) => {
-    localStorage.setItem(TOKEN_KEY, token);
+  const adoptSession = useCallback(
+    (session: AuthSession) => {
+      store(session);
+      setUser(session.user);
+      setSessionExpired(false);
+    },
+    [store],
+  );
+
+  const replaceToken = useCallback<AuthState['replaceToken']>((session) => {
+    localStorage.setItem(TOKEN_KEY, session.token);
+    if (session.refreshToken) localStorage.setItem(REFRESH_KEY, session.refreshToken);
   }, []);
 
   const clearSessionExpired = useCallback(() => setSessionExpired(false), []);
 
-  const signOut = useCallback(() => {
-    // Clearing the browser copy is not enough: the token stays valid on the server
-    // for its full lifetime, so a shared machine keeps a live session behind.
-    void api.logoutEverywhere().catch(() => undefined);
+  const clearLocal = useCallback(() => {
     localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(REFRESH_KEY);
     setUser(null);
   }, []);
+
+  const signOut = useCallback(() => {
+    // Clearing the browser copy is not enough: the token stays valid on the server
+    // for its full lifetime, so a shared machine keeps a live session behind. Only
+    // this device goes — a phone the reader also owns stays signed in.
+    const refreshToken = localStorage.getItem(REFRESH_KEY) ?? undefined;
+    void api.logout(refreshToken).catch(() => undefined);
+    clearLocal();
+  }, [clearLocal]);
+
+  const signOutEverywhere = useCallback(async () => {
+    await api.logoutEverywhere().catch(() => undefined);
+    clearLocal();
+  }, [clearLocal]);
 
   const value = useMemo(
     () => ({
@@ -109,6 +140,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signIn,
       signUp,
       signOut,
+      signOutEverywhere,
       refresh,
       adoptSession,
       replaceToken,
@@ -121,6 +153,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signIn,
       signUp,
       signOut,
+      signOutEverywhere,
       refresh,
       adoptSession,
       replaceToken,

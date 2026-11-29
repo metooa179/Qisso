@@ -263,7 +263,7 @@ export const phoneVerifySchema = z.object({
 });
 
 export const socialAuthSchema = z.object({
-  provider: z.enum(['google', 'facebook']),
+  provider: z.enum(['google', 'facebook', 'apple']),
   /** Authorization code from the provider; the server does the token exchange. */
   code: z.string().trim().min(8).max(4096).optional(),
   redirectUri: z.string().url().max(500).optional(),
@@ -278,6 +278,32 @@ export const emailTokenSchema = z.object({
 
 export const forgotPasswordSchema = z.object({
   email: z.string().email().max(254),
+});
+
+/** Recovery by phone: the code goes to the number on the account, never an email. */
+export const forgotPasswordOtpSchema = z.object({
+  phone: z.string().trim().regex(/^[0-9]{10}$/, 'phone must be 10 digits'),
+});
+
+export const resetPasswordOtpSchema = z.object({
+  phone: z.string().trim().regex(/^[0-9]{10}$/, 'phone must be 10 digits'),
+  code: z.string().trim().length(6),
+  password: z.string().min(8).max(128),
+});
+
+/** Exchanged for a fresh access token; the presented token dies in the same call. */
+export const refreshSessionSchema = z.object({
+  refreshToken: z.string().trim().min(20).max(200),
+});
+
+/** Sign-out of this device. The token is optional so a lost one can still be dropped. */
+export const logoutSchema = z.object({
+  refreshToken: z.string().trim().min(20).max(200).optional(),
+});
+
+/** Deactivation is reversible by signing in again, so a password is enough. */
+export const deactivateAccountSchema = z.object({
+  password: z.string().min(8).max(128),
 });
 
 export const resetPasswordSchema = z.object({
