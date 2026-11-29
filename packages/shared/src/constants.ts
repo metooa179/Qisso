@@ -319,6 +319,33 @@ export function findGiftSticker(id: string): GiftSticker | undefined {
 }
 
 /** Ad formats the Ad Manager can schedule. */
+/**
+ * The home dashboard, in the order the app draws it. The reader can switch any
+ * of these off, so the id — not the position — is what the server stores.
+ */
+export const HOME_SECTIONS = [
+  'featured',
+  'continueReading',
+  'recommended',
+  'trending',
+  'newChapters',
+  'recentlyPublished',
+  'premium',
+  'popularWriters',
+  'recommendedAuthors',
+  'communityPosts',
+  'popularCategories',
+  'languageSelection',
+] as const;
+
+export type HomeSectionId = (typeof HOME_SECTIONS)[number];
+
+/** Sections a reader may not switch off: the dashboard would lose its spine. */
+export const HOME_SECTIONS_ALWAYS_ON: readonly HomeSectionId[] = ['featured'];
+
+/** What the reader can filter the home screen by, alongside sections. */
+export const HOME_INTERESTS = CATEGORIES.map((category) => category.slug);
+
 export const AD_FORMATS = ['banner', 'native', 'interstitial', 'rewarded', 'app_open', 'sponsored'] as const;
 export type AdFormat = (typeof AD_FORMATS)[number];
 

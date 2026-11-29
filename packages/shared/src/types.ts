@@ -2,6 +2,7 @@ import type {
   AdminCapability,
   CategorySlug,
   ChapterStatus,
+  HomeSectionId,
   LanguageCode,
   MessagePrivacy,
   ProfileVisibility,
@@ -228,6 +229,10 @@ export interface StorySummary {
   author: Pick<PublicUser, 'id' | 'displayName' | 'avatarUrl' | 'verified'> & {
     writerBadge?: boolean;
   };
+  /** Paid placement: the client must show the sponsored label wherever it draws this. */
+  sponsored: boolean;
+  /** Who paid, when the admin recorded it. */
+  sponsorName: string | null;
   publishedAt: string | null;
   updatedAt: string;
 }
@@ -909,6 +914,84 @@ export interface PostAuthor {
   avatarUrl: string | null;
   verified: boolean;
   verifiedTier: TickTier | null;
+}
+
+/** An author as the home screen shows them: a face, a number, and a follow button. */
+export interface AuthorCardView {
+  id: string;
+  displayName: string;
+  username: string | null;
+  avatarUrl: string | null;
+  bio: string | null;
+  verified: boolean;
+  verifiedTier: TickTier | null;
+  writerBadge: boolean;
+  followerCount: number;
+  storyCount: number;
+  totalReads: number;
+  /** The viewer already follows them, so the button reads "Following". */
+  isFollowing: boolean;
+}
+
+/** "Continue reading" row: where the reader stopped and how far in they are. */
+export interface ContinueReadingView {
+  story: StorySummary;
+  chapterId: string;
+  chapterIndex: number;
+  chapterTitle: string;
+  percent: number;
+  updatedAt: string;
+}
+
+/** A freshly published chapter, with enough of its story to open it. */
+export interface NewChapterView {
+  story: StorySummary;
+  chapterId: string;
+  chapterIndex: number;
+  chapterTitle: string;
+  publishedAt: string;
+}
+
+/** One shelf on the home screen, with the counts that make it worth tapping. */
+export interface HomeCategoryView {
+  slug: CategorySlug;
+  storyCount: number;
+  isFollowing: boolean;
+}
+
+/**
+ * `GET /home` — the whole dashboard in one round trip. Sections the reader
+ * switched off come back empty and are named in `hiddenSections`.
+ */
+export interface HomeFeedView {
+  /** PERSONALISED when the viewer's taste was used; POPULAR for the fallback. */
+  mode: 'PERSONALISED' | 'POPULAR';
+  /** The language the dashboard is drawn in; the reader can change it here. */
+  language: string;
+  /** Section ids the reader has switched off. */
+  hiddenSections: HomeSectionId[];
+  /** Category slugs the reader picked, or follows — what "your taste" means here. */
+  interests: string[];
+  featured: StorySummary[];
+  continueReading: ContinueReadingView[];
+  recommended: StorySummary[];
+  trending: StorySummary[];
+  newChapters: NewChapterView[];
+  recentlyPublished: StorySummary[];
+  premium: StorySummary[];
+  popularWriters: AuthorCardView[];
+  recommendedAuthors: AuthorCardView[];
+  communityPosts: PostView[];
+  popularCategories: HomeCategoryView[];
+  /** Paid stories, kept apart so the label is never buried in another rail. */
+  sponsored: StorySummary[];
+}
+
+/** `GET /me/home` — what the reader arranged, ready for the settings sheet. */
+export interface HomePreferenceView {
+  hiddenSections: HomeSectionId[];
+  interests: string[];
+  languages: string[];
 }
 
 export interface PostView {

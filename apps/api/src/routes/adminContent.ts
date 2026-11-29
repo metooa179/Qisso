@@ -4,6 +4,7 @@ import {
   adminBulkStorySchema,
   adminChapterPatchSchema,
   adminStoryPublishSchema,
+  adminStorySponsorSchema,
 } from '@qisso/shared';
 import { audit, requireCapability } from '../lib/admin.js';
 import { prisma } from '../lib/db.js';
@@ -112,6 +113,31 @@ export async function adminContentRoutes(app: FastifyInstance): Promise<void> {
       publishAt: updated.publishAt?.toISOString() ?? null,
       featuredRank: updated.featuredRank,
     };
+  });
+
+  /**
+   * Marks a placement as paid. The label rides with the story into every rail,
+   * so the reader always knows what they are looking at.
+   */
+  app.post('/admin/stories/:id/sponsor', async (req) => {
+    const auth = await requireCapability(app, req, 'CONTENT');
+    const { id } = req.params as { id: string };
+    const input = parse(adminStorySponsorSchema, req.body);
+    const story = await prisma.story.findUnique({ where: { id }, select: { id: true } });
+    if (!story) throw notFound('Story not found');
+
+    const updated = await prisma.story.update({
+      where: { id },
+      data: {
+        sponsored: input.sponsored,
+        sponsorName: input.sponsored ? (input.sponsorName ?? null) : null,
+      },
+    });
+    await audit(auth.id, 'STORY_SPONSORSHIP', 'STORY', id, {
+      sponsored: updated.sponsored,
+      sponsorName: updated.sponsorName,
+    });
+    return { id: updated.id, sponsored: updated.sponsored, sponsorName: updated.sponsorName };
   });
 
   /** Announcement to a segment: one inbox row per recipient, one push per device. */

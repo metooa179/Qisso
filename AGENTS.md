@@ -604,3 +604,24 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 - Abuse: one live call per user, direct-room calls only, 3 calls per 10 minutes per pair (see
   `callLimit`), and every call is logged for `/admin` → कॉल, where a moderator can force-end it with
   a note. Tests live in `apps/api/test/calls.test.ts`; `resetDb()` must keep clearing `callSession`.
+
+## Home dashboard (§8)
+
+- One endpoint feeds the whole dashboard: `GET /home` in `apps/api/src/routes/home.ts` →
+  `buildHomeFeed()` in `apps/api/src/services/home.ts`. Every rail is built there, so a new rail
+  means: add the id to `HOME_SECTIONS` (`packages/shared/src/constants.ts`), add the field to
+  `HomeFeedView`, fill it in `buildHomeFeed`, then render it on web (`HomeDashboard.tsx`) and mobile
+  (`src/HomeSections.tsx`).
+- Rails obey the same rules as the rest of the reader surfaces: blocked writers are hidden on both
+  sides (`authorFilter` in `home.ts`, `blockedAuthorIds` in `ranking.ts`), a private writer's story
+  only appears once the follow is accepted, and a reader never sees their own story.
+- Personalisation: `GET /home` reads `HomePreference` (hidden sections, interest shelves,
+  languages). Sections in `HOME_SECTIONS_ALWAYS_ON` (`featured`, `recommended`) cannot be hidden.
+  An explicit language pick is the only thing that filters rails — the account's `contentLocale` is
+  a ranking signal, never a filter, or a Hindi reader with `contentLocale: en` sees an empty home.
+- Sponsored placements: `Story.sponsored` + `Story.sponsorName`, set through
+  `POST /admin/stories/:id/sponsor`. `toStorySummary` carries both fields, so the label follows the
+  story into every rail; the UI must render it wherever a sponsored story appears.
+- Chapters are numbered from 1, so "finished" in continue-reading is
+  `chapter.index === story.chapterCount && percent === 100`.
+- Tests: `apps/api/test/home.test.ts`; `resetDb()` clears `homePreference` too.

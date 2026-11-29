@@ -24,6 +24,7 @@ import { adminContentRoutes } from './routes/adminContent.js';
 import { analyticsRoutes } from './routes/analytics.js';
 import { adRoutes } from './routes/ads.js';
 import { postRoutes } from './routes/posts.js';
+import { homeRoutes } from './routes/home.js';
 import { chatRoutes } from './routes/chat.js';
 import { callRoutes } from './routes/calls.js';
 import { realtimeRoutes } from './routes/realtime.js';
@@ -165,6 +166,7 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
   await app.register(moderationRoutes);
   await app.register(supportRoutes);
   await app.register(postRoutes);
+  await app.register(homeRoutes);
   await app.register(chatRoutes);
   await app.register(realtimeRoutes);
   await app.register(callRoutes);

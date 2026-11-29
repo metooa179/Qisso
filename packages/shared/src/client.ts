@@ -15,6 +15,8 @@ import type {
   ChatMessageView,
   ChatRoomMemberView,
   ChatRoomView,
+  HomeFeedView,
+  HomePreferenceView,
   MembershipPlanView,
   MembershipView,
   NotificationView,
@@ -71,7 +73,7 @@ import type {
   SupportReply,
   WalletSnapshot,
 } from './types.js';
-import type { StorePlatform, UnlockMethod } from './constants.js';
+import type { HomeSectionId, StorePlatform, UnlockMethod } from './constants.js';
 
 export class ApiError extends Error {
   constructor(
@@ -444,6 +446,24 @@ export class QissoClient {
     gender?: 'FEMALE' | 'MALE' | 'OTHER' | null;
   }) {
     return this.request<PublicUser>('PATCH', '/me', input);
+  }
+
+  /** The whole home dashboard: every rail in one round trip. */
+  home() {
+    return this.request<HomeFeedView>('GET', '/home');
+  }
+
+  /** What this reader arranged on their home screen. */
+  homePreferences() {
+    return this.request<HomePreferenceView>('GET', '/me/home');
+  }
+
+  saveHomePreferences(input: {
+    hiddenSections?: HomeSectionId[];
+    interests?: string[];
+    languages?: string[];
+  }) {
+    return this.request<HomePreferenceView>('PATCH', '/me/home', input);
   }
 
   discover(query: {

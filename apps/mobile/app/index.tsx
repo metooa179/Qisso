@@ -8,6 +8,7 @@ import { useAuth } from '../src/auth';
 import { usePrefs } from '../src/prefs';
 import { categoryLabel, compactNumber, languageLabel } from '../src/format';
 import { AdBanner } from '../src/ads';
+import { HomeSections } from '../src/HomeSections';
 import { Page, useBreakpoint, useUnreadCount } from '../src/shell';
 import {
   Button,
@@ -24,7 +25,7 @@ import {
 } from '../src/ui';
 import { colors, radius, serif, shadow, space } from '../src/theme';
 
-type Tab = 'for-you' | 'categories';
+type Tab = 'home' | 'for-you' | 'categories';
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -34,7 +35,7 @@ export default function HomeScreen() {
   const unread = useUnreadCount();
   const { phone, width } = useBreakpoint();
 
-  const [tab, setTab] = useState<Tab>('for-you');
+  const [tab, setTab] = useState<Tab>('home');
   const [stories, setStories] = useState<StorySummary[]>([]);
   const [featured, setFeatured] = useState<StorySummary[]>([]);
   const [language, setLanguage] = useState<string | undefined>();
@@ -143,6 +144,7 @@ export default function HomeScreen() {
           value={tab}
           onChange={(id) => setTab(id as Tab)}
           tabs={[
+            { id: 'home', label: t('homeTitle') },
             { id: 'for-you', label: t('forYou') },
             { id: 'categories', label: t('categories') },
           ]}
@@ -150,7 +152,16 @@ export default function HomeScreen() {
 
         {error ? <ErrorNote message={error} /> : null}
 
-        {resume ? (
+        {tab === 'home' ? (
+          <HomeSections
+            onBrowse={(slug?: string) => {
+              setCategory(slug);
+              setTab('for-you');
+            }}
+          />
+        ) : null}
+
+        {tab === 'home' ? null : resume ? (
           <Pressable
             onPress={() =>
               router.push({

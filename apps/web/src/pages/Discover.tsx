@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ADS, CATEGORIES, type StorySummary } from '@qisso/shared';
 import { AdSlot } from '../components/AdSlot';
+import { HomeDashboard } from '../components/HomeDashboard';
 import { Cover } from '../components/Cover';
 import { Icon } from '../components/Icon';
 import { StoryCard, StoryRow } from '../components/StoryCard';
@@ -12,7 +13,7 @@ import { useContentLanguages } from '../lib/languages';
 import { usePrefs } from '../lib/prefs';
 import { categoryLabel, compactNumber, useLabelLocale } from '../lib/format';
 
-type Tab = 'for-you' | 'categories';
+type Tab = 'home' | 'browse' | 'categories';
 
 export function Discover() {
   const location = useLocation();
@@ -22,7 +23,7 @@ export function Discover() {
   useLabelLocale();
   const searchRef = useRef<HTMLInputElement | null>(null);
 
-  const [tab, setTab] = useState<Tab>('for-you');
+  const [tab, setTab] = useState<Tab>('home');
   const [stories, setStories] = useState<StorySummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -63,7 +64,7 @@ export function Discover() {
     // to plain discovery so results stay predictable.
     const filtered = Boolean(query || language || category);
     const request =
-      tab === 'for-you' && !filtered
+      tab === 'browse' && !filtered
         ? api.forYou(24).then((page) => {
             setOwnStoriesOnly(Boolean(page.ownStoriesOnly));
             return page.items;
@@ -148,7 +149,8 @@ export function Discover() {
       <div className="flex items-center gap-6 border-b border-ink-200 text-sm font-semibold">
         {(
           [
-            { id: 'for-you', label: t('forYou') },
+            { id: 'home', label: t('homeTitle') },
+            { id: 'browse', label: t('browseCategories') },
             { id: 'categories', label: t('categories') },
           ] as const
         ).map((item) => (
@@ -168,7 +170,14 @@ export function Discover() {
 
       {error && <p className="text-sm text-coral-400">{error}</p>}
 
-      {tab === 'for-you' ? (
+      {tab === 'home' ? (
+        <HomeDashboard
+          onBrowse={(slug?: string) => {
+            setCategory(slug ?? '');
+            setTab('browse');
+          }}
+        />
+      ) : tab === 'browse' ? (
         <div className="space-y-6">
           <Link
             to="/wallet"

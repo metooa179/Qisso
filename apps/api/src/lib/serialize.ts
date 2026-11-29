@@ -109,6 +109,8 @@ export function toStorySummary(
       verified: story.author.verified,
       writerBadge: story.authorWriterBadge ?? false,
     },
+    sponsored: story.sponsored,
+    sponsorName: story.sponsorName,
     publishedAt: story.publishedAt?.toISOString() ?? null,
     updatedAt: story.updatedAt.toISOString(),
   };

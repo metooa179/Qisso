@@ -106,6 +106,15 @@ gets the header only (`canViewContent: false`).
 | GET | `/me/library` | user | Stories in progress with `lastChapter` |
 | GET | `/me/unlocks` | user | Purchased chapters |
 
+## Home dashboard
+
+| Method | Path | Auth | Notes |
+| --- | --- | --- | --- |
+| GET | `/home` | optional | The whole dashboard in one call: featured, sponsored, continue reading, recommended, trending, new chapters, recently published, premium, popular/recommended writers, community posts, popular categories. Signed-out readers get the popular arrangement (`mode: "POPULAR"`); a session ranks by taste and history (`mode: "PERSONALISED"`) |
+| GET | `/me/home` | user | Saved section choices, interests and languages |
+| PATCH | `/me/home` | user | `{ hiddenSections?, interests?, languages? }`; unknown shelves and languages are rejected. `featured`, `recommended` and `sponsored` cannot be hidden |
+| POST | `/admin/stories/:id/sponsor` | admin (CONTENT) | `{ sponsored, sponsorName? }`; a sponsored story carries its label into every rail |
+
 ## Commerce
 
 | Method | Path | Auth | Notes |

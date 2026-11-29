@@ -8,6 +8,7 @@ import {
   PROFILE_VISIBILITY,
   ROLES,
   ECONOMY,
+  HOME_SECTIONS,
   STORY_STATUS,
   STORE_PLATFORMS,
   TICK_TIERS,
@@ -171,6 +172,19 @@ export const payoutSchema = z.object({
     .toUpperCase()
     .regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, 'invalid IFSC'),
   accountHolderName: z.string().trim().min(2).max(120),
+});
+
+/** What the reader arranged on their home screen: sections off, taste, languages. */
+export const homePreferenceSchema = z.object({
+  hiddenSections: z.array(z.enum(HOME_SECTIONS)).max(HOME_SECTIONS.length).optional(),
+  interests: z.array(z.string().min(1).max(40)).max(12).optional(),
+  languages: z.array(z.string().min(2).max(8)).max(6).optional(),
+});
+
+/** Admin switch for a paid placement. */
+export const adminStorySponsorSchema = z.object({
+  sponsored: z.boolean(),
+  sponsorName: z.string().trim().max(60).nullish(),
 });
 
 /** The owner's answer to someone waiting on a private profile. */

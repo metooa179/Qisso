@@ -80,6 +80,7 @@ model User {
   comments        Comment[]
   following       Follow[]            @relation("Follower")
   followers       Follow[]            @relation("Following")
+  homePreference  HomePreference?
   blocking        Block[]             @relation("Blocker")
   blockedBy       Block[]             @relation("Blocked")
   categoryFollows CategoryFollow[]
@@ -196,6 +197,10 @@ model Story {
   publishAt          DateTime?
   /// Curated rail position. Null keeps a story off the featured shelf.
   featuredRank       Int?
+  /// Paid placement. A sponsored story carries the label everywhere it appears.
+  sponsored          Boolean   @default(false)
+  /// Who paid for the placement, shown next to the label.
+  sponsorName        String?
   /// Writer-level ad switches (PRD 19.6). Delivery still follows network policy.
   adsEnabled         Boolean   @default(true)
   rewardedAdsEnabled Boolean   @default(true)
@@ -215,6 +220,26 @@ model Story {
   @@index([authorId])
   @@index([featuredRank])
   @@index([publishAt])
+  @@index([sponsored])
+}
+
+/**
+ * The reader's home screen, as they arranged it: which sections they keep and
+ * which shelves and languages they care about. Empty means "no opinion", so the
+ * server falls back to follows, reading history and the interface language.
+ */
+model HomePreference {
+  id             String   @id @default(cuid())
+  userId         String   @unique
+  /// CSV of HOME_SECTIONS ids the reader switched off.
+  hiddenSections String   @default("")
+  /// CSV of category slugs the reader picked as interests.
+  interests      String   @default("")
+  /// CSV of content language codes; empty follows the account's contentLocale.
+  languages      String   @default("")
+  updatedAt      DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 /// The three shelves a story is filed under. `rank` keeps the writer's order so

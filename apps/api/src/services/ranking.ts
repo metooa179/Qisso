@@ -13,7 +13,10 @@ const HISTORY_WINDOW = 50;
  * Builds the viewer signal bundle the ranker needs: language, follows, reading
  * history and the affinity shares that X would otherwise get from embeddings.
  */
-async function loadViewer(userId: string | null): Promise<RankViewer | null> {
+async function loadViewer(
+  userId: string | null,
+  extraCategories: string[] = [],
+): Promise<RankViewer | null> {
   if (!userId) return null;
 
   const [user, follows, categoryFollows, progress] = await Promise.all([
@@ -58,14 +61,32 @@ async function loadViewer(userId: string | null): Promise<RankViewer | null> {
     return out;
   };
 
+  // The home screen's "your taste" picker feeds the same signal as a follow.
+  const followedCategories = [
+    ...new Set([...categoryFollows.map((row) => row.slug), ...extraCategories]),
+  ];
+
   return {
     language: user?.contentLocale ?? 'en',
     followedAuthorIds: follows.map((row) => row.followingId),
-    followedCategories: categoryFollows.map((row) => row.slug),
+    followedCategories,
     readStoryIds: progress.map((row) => row.storyId),
     categoryAffinity: share(categoryCounts),
     authorAffinity: share(authorCounts),
   };
+}
+
+/**
+ * A block hides both sides from each other, and the ranker must obey it too —
+ * otherwise a blocked writer comes back through the recommendation door.
+ */
+async function blockedAuthorIds(userId: string | null): Promise<string[]> {
+  if (!userId) return [];
+  const rows = await prisma.block.findMany({
+    where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
+    select: { blockerId: true, blockedId: true },
+  });
+  return rows.map((row) => (row.blockerId === userId ? row.blockedId : row.blockerId));
 }
 
 function toCandidate(story: {
@@ -113,9 +134,14 @@ export interface ForYouResult {
  * X's two candidate sources: everything the people you follow published, plus a
  * popularity pool that supplies out-of-network stories.
  */
-async function loadCandidates(viewer: RankViewer | null, ownAuthorId?: string) {
+async function loadCandidates(
+  viewer: RankViewer | null,
+  ownAuthorId?: string,
+  blockedAuthorIds: string[] = [],
+) {
   const followed = (viewer?.followedAuthorIds ?? []).filter((id) => id !== ownAuthorId);
-  const notOwn = ownAuthorId ? { authorId: { not: ownAuthorId } } : {};
+  const hidden = [...blockedAuthorIds, ...(ownAuthorId ? [ownAuthorId] : [])];
+  const notOwn = hidden.length > 0 ? { authorId: { notIn: hidden } } : {};
 
   const [inNetwork, outOfNetwork] = await Promise.all([
     followed.length > 0
@@ -146,9 +172,12 @@ async function loadCandidates(viewer: RankViewer | null, ownAuthorId?: string) {
 export async function forYouFeed(params: {
   viewerId: string | null;
   limit: number;
+  /** Shelves the reader picked on the home screen, on top of the ones they follow. */
+  extraCategories?: string[];
 }): Promise<ForYouResult> {
-  const viewer = await loadViewer(params.viewerId);
-  const stories = await loadCandidates(viewer, params.viewerId ?? undefined);
+  const viewer = await loadViewer(params.viewerId, params.extraCategories);
+  const blocked = await blockedAuthorIds(params.viewerId);
+  const stories = await loadCandidates(viewer, params.viewerId ?? undefined, blocked);
   const badges = await writerBadgesFor(stories.map((story) => story.authorId));
   const summarise = (story: (typeof stories)[number]) =>
     toStorySummary({ ...story, authorWriterBadge: badges.get(story.authorId) ?? false });
@@ -172,7 +201,7 @@ export async function forYouFeed(params: {
   // A thin catalogue can leave nothing once the viewer's own stories are dropped.
   // Falling back to the wider pool keeps the tab from going blank, but the reader's
   // own stories stay out of it — "For you" is what to read next, not what to reread.
-  const pool = await loadCandidates(viewer, params.viewerId ?? undefined);
+  const pool = await loadCandidates(viewer, params.viewerId ?? undefined, blocked);
   const poolBadges = await writerBadgesFor(pool.map((story) => story.authorId));
   const fallback = pool.slice(0, params.limit).map((story) =>
     toStorySummary({ ...story, authorWriterBadge: poolBadges.get(story.authorId) ?? false }),
@@ -181,6 +210,6 @@ export async function forYouFeed(params: {
 
   // Nothing left once the viewer's own work is dropped: say so, instead of
   // claiming the platform has no stories at all.
-  const whole = await loadCandidates(viewer);
+  const whole = await loadCandidates(viewer, undefined, blocked);
   return { mode: 'POPULAR', items: [], ownStoriesOnly: whole.length > 0 };
 }
