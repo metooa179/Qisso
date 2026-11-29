@@ -29,7 +29,7 @@ export const registerSchema = z.object({
   email: z.string().email().max(254),
   password: z.string().min(8).max(128),
   displayName: z.string().trim().min(2).max(60),
-  role: z.enum(['READER', 'WRITER']).default('READER'),
+  role: z.enum(['READER', 'WRITER', 'CREATOR']).default('READER'),
   /** Interface language — Hindi or English only. */
   locale: systemLanguage.default('en'),
   /** Rachana language — any of the 14 catalogue languages. */
@@ -323,6 +323,17 @@ export const sendMessageSchema = z.object({
 
 export const openDirectSchema = z.object({
   userId: z.string().min(1).max(60),
+});
+
+/** A creator's own community room. Direct rooms are opened per pair, not created. */
+export const createRoomSchema = z.object({
+  name: z.string().trim().min(3).max(60),
+  description: z.string().trim().max(300).optional(),
+});
+
+export const updateRoomSchema = z.object({
+  name: z.string().trim().min(3).max(60).optional(),
+  description: z.string().trim().max(300).nullable().optional(),
 });
 
 export const membershipSchema = z.object({

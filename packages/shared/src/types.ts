@@ -1,4 +1,5 @@
 import type {
+  AdminCapability,
   CategorySlug,
   ChapterStatus,
   LanguageCode,
@@ -400,6 +401,12 @@ export interface AdminUserRow {
   verifiedTier?: TickTier | null;
   coins: number;
   createdAt: string;
+}
+
+/** The role matrix the Super Admin screen renders: who may use which capability. */
+export interface AdminRoleView {
+  roles: { role: Role; count: number }[];
+  capabilities: { capability: AdminCapability; roles: string[] }[];
 }
 
 export interface AdminStoryRow {
@@ -837,8 +844,20 @@ export interface ChatRoomView {
   /** Direct rooms carry the other participant so the list can show their name. */
   peer: PostAuthor | null;
   isMember: boolean;
+  /** True when the viewer opened this community room. */
+  isOwner: boolean;
   /** False for a superfan room the viewer has no active membership for. */
   canRead: boolean;
+}
+
+/** Owner of a community room sees the member list and can rename or close it. */
+export interface ChatRoomMemberView {
+  id: string;
+  displayName: string;
+  avatarUrl: string | null;
+  role: 'MEMBER' | 'OWNER';
+  verifiedTier: 'SILVER' | 'GOLD' | 'DIAMOND' | null;
+  joinedAt: string;
 }
 
 export interface ChatMessageView {

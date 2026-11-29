@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import type { ChatMessageView, ChatRoomView } from '@qisso/shared';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import type { ChatMessageView, ChatRoomMemberView, ChatRoomView } from '@qisso/shared';
 import { Icon } from '../components/Icon';
 import { Avatar, Spinner } from '../components/UI';
 import { VerifiedBadge } from '../components/VerifiedBadge';
@@ -18,6 +18,8 @@ export function Chat() {
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [members, setMembers] = useState<ChatRoomMemberView[] | null>(null);
+  const navigate = useNavigate();
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async () => {
@@ -79,6 +81,23 @@ export function Chat() {
     }
   }
 
+  async function showMembers() {
+    try {
+      setMembers(await api.roomMembers(roomId));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  async function closeCommunity() {
+    try {
+      await api.deleteRoom(roomId);
+      navigate('/feed?tab=messages');
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
   async function join() {
     try {
       setRoom(await api.joinChatRoom(roomId));
@@ -121,12 +140,46 @@ export function Chat() {
                 : t('chatMembersCount', { count: room.memberCount })}
           </p>
         </div>
+        {room.isOwner && (
+          <>
+            <button onClick={() => void showMembers()} className="btn-quiet px-2 py-1 text-[11px]">
+              {t('communityMembers')}
+            </button>
+            <button onClick={() => void closeCommunity()} className="btn-quiet px-2 py-1 text-[11px] text-coral-400">
+              {t('communityClose')}
+            </button>
+          </>
+        )}
         {room.kind === 'SUPERFAN' && room.canRead && (
           <Link to="/membership" className="btn-quiet px-2 py-1 text-[11px]">
             {t('membership')}
           </Link>
         )}
       </div>
+
+      {members && (
+        <div className="card m-4 p-4">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-semibold text-ink-900">{t('communityMembers')}</p>
+            <button onClick={() => setMembers(null)} className="btn-quiet px-2 text-xs">
+              {t('close')}
+            </button>
+          </div>
+          <ul className="mt-2 space-y-1.5">
+            {members.map((member) => (
+              <li key={member.id} className="flex items-center gap-2 text-[12px] text-ink-700">
+                <Avatar name={member.displayName} size={24} />
+                <span className="truncate">{member.displayName}</span>
+                {member.role === 'OWNER' && (
+                  <span className="ml-auto rounded-full bg-gold-500/20 px-2 py-0.5 text-[10px] text-gold-400">
+                    {t('communityOwner')}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {!room.canRead ? (
         <div className="card m-4 p-6 text-center">
@@ -167,7 +220,7 @@ export function Chat() {
                 </div>
                 <div className={`mt-0.5 flex items-center gap-1.5 text-[10px] text-ink-400 ${message.mine ? 'justify-end' : ''}`}>
                   <span>{formatClock(message.createdAt)}</span>
-                  {message.mine && !message.deleted && (
+                  {(message.mine || room.isOwner) && !message.deleted && (
                     <button onClick={() => void remove(message.id)} className="opacity-0 transition group-hover:opacity-100" aria-label={t('deleteMessageAria')}>
                       <Icon name="trash" size={11} />
                     </button>

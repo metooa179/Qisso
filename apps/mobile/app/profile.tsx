@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Share } from 'react-native';
-import { WRITER_BADGE } from '@qisso/shared';
+import { WRITER_BADGE, hasRole, roleLabel } from '@qisso/shared';
 import type { MyProfileView, PostView, StorySummary } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
@@ -20,7 +20,7 @@ type LibraryRow = StorySummary & { lastReadAt: string; lastChapter: { index: num
 export default function ProfileScreen() {
   const router = useRouter();
   const { user, signOut } = useAuth();
-  const { t } = usePrefs();
+  const { t, locale } = usePrefs();
   const unread = useUnreadCount();
   const { phone } = useBreakpoint();
 
@@ -67,7 +67,7 @@ export default function ProfileScreen() {
   }
 
   const published = stories.filter((story) => story.status === 'PUBLISHED');
-  const isWriter = user.role !== 'READER';
+  const isWriter = hasRole(user.role, ['WRITER', 'ADMIN']);
   const reads = isWriter ? (profile?.totalReads ?? 0) : (profile?.readStoryCount ?? 0);
   const coverWidth = phone ? 96 : 118;
 
@@ -83,7 +83,7 @@ export default function ProfileScreen() {
               </Text>
               {user.verified ? <Tick tier={user.verifiedTier ?? 'SILVER'} size={14} /> : null}
             </View>
-            <Text style={styles.role}>{t(user.role === 'READER' ? 'roleReader' : 'roleWriter')}</Text>
+            <Text style={styles.role}>{roleLabel(locale, user.role)}</Text>
           </View>
         </View>
 

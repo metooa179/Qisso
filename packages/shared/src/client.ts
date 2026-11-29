@@ -8,6 +8,7 @@ import type {
   StoryAdSettings,
   WriterAdEarnings,
   ChatMessageView,
+  ChatRoomMemberView,
   ChatRoomView,
   MembershipPlanView,
   MembershipView,
@@ -16,6 +17,7 @@ import type {
   PostCommentView,
   PostView,
   AdminOverview,
+  AdminRoleView,
   AdminPaymentRow,
   AdminPayoutRow,
   AdminKycRow,
@@ -756,6 +758,22 @@ export class QissoClient {
     return this.request<{ id: string; deleted: boolean }>('DELETE', `/chat/messages/${messageId}`);
   }
 
+  createRoom(input: { name: string; description?: string }) {
+    return this.request<ChatRoomView>('POST', '/chat/rooms', input);
+  }
+
+  updateRoom(roomId: string, input: { name?: string; description?: string | null }) {
+    return this.request<ChatRoomView>('PATCH', `/chat/rooms/${roomId}`, input);
+  }
+
+  deleteRoom(roomId: string) {
+    return this.request<{ id: string; deleted: boolean }>('DELETE', `/chat/rooms/${roomId}`);
+  }
+
+  roomMembers(roomId: string) {
+    return this.request<ChatRoomMemberView[]>('GET', `/chat/rooms/${roomId}/members`);
+  }
+
   openDirect(userId: string) {
     return this.request<ChatRoomView>('POST', '/chat/direct', { userId });
   }
@@ -818,6 +836,10 @@ export class QissoClient {
       currentPassword,
       newPassword,
     });
+  }
+
+  adminRoles() {
+    return this.request<AdminRoleView>('GET', '/admin/roles');
   }
 
   adminOverview() {

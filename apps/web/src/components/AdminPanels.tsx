@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   AdminBroadcastRow,
+  AdminRoleView,
   AdminChatRow,
   AdminCommentRow,
   AdminSettlementRow,
@@ -9,7 +10,7 @@ import type {
   AdminWriterRow,
   AdminAuditRow,
 } from '@qisso/shared';
-import { ROLES } from '@qisso/shared';
+import { ROLES, canAdmin, roleLabel } from '@qisso/shared';
 import { Icon } from './Icon';
 import { Alert, Spinner } from './UI';
 import { api, errorMessage } from '../lib/api';
@@ -591,6 +592,69 @@ export function SystemPanel() {
   );
 }
 
+const CAPABILITY_KEYS = {
+  MODERATION: 'capabilityModeration',
+  CONTENT: 'capabilityContent',
+  FINANCE: 'capabilityFinance',
+  SUPPORT: 'capabilitySupport',
+  AUDIT: 'capabilityAudit',
+  SYSTEM: 'capabilitySystem',
+  ROLES: 'capabilityRoles',
+} as const;
+
+/** Super Admin only: who holds which role, and what each role may do. */
+export function RolesPanel() {
+  const { t, locale } = usePrefs();
+  const [view, setView] = useState<AdminRoleView | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api
+      .adminRoles()
+      .then(setView)
+      .catch((err: unknown) => setError(errorMessage(err)));
+  }, []);
+
+  if (error) return <Alert>{error}</Alert>;
+  if (!view) return <Spinner />;
+
+  return (
+    <section className="space-y-3">
+      <div className="card p-4">
+        <PanelHeader title={t('tabRoles')} hint={t('rolesHint')} />
+        <ul className="mt-3 grid grid-cols-2 gap-2 px-4 sm:grid-cols-4">
+          {view.roles.map((row) => (
+            <li key={row.role} className="rounded-xl bg-ink-200/60 px-3 py-2">
+              <p className="text-[11px] font-semibold text-ink-900">{roleLabel(locale, row.role)}</p>
+              <p className="text-[11px] text-ink-600">
+                {compactNumber(row.count)} {t('roleCountSuffix')}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="card p-4">
+        <PanelHeader title={t('tabRoles')} hint={t('roleAppliesNow')} />
+        <table className="mt-2 w-full px-4 text-[11px]">
+          <tbody>
+            {view.capabilities.map((row) => (
+              <tr key={row.capability} className="border-t border-ink-200 first:border-0">
+                <th scope="row" className="py-2 pr-2 text-left font-medium text-ink-700">
+                  {t(CAPABILITY_KEYS[row.capability as keyof typeof CAPABILITY_KEYS] ?? 'tabRoles')}
+                </th>
+                <td className="py-2 text-right text-ink-600">
+                  {row.roles.map((role) => roleLabel(locale, role)).join(' · ')}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 export function UserDrawer({
   id,
   role,
@@ -602,7 +666,7 @@ export function UserDrawer({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const { t } = usePrefs();
+  const { t, locale } = usePrefs();
   const [detail, setDetail] = useState<AdminUserDetail | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -611,8 +675,8 @@ export function UserDrawer({
   const [banReason, setBanReason] = useState('');
   const [banDays, setBanDays] = useState('7');
 
-  const canFinance = role === 'FINANCE' || role === 'ADMIN';
-  const canSystem = role === 'ADMIN';
+  const canFinance = canAdmin(role, 'FINANCE');
+  const canRoles = canAdmin(role, 'ROLES');
 
   const load = useCallback(async () => {
     setError('');
@@ -796,7 +860,7 @@ export function UserDrawer({
                   {t('restoreAction')}
                 </button>
               </div>
-              {canSystem && (
+              {canRoles && (
                 <div className="mt-2 flex items-center gap-2">
                   <select
                     value={detail.user.role}
@@ -808,7 +872,7 @@ export function UserDrawer({
                   >
                     {ROLES.map((item) => (
                       <option key={item} value={item}>
-                        {item}
+                        {roleLabel(locale, item)}
                       </option>
                     ))}
                   </select>

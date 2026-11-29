@@ -106,7 +106,9 @@ SQLite has no real concurrency story; treat it as the local and demo backend onl
 - [ ] Resend domain verified (SPF/DKIM) and a real reset mail received
 - [ ] MSG91 DLT template approved and a real OTP received
 - [ ] Sentry DSN set, one deliberate error visible in the dashboard
-- [ ] `ADMIN_EMAILS` holds the real admin; demo/seed users and test orders deleted
+- [ ] `ADMIN_EMAILS` holds the real admin, `SUPER_ADMIN_EMAILS` the real super admin (it only
+      bootstraps on sign-up, so register that account before launch); demo/seed users and test orders
+      deleted
 - [ ] Backups running, restore rehearsed on staging
 - [ ] `ALLOW_DEV_PAYMENTS`, `ALLOW_DEMO_AUTH`, `KYC_AUTO_VERIFY` all false
 - [ ] Legal pages (terms, privacy, refunds) carry the real entity and grievance officer

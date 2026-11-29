@@ -1,3 +1,4 @@
+import { hasRole } from '@qisso/shared';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/db.js';
 import { isFreeTierChapter } from './chapterAccess.js';
@@ -36,7 +37,7 @@ export async function uniqueSlug(title: string): Promise<string> {
 export async function findStoryBySlugForViewer(slug: string, viewerId: string | null, role?: string) {
   const story = await prisma.story.findUnique({ where: { slug }, include: storyInclude });
   const isOwner = story && viewerId === story.authorId;
-  if (!story || (story.status !== 'PUBLISHED' && !isOwner && role !== 'ADMIN')) {
+  if (!story || (story.status !== 'PUBLISHED' && !isOwner && !hasRole(role, ['ADMIN']))) {
     throw notFound('Story not found');
   }
   return story;

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { createPostSchema, postCommentSchema } from '@qisso/shared';
+import { createPostSchema, hasRole, postCommentSchema } from '@qisso/shared';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/db.js';
 import { forbidden, notFound } from '../lib/errors.js';
@@ -112,7 +112,7 @@ export async function postRoutes(app: FastifyInstance): Promise<void> {
     const { id } = req.params as { id: string };
     const post = await prisma.post.findUnique({ where: { id } });
     if (!post || post.deletedAt) throw notFound('Post not found');
-    if (post.authorId !== viewer.id && viewer.role !== 'ADMIN') {
+    if (post.authorId !== viewer.id && !hasRole(viewer.role, ['ADMIN'])) {
       throw forbidden('You can only delete your own posts');
     }
     await prisma.post.update({ where: { id }, data: { deletedAt: new Date() } });

@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import type { Role } from '@qisso/shared';
 import type { Prisma } from '@prisma/client';
 import { loadUserFromRequest } from '../lib/auth.js';
 import { prisma } from '../lib/db.js';
@@ -99,7 +100,7 @@ async function followList(
       avatarUrl: person.avatarUrl,
       verified: person.verified,
       verifiedTier: person.verifiedTier as 'SILVER' | 'GOLD' | 'DIAMOND' | null,
-      role: person.role as 'READER' | 'WRITER' | 'ADMIN',
+      role: person.role as Role,
       followerCount: followers.get(person.id) ?? 0,
       storyCount: stories.get(person.id) ?? 0,
       isFollowing: following.has(person.id),

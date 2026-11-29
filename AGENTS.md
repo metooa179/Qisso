@@ -34,6 +34,24 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   `.field` component classes instead of new class soup. `apps/mobile/src/theme.ts` mirrors the same
   palette (`colors.solid` is the fill behind light text).
 
+## Roles
+
+- `ROLES` in `packages/shared/src/constants.ts` is the single list: `READER`, `WRITER`, `CREATOR`,
+  `MODERATOR`, `FINANCE`, `SUPPORT`, `ADMIN`, `SUPER_ADMIN`.
+- Never compare `role === 'ADMIN'` by hand. Use `hasRole(role, ['ADMIN'])` for a permission override,
+  `canAdmin(role, capability)` for an admin tab, and `isStaff(role)` for "may open the panel".
+  `SUPER_ADMIN` passes all three; `requireRole` on the server honours it too.
+- Admin work is split by capability, not by role: `MODERATION`, `CONTENT`, `FINANCE`, `SUPPORT`,
+  `AUDIT`, `SYSTEM`, and `ROLES`. Only `ROLES` is Super Admin only, which is why
+  `PATCH /admin/users/:id` with a `role` needs it.
+- The last remaining `SUPER_ADMIN` cannot be demoted (`last_super_admin`); promote a second one first.
+- Bootstrap: set `SUPER_ADMIN_EMAILS` and register with that address. Nobody can grant the role over
+  the API until a Super Admin exists.
+- `CREATOR` owns community rooms: `POST/PATCH/DELETE /chat/rooms/:id` and
+  `GET /chat/rooms/:id/members` check room ownership (`ChatMember.role === 'OWNER'`), not the global
+  role, so a writer or admin who opens a room owns that room only.
+- Role labels come from `roleLabel(locale, role)` in `@qisso/shared`; do not hardcode role strings in UI.
+
 ## Who can write
 
 - `READER` is a starting role, not a hard gate: story and chapter write routes use `app.authenticate`,
@@ -49,7 +67,8 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 
 - Feed: `apps/api/src/routes/posts.ts` (posts, likes, comments) — web `pages/Feed.tsx`, mobile
   `app/feed.tsx`. Payloads reuse `PublicUser.verifiedTier` so every surface can draw the same tick.
-- Chat: `apps/api/src/routes/chat.ts` (rooms, members, messages) — DM, `SUPERFAN` and club rooms,
+- Chat: `apps/api/src/routes/chat.ts` (rooms, members, messages) — DM, `SUPERFAN`, creator-owned
+  community rooms and club rooms,
   `messagePrivacy` on the user gates new DMs. Web `pages/Chat.tsx` serves both the `/chat/:roomId`
   room and the messages tab.
 - Membership + ticks: `apps/api/src/routes/membership.ts` sells `SILVER` / `GOLD` / `DIAMOND` (tick,

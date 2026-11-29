@@ -135,27 +135,61 @@ export const CATEGORY_SLUGS = CATEGORIES.map((c) => c.slug) as CategorySlug[];
 /** A story is filed under exactly this many categories; the first is its shelf. */
 export const CATEGORIES_PER_STORY = 3;
 
-export const ROLES = ['READER', 'WRITER', 'MODERATOR', 'FINANCE', 'SUPPORT', 'ADMIN'] as const;
+export const ROLES = [
+  'READER',
+  'WRITER',
+  'CREATOR',
+  'MODERATOR',
+  'FINANCE',
+  'SUPPORT',
+  'ADMIN',
+  'SUPER_ADMIN',
+] as const;
 export type Role = (typeof ROLES)[number];
 
 /** Every role that may open the admin panel; capabilities decide what it sees. */
-export const ADMIN_ROLES = ['MODERATOR', 'FINANCE', 'SUPPORT', 'ADMIN'] as const;
+export const ADMIN_ROLES = ['MODERATOR', 'FINANCE', 'SUPPORT', 'ADMIN', 'SUPER_ADMIN'] as const;
 
-/** Least-privilege map: which roles may use each admin capability. */
+/**
+ * Least-privilege map: which roles may use each admin capability. SUPER_ADMIN sits
+ * above the map — it passes every check, including ROLES, which nobody else holds.
+ */
 export const ADMIN_CAPABILITIES = {
-  MODERATION: ['MODERATOR', 'ADMIN'],
-  CONTENT: ['MODERATOR', 'ADMIN'],
-  FINANCE: ['FINANCE', 'ADMIN'],
-  SUPPORT: ['SUPPORT', 'MODERATOR', 'FINANCE', 'ADMIN'],
-  AUDIT: ['MODERATOR', 'FINANCE', 'ADMIN'],
-  SYSTEM: ['ADMIN'],
+  MODERATION: ['MODERATOR', 'ADMIN', 'SUPER_ADMIN'],
+  CONTENT: ['MODERATOR', 'ADMIN', 'SUPER_ADMIN'],
+  FINANCE: ['FINANCE', 'ADMIN', 'SUPER_ADMIN'],
+  SUPPORT: ['SUPPORT', 'MODERATOR', 'FINANCE', 'ADMIN', 'SUPER_ADMIN'],
+  AUDIT: ['MODERATOR', 'FINANCE', 'ADMIN', 'SUPER_ADMIN'],
+  SYSTEM: ['ADMIN', 'SUPER_ADMIN'],
+  /** Handing out roles and changing platform configuration. */
+  ROLES: ['SUPER_ADMIN'],
 } as const;
 export type AdminCapability = keyof typeof ADMIN_CAPABILITIES;
+
+export function isSuperAdmin(role: string | null | undefined): boolean {
+  return role === 'SUPER_ADMIN';
+}
 
 /** True when this role may use that capability; the server enforces the same map. */
 export function canAdmin(role: string | null | undefined, capability: AdminCapability): boolean {
   if (!role) return false;
+  if (isSuperAdmin(role)) return true;
   return (ADMIN_CAPABILITIES[capability] as readonly string[]).includes(role);
+}
+
+/**
+ * One place for "may this role do X": SUPER_ADMIN holds every permission, everyone
+ * else has to be named. Use this instead of comparing `role === 'ADMIN'` by hand.
+ */
+export function hasRole(role: string | null | undefined, allowed: readonly string[]): boolean {
+  if (!role) return false;
+  return isSuperAdmin(role) || allowed.includes(role);
+}
+
+/** Anyone who may open the admin panel: the staff roles plus SUPER_ADMIN. */
+export function isStaff(role: string | null | undefined): boolean {
+  if (!role) return false;
+  return isSuperAdmin(role) || (ADMIN_ROLES as readonly string[]).includes(role);
 }
 
 export const STORY_STATUS = ['DRAFT', 'PUBLISHED', 'ARCHIVED'] as const;

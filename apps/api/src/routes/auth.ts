@@ -4,6 +4,7 @@ import {
   deleteAccountSchema,
   emailTokenSchema,
   forgotPasswordSchema,
+  isStaff,
   loginSchema,
   phoneRequestSchema,
   phoneVerifySchema,
@@ -59,7 +60,11 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       const existing = await prisma.user.findUnique({ where: { email } });
       if (existing) throw conflict('email_taken', 'This email is already registered');
 
-      const role = config.adminEmails.includes(email) ? 'ADMIN' : input.role;
+      const role = config.superAdminEmails.includes(email)
+        ? 'SUPER_ADMIN'
+        : config.adminEmails.includes(email)
+          ? 'ADMIN'
+          : input.role;
       const user = await prisma.user.create({
         data: {
           email,
@@ -128,7 +133,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     } else {
       await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
     }
-    if (['ADMIN', 'MODERATOR', 'FINANCE', 'SUPPORT'].includes(user.role)) {
+    if (isStaff(user.role)) {
       await audit(user.id, 'ADMIN_LOGIN', 'USER', user.id, { role: user.role });
     }
 

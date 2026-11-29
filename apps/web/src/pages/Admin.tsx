@@ -21,6 +21,7 @@ import {
   BroadcastPanel,
   CommentsPanel,
   SettlementsPanel,
+  RolesPanel,
   SystemPanel,
   UserDrawer,
   WritersPanel,
@@ -45,7 +46,8 @@ type Tab =
   | 'broadcast'
   | 'audit'
   | 'ads'
-  | 'system';
+  | 'system'
+  | 'roles';
 
 /** Every tab declares the capability it needs; the server enforces the same map. */
 const TABS: Array<{ id: Tab; key: StringKey; icon: IconName; capability: AdminCapability }> = [
@@ -64,6 +66,7 @@ const TABS: Array<{ id: Tab; key: StringKey; icon: IconName; capability: AdminCa
   { id: 'audit', key: 'tabAudit', icon: 'shield', capability: 'AUDIT' },
   { id: 'ads', key: 'tabAds', icon: 'chart', capability: 'FINANCE' },
   { id: 'system', key: 'tabSystem', icon: 'settings', capability: 'SYSTEM' },
+  { id: 'roles', key: 'tabRoles', icon: 'shield', capability: 'ROLES' },
 ];
 
 const PAYOUT_LABEL: Record<string, StringKey> = {
@@ -877,6 +880,7 @@ export function Admin() {
       {tab === 'settlements' && <SettlementsPanel />}
       {tab === 'broadcast' && <BroadcastPanel />}
       {tab === 'system' && <SystemPanel />}
+      {tab === 'roles' && <RolesPanel />}
 
       {openUser && (
         <UserDrawer

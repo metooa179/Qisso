@@ -13,6 +13,7 @@ import {
 import { ResizeMode, Video } from 'expo-av';
 import * as ImagePicker from 'expo-image-picker';
 import { Link, useRouter } from 'expo-router';
+import { hasRole } from '@qisso/shared';
 import type {
   ChatRoomView,
   PostView,
@@ -63,6 +64,9 @@ export default function FeedScreen() {
   const [tab, setTab] = useState<Tab>('posts');
   const [posts, setPosts] = useState<PostView[]>([]);
   const [rooms, setRooms] = useState<ChatRoomView[]>([]);
+  const [communityName, setCommunityName] = useState('');
+  const [communityOpen, setCommunityOpen] = useState(false);
+  const [communityBusy, setCommunityBusy] = useState(false);
   const [works, setWorks] = useState<StorySummary[]>([]);
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
@@ -155,6 +159,23 @@ export default function FeedScreen() {
   if (loading) return <Loading />;
 
   const unread = rooms.reduce((sum, room) => sum + room.unreadCount, 0);
+  const canCreateCommunity = hasRole(user?.role, ['CREATOR', 'WRITER', 'ADMIN']);
+
+  async function createCommunity() {
+    const name = communityName.trim();
+    if (name.length < 3) return;
+    setCommunityBusy(true);
+    try {
+      const room = await api.createRoom({ name });
+      setRooms((current) => [room, ...current]);
+      setCommunityName('');
+      setCommunityOpen(false);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setCommunityBusy(false);
+    }
+  }
   // One bubble per writer, in feed order, like the web rail.
   const circleAuthors = posts
     .filter(
@@ -351,6 +372,33 @@ export default function FeedScreen() {
       ) : (
         <ScrollView contentContainerStyle={styles.list}>
           {error ? <ErrorNote message={error} /> : null}
+          {canCreateCommunity ? (
+            communityOpen ? (
+              <View style={styles.card}>
+                <Text style={styles.name}>{t('communityNew')}</Text>
+                <TextInput
+                  value={communityName}
+                  onChangeText={setCommunityName}
+                  placeholder={t('communityName')}
+                  placeholderTextColor={colors.muted}
+                  maxLength={60}
+                  style={styles.input}
+                />
+                <View style={styles.row}>
+                  <Button
+                    label={t('communityCreate')}
+                    onPress={() => void createCommunity()}
+                    disabled={communityBusy || communityName.trim().length < 3}
+                  />
+                  <Button label={t('cancel')} onPress={() => setCommunityOpen(false)} />
+                </View>
+              </View>
+            ) : (
+              <Pressable onPress={() => setCommunityOpen(true)} style={styles.card}>
+                <Text style={styles.name}>＋ {t('communityNew')}</Text>
+              </Pressable>
+            )
+          ) : null}
           {rooms
             .filter((room) => room.kind === 'SUPERFAN')
             .map((room) => (

@@ -1,4 +1,4 @@
-import { CHAPTER_ACCESS, unlockMethodsFor, type UnlockMethod } from '@qisso/shared';
+import { CHAPTER_ACCESS, hasRole, unlockMethodsFor, type UnlockMethod } from '@qisso/shared';
 import { prisma } from '../lib/db.js';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -60,7 +60,7 @@ export async function resolveChapterAccess(
 
   const viewer = options.viewer;
   if (!viewer) return { unlocked: false, isFreeTier, unlockedWith: null, freeAt: null, unlockMethods };
-  if (viewer.id === options.authorId || viewer.role === 'ADMIN') {
+  if (viewer.id === options.authorId || hasRole(viewer.role, ['ADMIN'])) {
     return { unlocked: true, isFreeTier, unlockedWith: null, freeAt: null, unlockMethods };
   }
 

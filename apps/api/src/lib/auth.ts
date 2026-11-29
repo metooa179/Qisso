@@ -3,6 +3,7 @@ import type { User } from '@prisma/client';
 import { prisma } from './db.js';
 import { verifyToken } from './crypto.js';
 import { forbidden, unauthorized } from './errors.js';
+import { isSuperAdmin } from '@qisso/shared';
 
 export interface AuthUser {
   id: string;
@@ -68,7 +69,7 @@ export function registerAuth(app: FastifyInstance): void {
     async (req: FastifyRequest, roles: string[]): Promise<AuthUser> => {
       const user = await loadUserFromRequest(req);
       if (!user) throw unauthorized();
-      if (!roles.includes(user.role)) throw forbidden();
+      if (!roles.includes(user.role) && !isSuperAdmin(user.role)) throw forbidden();
       req.currentUser = user;
       return user;
     },

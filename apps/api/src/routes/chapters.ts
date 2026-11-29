@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { createChapterSchema, updateChapterSchema } from '@qisso/shared';
+import { createChapterSchema, hasRole, updateChapterSchema } from '@qisso/shared';
 import { decrypt, encrypt } from '../lib/crypto.js';
 import { loadUserFromRequest } from '../lib/auth.js';
 import { prisma } from '../lib/db.js';
@@ -27,7 +27,7 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
 
     const story = await prisma.story.findUnique({ where: { id: storyId } });
     if (!story) throw notFound('Story not found');
-    if (story.authorId !== auth.id && auth.role !== 'ADMIN') throw forbidden();
+    if (story.authorId !== auth.id && !hasRole(auth.role, ['ADMIN'])) throw forbidden();
 
     const last = await prisma.chapter.findFirst({
       where: { storyId },
@@ -83,7 +83,7 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
       include: { story: { select: { authorId: true } } },
     });
     if (!chapter) throw notFound('Chapter not found');
-    if (chapter.story.authorId !== auth.id && auth.role !== 'ADMIN') throw forbidden();
+    if (chapter.story.authorId !== auth.id && !hasRole(auth.role, ['ADMIN'])) throw forbidden();
 
     const nextPrice = input.coinPrice ?? chapter.coinPrice;
     const isPremium = !isFreeTierChapter(chapter.index) && nextPrice > 0;
@@ -126,7 +126,7 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
       include: { story: { select: { authorId: true } } },
     });
     if (!chapter) throw notFound('Chapter not found');
-    if (chapter.story.authorId !== auth.id && auth.role !== 'ADMIN') throw forbidden();
+    if (chapter.story.authorId !== auth.id && !hasRole(auth.role, ['ADMIN'])) throw forbidden();
 
     const updated = await prisma.chapter.update({
       where: { id },

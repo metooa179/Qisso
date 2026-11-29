@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { PAYOUT } from '@qisso/shared';
+import { PAYOUT, hasRole } from '@qisso/shared';
 import type { EarningsSummary, KycView, PayoutView } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
@@ -44,7 +44,7 @@ export default function EarningsScreen() {
   const [payout, setPayout] = useState({ coins: '', bankAccount: '', ifsc: '', accountHolderName: '' });
   const [loading, setLoading] = useState(true);
 
-  const isWriter = user?.role === 'WRITER' || user?.role === 'ADMIN';
+  const isWriter = hasRole(user?.role, ['WRITER', 'ADMIN']);
 
   const load = useCallback(async () => {
     if (!user || !isWriter) {

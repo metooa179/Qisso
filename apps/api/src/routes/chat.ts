@@ -1,5 +1,11 @@
 import type { FastifyInstance } from 'fastify';
-import { openDirectSchema, sendMessageSchema } from '@qisso/shared';
+import {
+  createRoomSchema,
+  hasRole,
+  openDirectSchema,
+  sendMessageSchema,
+  updateRoomSchema,
+} from '@qisso/shared';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/db.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
@@ -77,6 +83,8 @@ async function roomView(room: RoomRow, viewerId: string, activeMember: boolean) 
       : null,
     peer,
     isMember: Boolean(membership),
+    /** The creator who opened a community room; null for rooms the platform seeds. */
+    isOwner: membership?.role === 'OWNER',
     canRead,
   };
 }
@@ -108,6 +116,23 @@ async function assertCanPost(roomId: string, viewerId: string): Promise<void> {
     const memberCount = await prisma.chatMember.count({ where: { roomId } });
     await prisma.chatRoom.update({ where: { id: roomId }, data: { memberCount } });
   }
+}
+
+/** A community belongs to the creator who opened it; staff can step in to close one. */
+const ROOM_CREATOR_ROLES = ['CREATOR', 'WRITER', 'ADMIN'];
+
+async function ownedRoom(roomId: string, viewerId: string, viewerRole: string) {
+  const room = await prisma.chatRoom.findUnique({
+    where: { id: roomId },
+    include: { members: { where: { userId: viewerId } } },
+  });
+  if (!room) throw notFound('Room not found');
+  if (room.kind === 'DIRECT') throw forbidden('Direct conversations are not communities');
+  const isOwner = room.members.some((member) => member.role === 'OWNER');
+  if (!isOwner && !hasRole(viewerRole, ['ADMIN'])) {
+    throw forbidden('Only the room owner can do this');
+  }
+  return { room, isOwner };
 }
 
 export async function chatRoutes(app: FastifyInstance): Promise<void> {
@@ -156,6 +181,73 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     const memberCount = await prisma.chatMember.count({ where: { roomId: id } });
     await prisma.chatRoom.update({ where: { id }, data: { memberCount } }).catch(() => undefined);
     return { id, left: true };
+  });
+
+  /** Creator communities: the room's owner is the creator, not the platform. */
+  app.post('/chat/rooms', async (req, reply) => {
+    const viewer = await app.requireRole(req, ROOM_CREATOR_ROLES);
+    const input = parse(createRoomSchema, req.body);
+    const room = await prisma.chatRoom.create({
+      data: {
+        name: input.name,
+        description: input.description ?? null,
+        kind: 'PUBLIC',
+        memberCount: 1,
+        members: { create: { userId: viewer.id, role: 'OWNER' } },
+      },
+      include: roomInclude,
+    });
+    reply.code(201);
+    return roomView(room, viewer.id, await hasActiveMembership(viewer.id));
+  });
+
+  app.patch('/chat/rooms/:id', async (req) => {
+    const viewer = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    const input = parse(updateRoomSchema, req.body);
+    await ownedRoom(id, viewer.id, viewer.role);
+    const room = await prisma.chatRoom.update({
+      where: { id },
+      data: {
+        ...(input.name ? { name: input.name } : {}),
+        ...(input.description === undefined ? {} : { description: input.description }),
+      },
+      include: roomInclude,
+    });
+    return roomView(room, viewer.id, await hasActiveMembership(viewer.id));
+  });
+
+  app.delete('/chat/rooms/:id', async (req) => {
+    const viewer = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    const { room } = await ownedRoom(id, viewer.id, viewer.role);
+    await prisma.chatRoom.delete({ where: { id } });
+    return { id: room.id, deleted: true };
+  });
+
+  /** Owner-only roster: who is in the community the creator runs. */
+  app.get('/chat/rooms/:id/members', async (req) => {
+    const viewer = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    await ownedRoom(id, viewer.id, viewer.role);
+    const members = await prisma.chatMember.findMany({
+      where: { roomId: id },
+      orderBy: [{ role: 'asc' }, { createdAt: 'asc' }],
+      take: 200,
+      include: {
+        user: {
+          select: { id: true, displayName: true, avatarUrl: true, verifiedTier: true },
+        },
+      },
+    });
+    return members.map((member) => ({
+      id: member.user.id,
+      displayName: member.user.displayName,
+      avatarUrl: member.user.avatarUrl,
+      role: member.role === 'OWNER' ? ('OWNER' as const) : ('MEMBER' as const),
+      verifiedTier: (member.user.verifiedTier ?? null) as 'SILVER' | 'GOLD' | 'DIAMOND' | null,
+      joinedAt: member.createdAt.toISOString(),
+    }));
   });
 
   app.get('/chat/rooms/:id/messages', async (req) => {
@@ -267,8 +359,13 @@ export async function chatRoutes(app: FastifyInstance): Promise<void> {
     const { messageId } = req.params as { messageId: string };
     const message = await prisma.chatMessage.findUnique({ where: { id: messageId } });
     if (!message) throw notFound('Message not found');
-    if (message.userId !== viewer.id && viewer.role !== 'ADMIN') {
-      throw forbidden('You can only delete your own messages');
+    if (message.userId !== viewer.id && !hasRole(viewer.role, ['ADMIN'])) {
+      const ownership = await prisma.chatMember.findUnique({
+        where: { roomId_userId: { roomId: message.roomId, userId: viewer.id } },
+      });
+      if (ownership?.role !== 'OWNER') {
+        throw forbidden('You can only delete your own messages');
+      }
     }
     await prisma.chatMessage.update({
       where: { id: messageId },

@@ -49,7 +49,8 @@ Demo accounts created by the seed:
 
 ## What works
 
-- Email/password auth with reader and writer roles, JWT bearer tokens, bcrypt hashes.
+- Email/password auth with six roles (reader, writer, creator, moderator, finance/support, admin,
+  super admin), JWT bearer tokens, bcrypt hashes.
 - Story drafts, chapter editor, per-chapter coin price (0 = free), publish flow, Unicode slugs.
 - Reader with font size and light/sepia/dark themes, progress tracking, resume in library.
 - Likes, ratings, comments, follow author, search plus language and category filters.
@@ -74,7 +75,7 @@ store billing for coin packs. [docs/PRD-STATUS.md](docs/PRD-STATUS.md) tracks ev
 | `npm run build` | Builds shared, API and web |
 | `npm run build:all` | Above, plus the mobile app exported for the browser |
 | `npm run build:desktop` | Web build + Electron installers (dmg / nsis / AppImage) |
-| `npm test` | API test suite (vitest, 268 tests) |
+| `npm test` | API test suite (vitest, 280 tests) |
 | `npm run icon` | Regenerates the app icon for mobile, desktop and web |
 | `npm run typecheck` | Typecheck every workspace |
 | `npm run db:push` / `db:seed` | Sync schema / load demo data |

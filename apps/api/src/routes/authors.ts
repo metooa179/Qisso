@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import {
   KYC,
   PAYOUT,
+  hasRole,
   kycSchema,
   nextPayoutDate,
   payoutAccountSchema,
@@ -236,7 +237,7 @@ export async function authorRoutes(app: FastifyInstance): Promise<void> {
     const auth = await app.authenticate(req);
     const { id } = req.params as { id: string };
     const payout = await prisma.payoutRequest.findUnique({ where: { id } });
-    if (!payout || (payout.authorId !== auth.id && auth.role !== 'ADMIN')) {
+    if (!payout || (payout.authorId !== auth.id && !hasRole(auth.role, ['ADMIN']))) {
       throw notFound('Payout not found');
     }
     return toPayoutView(payout);

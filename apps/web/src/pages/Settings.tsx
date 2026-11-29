@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CATEGORIES, CONTENT_LANGUAGES, SYSTEM_LANGUAGES } from '@qisso/shared';
+import { CATEGORIES, CONTENT_LANGUAGES, SYSTEM_LANGUAGES, isStaff, roleLabel } from '@qisso/shared';
 import { openLanguageSheet } from '../components/LanguageSheet';
 import { Icon, type IconName } from '../components/Icon';
 import { Avatar, EmptyState } from '../components/UI';
@@ -103,7 +103,7 @@ export function Settings() {
       onClick: () => window.dispatchEvent(new Event('qisso:support-open')),
     },
     { label: t('contactUs'), icon: 'mail', onClick: () => { window.location.href = 'mailto:support@qisso.app'; } },
-    ...(user.role === 'ADMIN'
+    ...(isStaff(user.role)
       ? [{ label: t('adminPanel'), icon: 'shield' as IconName, onClick: () => navigate('/admin') }]
       : []),
   ];
@@ -125,8 +125,7 @@ export function Settings() {
         </Link>
         <p className="mt-1 text-base font-semibold text-ink-900">{user.displayName}</p>
         <p className="text-xs text-ink-500">
-          {user.role === 'ADMIN' ? t('admin') : user.role === 'WRITER' ? t('writer') : t('reader')} ·{' '}
-          {user.email}
+          {roleLabel(locale, user.role)} · {user.email}
         </p>
       </section>
 

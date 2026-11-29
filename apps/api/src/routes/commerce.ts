@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { COIN_PACKS, createOrderSchema, verifyPaymentSchema } from '@qisso/shared';
+import { COIN_PACKS, createOrderSchema, hasRole, verifyPaymentSchema } from '@qisso/shared';
 import { config } from '../config.js';
 import { hmacBase64, safeEqual } from '../lib/crypto.js';
 import { prisma } from '../lib/db.js';
@@ -194,7 +194,7 @@ export async function commerceRoutes(app: FastifyInstance): Promise<void> {
     const { id } = req.params as { id: string };
     const order = await prisma.paymentOrder.findUnique({ where: { id } });
     if (!order) throw notFound('Order not found');
-    if (order.userId !== auth.id && auth.role !== 'ADMIN') throw forbidden();
+    if (order.userId !== auth.id && !hasRole(auth.role, ['ADMIN'])) throw forbidden();
     return {
       orderId: order.id,
       status: order.status,

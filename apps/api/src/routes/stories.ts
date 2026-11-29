@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import {
+  hasRole,
   createStorySchema,
   discoverQuerySchema,
   translateStorySchema,
@@ -78,7 +79,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     const { slug } = req.params as { slug: string };
     const viewer = await loadUserFromRequest(req);
     const story = await findStoryBySlugForViewer(slug, viewer?.id ?? null, viewer?.role);
-    const isOwnerView = Boolean(viewer && (viewer.id === story.authorId || viewer.role === 'ADMIN'));
+    const isOwnerView = Boolean(viewer && (viewer.id === story.authorId || hasRole(viewer.role, ['ADMIN'])));
 
     const [chapters, unlocks, follow, rating, like, review] = await Promise.all([
       prisma.chapter.findMany({
@@ -188,7 +189,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     const { id } = req.params as { id: string };
     const input = parse(updateStorySchema, req.body);
     const story = await findStoryOrThrow(id);
-    if (story.authorId !== auth.id && auth.role !== 'ADMIN') throw forbidden();
+    if (story.authorId !== auth.id && !hasRole(auth.role, ['ADMIN'])) throw forbidden();
 
     const updated = await prisma.story.update({
       where: { id },
@@ -217,7 +218,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     const auth = await app.authenticate(req);
     const { id } = req.params as { id: string };
     const story = await findStoryOrThrow(id);
-    if (story.authorId !== auth.id && auth.role !== 'ADMIN') throw forbidden();
+    if (story.authorId !== auth.id && !hasRole(auth.role, ['ADMIN'])) throw forbidden();
 
     const publishedChapters = await prisma.chapter.count({
       where: { storyId: id, status: 'PUBLISHED' },
@@ -227,7 +228,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     }
 
     // An admin or a trusted author goes live at once; everyone else queues for review.
-    const needsReview = config.moderation.requireReview && auth.role !== 'ADMIN';
+    const needsReview = config.moderation.requireReview && !hasRole(auth.role, ['ADMIN']);
     const updated = await prisma.story.update({
       where: { id },
       data: needsReview
@@ -359,7 +360,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
       const { id } = req.params as { id: string };
       const input = parse(translateStorySchema, req.body);
       const story = await findStoryOrThrow(id);
-      if (story.authorId !== auth.id && auth.role !== 'ADMIN') throw forbidden();
+      if (story.authorId !== auth.id && !hasRole(auth.role, ['ADMIN'])) throw forbidden();
       if (input.locale === story.language) {
         throw conflict('same_language', 'This story is already in that language');
       }

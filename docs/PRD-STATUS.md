@@ -10,6 +10,7 @@ that is what the PRD calls "असली फ़ोन पर जाँचना 
 | PRD feature | Status | Where it lives |
 | --- | --- | --- |
 | ईमेल-पासवर्ड लॉगिन, पाठक/लेखक भूमिका | Code complete, tested | `apps/api/src/routes/auth.ts`, `apps/web/src/pages/Auth.tsx`, `apps/mobile/app/login.tsx` |
+| छह भूमिकाएँ: पाठक, लेखक, क्रिएटर, मॉडरेटर, एडमिन, सुपर एडमिन | Code complete, tested | `packages/shared/src/constants.ts` (`ROLES`, `ADMIN_CAPABILITIES`), `apps/api/src/lib/auth.ts`, `apps/api/src/routes/admin.ts`, `roles.test.ts` |
 | कहानी का एडिटर, ड्राफ़्ट, अध्याय प्रकाशन | Code complete, tested | `apps/api/src/routes/stories.ts`, `chapters.ts`, `apps/web/src/pages/StoryEditor.tsx`, `apps/mobile/app/write.tsx` |
 | रीडर: अक्षर का आकार, उजला/सेपिया/डार्क मोड | Code complete | `apps/web/src/pages/Reader.tsx`, `apps/mobile/app/read/[storyId]/[index].tsx` |
 | लाइक, रेटिंग, कमेंट, लेखक को फ़ॉलो | Code complete, tested | `apps/api/src/routes/engagement.ts`, `social.test.ts` |
@@ -21,6 +22,19 @@ that is what the PRD calls "असली फ़ोन पर जाँचना 
 | लेखक की कमाई निकालना (बैंक/UPI) | Code complete; disbursement rail not connected | `apps/api/src/routes/authors.ts` (`/payouts`), `adminFinance.ts` (`/admin/payouts/:id/pay`), `payout-rail.test.ts` |
 | अनुवाद (एक भाषा से दूसरी में) | Code complete; provider key required | `apps/api/src/routes/stories.ts` (`/stories/:id/translate`), `translateConfigured()` |
 | शिकायत, मॉडरेशन, कॉपीराइट हटाने की व्यवस्था | Reports and admin review done; takedown workflow still open | `apps/api/src/routes/moderation.ts`, `apps/web/src/pages/Admin.tsx` |
+
+## Roles (§3)
+
+Each row below is the role as the PRD describes it, and what the code actually grants.
+
+| Role | PRD says | Today |
+| --- | --- | --- |
+| Reader | पढ़ना, लाइक, कमेंट, शेयर, सेव, फ़ॉलो, प्रीमियम अध्याय, कॉइन और सदस्यता | Everything listed. A reader who publishes a first story is promoted to writer, which is what opens the money routes. |
+| Writer | कहानी लिखना, अध्याय प्रकाशित करना, मुफ़्त/पेड अध्याय, कमाई, earnings और analytics | Everything listed; `/payouts` and `/analytics` are writer-only. Disbursement still needs a bank rail. |
+| Creator | सोशल पोस्ट, फ़ॉलोअर से बातचीत, समुदाय और चैटरूम चलाना | Owns community rooms: create, rename, see the member list, delete any message in the room, close it. Social posts and direct chat stay open to every signed-in user. |
+| Moderator | रिपोर्ट देखना, सामग्री की समीक्षा, ज़रूरत पर छिपाना या हटाना | Reports, comment hide/restore, story review queue, archive. Cannot touch payouts, bank accounts or roles. |
+| Admin | उपयोगकर्ता, कहानियाँ, विज्ञापन, भुगतान, प्लेटफ़ॉर्म सेटिंग | All of it, including `/admin/system`. **Cannot** change roles any more — that moved to Super Admin. |
+| Super Admin | सभी अनुमतियाँ, एडमिन भूमिकाएँ और सिस्टम कॉन्फ़िगरेशन | Passes every role gate, holds the `ROLES` capability (`GET /admin/roles`, `PATCH /admin/users/:id` role), and cannot demote the last remaining Super Admin. Bootstrap with `SUPER_ADMIN_EMAILS`. |
 
 ## PRD rows that moved since v0.1
 

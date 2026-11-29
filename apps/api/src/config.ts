@@ -71,6 +71,14 @@ export const config = {
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean),
   /**
+   * Bootstraps the role nobody can hand out over the API: the first Super Admin
+   * registers with one of these addresses and is promoted on sign-up.
+   */
+  superAdminEmails: (process.env.SUPER_ADMIN_EMAILS ?? '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean),
+  /**
    * Simulated KYC verifier. Production always goes to manual review, and even in
    * development this only skips the queue when explicitly asked.
    */

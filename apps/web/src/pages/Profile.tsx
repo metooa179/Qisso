@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { WRITER_BADGE } from '@qisso/shared';
+import { WRITER_BADGE, roleLabel } from '@qisso/shared';
 import type { MyProfileView, PostView, StorySummary, SupporterView } from '@qisso/shared';
 import { Cover } from '../components/Cover';
 import { Icon, type IconName } from '../components/Icon';
@@ -18,7 +18,7 @@ const WEEKLY_GOAL = 3;
 
 export function Profile() {
   const { user, loading, refresh } = useAuth();
-  const { t } = usePrefs();
+  const { t, locale } = usePrefs();
   const navigate = useNavigate();
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -178,7 +178,7 @@ export function Profile() {
             <p className="mt-1 text-sm text-white/75">{readsLine}</p>
             <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
               <span className="rounded-full bg-white/15 px-2 py-0.5">
-                {user.role === 'ADMIN' ? t('roleAdmin') : isWriter ? t('roleWriter') : t('roleReader')}
+                {roleLabel(locale, user.role)}
               </span>
               {profile?.membership.tier && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-gold-500/25 px-2 py-0.5 text-gold-400">

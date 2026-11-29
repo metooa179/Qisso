@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { roleLabel } from '@qisso/shared';
 import type { FollowListPage, FollowListUser, PublicProfileView, StorySummary } from '@qisso/shared';
 import { Icon } from '../components/Icon';
 import { StoryCard } from '../components/StoryCard';
@@ -21,7 +22,7 @@ export function AuthorProfile() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { t } = usePrefs();
+  const { t, locale } = usePrefs();
   useLabelLocale();
 
   const [profile, setProfile] = useState<PublicProfileView | null>(null);
@@ -99,11 +100,7 @@ export function AuthorProfile() {
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
               <span className="rounded-full bg-white/15 px-2 py-0.5">
-                {profile.role === 'ADMIN'
-                  ? t('roleAdmin')
-                  : profile.role === 'WRITER'
-                    ? t('roleWriter')
-                    : t('roleReader')}
+                {roleLabel(locale, profile.role)}
               </span>
               {profile.writerBadge && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-gold-500/25 px-2 py-0.5 text-gold-400">

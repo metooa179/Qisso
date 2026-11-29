@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ADMIN_ROLES, SYSTEM_LANGUAGES, type StringKey } from '@qisso/shared';
+import { ADMIN_ROLES, SYSTEM_LANGUAGES, roleLabel, type StringKey } from '@qisso/shared';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { THEMES, usePrefs } from '../lib/prefs';
@@ -222,13 +222,7 @@ export function Layout() {
                         )}
                       </p>
                       <p className="truncate text-[11px] text-ink-500">
-                        {user.role === 'ADMIN'
-                          ? t('roleAdmin')
-                          : user.role === 'WRITER'
-                            ? t('roleWriter')
-                            : user.role === 'READER'
-                              ? t('roleReader')
-                              : user.role}
+                        {roleLabel(locale, user.role)}
                       </p>
                     </div>
                     {[

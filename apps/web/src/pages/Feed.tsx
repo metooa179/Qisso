@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { hasRole } from '@qisso/shared';
 import type { ChatRoomView, PostView, StorySummary, StringKey } from '@qisso/shared';
 import { AdSlot } from '../components/AdSlot';
 import { Icon } from '../components/Icon';
@@ -80,6 +81,10 @@ export function Feed() {
 
   const [posts, setPosts] = useState<PostView[]>([]);
   const [rooms, setRooms] = useState<ChatRoomView[]>([]);
+  const [communityOpen, setCommunityOpen] = useState(false);
+  const [communityName, setCommunityName] = useState('');
+  const [communityAbout, setCommunityAbout] = useState('');
+  const [communityBusy, setCommunityBusy] = useState(false);
   const [works, setWorks] = useState<StorySummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -126,9 +131,30 @@ export function Feed() {
       .slice(0, 7);
   }, [posts]);
 
+  const canCreateCommunity = hasRole(user?.role, ['CREATOR', 'WRITER', 'ADMIN']);
   const superfanRoom = rooms.find((room) => room.kind === 'SUPERFAN');
   const directRooms = rooms.filter((room) => room.kind !== 'SUPERFAN');
   const unreadTotal = rooms.reduce((sum, room) => sum + room.unreadCount, 0);
+
+  async function createCommunity() {
+    if (communityName.trim().length < 3) return;
+    setCommunityBusy(true);
+    setError('');
+    try {
+      const room = await api.createRoom({
+        name: communityName.trim(),
+        ...(communityAbout.trim() ? { description: communityAbout.trim() } : {}),
+      });
+      setRooms((current) => [room, ...current]);
+      setCommunityOpen(false);
+      setCommunityName('');
+      setCommunityAbout('');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setCommunityBusy(false);
+    }
+  }
 
   async function attachFile(file: File) {
     const isVideo = file.type.startsWith('video/');
@@ -506,6 +532,50 @@ export function Feed() {
               </span>
               <Icon name="chevronRight" size={18} />
             </Link>
+          )}
+
+          {canCreateCommunity && (
+            <div className="card p-4">
+              {communityOpen ? (
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold text-ink-900">{t('communityNew')}</p>
+                  <input
+                    value={communityName}
+                    onChange={(event) => setCommunityName(event.target.value)}
+                    placeholder={t('communityName')}
+                    maxLength={60}
+                    className="field"
+                  />
+                  <input
+                    value={communityAbout}
+                    onChange={(event) => setCommunityAbout(event.target.value)}
+                    placeholder={t('communityDescription')}
+                    maxLength={300}
+                    className="field"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => void createCommunity()}
+                      disabled={communityBusy || communityName.trim().length < 3}
+                      className="btn-primary flex-1 py-2 text-xs"
+                    >
+                      {t('communityCreate')}
+                    </button>
+                    <button onClick={() => setCommunityOpen(false)} className="btn-ghost px-3 py-2 text-xs">
+                      {t('cancel')}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setCommunityOpen(true)}
+                  className="flex w-full items-center gap-2 text-left text-sm font-semibold text-ink-900"
+                >
+                  <Icon name="users" size={16} />
+                  {t('communityNew')}
+                </button>
+              )}
+            </div>
           )}
 
           <div className="card divide-y divide-ink-200">

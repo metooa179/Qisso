@@ -1,5 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import {
+  ADMIN_CAPABILITIES,
+  ROLES,
   adminPayoutPatchSchema,
   adminStoryPatchSchema,
   adminUserPatchSchema,
@@ -10,7 +12,7 @@ import {
 import { prisma } from '../lib/db.js';
 import { audit, requireCapability } from '../lib/admin.js';
 import { runScheduledPayouts, executePayout, markPayoutPaid } from '../services/payouts.js';
-import { conflict, notFound } from '../lib/errors.js';
+import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -158,9 +160,10 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   app.patch('/admin/users/:id', async (req) => {
     const { id } = req.params as { id: string };
     const input = parse(adminUserPatchSchema, req.body);
-    // A suspension is moderation work; handing out roles or premium badges is not.
+    // A suspension is moderation work, a premium badge is a system decision, and
+    // handing out roles belongs to the Super Admin alone.
     const capability = input.role
-      ? 'SYSTEM'
+      ? 'ROLES'
       : input.verifiedTier === undefined
         ? 'MODERATION'
         : badgeCapability(input.verifiedTier);
@@ -169,6 +172,14 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     if (!existing) throw notFound('User not found');
     if (existing.id === auth.id && input.role && input.role !== existing.role) {
       throw conflict('self_role_change', 'Ask another admin to change your own role');
+    }
+    if (input.role && input.role !== existing.role && existing.role === 'SUPER_ADMIN') {
+      // Demoting the last Super Admin would leave the platform with nobody who can
+      // hand out roles, and no way back in through the UI.
+      const supers = await prisma.user.count({ where: { role: 'SUPER_ADMIN', deletedAt: null } });
+      if (supers <= 1) {
+        throw badRequest('last_super_admin', 'Promote another Super Admin before demoting this one');
+      }
     }
 
     const updated = await prisma.user.update({
@@ -494,5 +505,27 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       },
     });
     return { id: updated.id, status: updated.status, reviewStatus: updated.reviewStatus };
+  });
+
+  /**
+   * The role matrix: which roles exist, how many accounts hold each, and which
+   * capability every role may use. Super Admin only — it is the screen that decides
+   * who gets power, so it is also the one screen that must not be readable by staff.
+   */
+  app.get('/admin/roles', async (req) => {
+    await requireCapability(app, req, 'ROLES');
+    const counts = await prisma.user.groupBy({
+      by: ['role'],
+      _count: { _all: true },
+      where: { deletedAt: null },
+    });
+    const byRole = new Map(counts.map((row) => [row.role, row._count._all]));
+    return {
+      roles: ROLES.map((role) => ({ role, count: byRole.get(role) ?? 0 })),
+      capabilities: Object.entries(ADMIN_CAPABILITIES).map(([capability, roles]) => ({
+        capability,
+        roles: [...roles],
+      })),
+    };
   });
 }

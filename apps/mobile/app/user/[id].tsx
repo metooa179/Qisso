@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Link, useLocalSearchParams } from 'expo-router';
+import { roleLabel } from '@qisso/shared';
 import type { FollowListPage, FollowListUser, PublicProfileView, StorySummary } from '@qisso/shared';
 import { api, errorMessage } from '../../src/api';
 import { BackBar, Page, useUnreadCount } from '../../src/shell';
@@ -16,7 +17,7 @@ type Tab = 'stories' | 'followers' | 'following';
 export default function UserProfileScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
-  const { t } = usePrefs();
+  const { t, locale } = usePrefs();
   const unread = useUnreadCount();
 
   const [profile, setProfile] = useState<PublicProfileView | null>(null);
@@ -124,7 +125,7 @@ export default function UserProfileScreen() {
                   {profile.displayName} {profile.verified ? '✓' : ''}
                 </Text>
                 <Text style={type.caption}>
-                  {profile.role === 'WRITER' ? t('roleWriter') : t('roleReader')}
+                  {roleLabel(locale, profile.role)}
                   {profile.writerBadge ? ` · ${t('writerBatch')}` : ''}
                 </Text>
                 <Text style={type.caption}>

@@ -3,7 +3,7 @@
  * complete; the other Indian languages carry the core chrome (navigation,
  * section titles, primary actions) and fall back to English for the long tail.
  */
-import type { LanguageCode } from './constants.js';
+import type { LanguageCode, Role } from './constants.js';
 
 export const STRINGS = {
   hi: {
@@ -661,7 +661,30 @@ export const STRINGS = {
     tagOriginal: '#qisso_original',
     roleReader: 'पाठक',
     roleWriter: 'लेखक',
+    roleCreator: 'क्रिएटर',
+    roleModerator: 'मॉडरेटर',
+    roleFinance: 'वित्त',
+    roleSupport: 'सहायता',
     roleAdmin: 'प्रशासक',
+    roleSuperAdmin: 'सुपर एडमिन',
+    tabRoles: 'भूमिकाएँ',
+    rolesHint: 'भूमिका बदलते ही अधिकार बदल जाते हैं। अंतिम सुपर एडमिन को हटाया नहीं जा सकता।',
+    roleCountSuffix: 'खाते',
+    capabilityModeration: 'समीक्षा और रिपोर्ट',
+    capabilityContent: 'कहानी और घोषणा',
+    capabilityFinance: 'भुगतान और KYC',
+    capabilitySupport: 'उपयोगकर्ता सहायता',
+    capabilityAudit: 'ऑडिट लॉग',
+    capabilitySystem: 'सिस्टम सेटिंग',
+    capabilityRoles: 'भूमिका वितरण',
+    communityNew: 'नया समुदाय',
+    communityName: 'समुदाय का नाम',
+    communityDescription: 'एक पंक्ति में बताएँ कि यह समुदाय किस बारे में है',
+    communityCreate: 'समुदाय बनाएँ',
+    communityMembers: 'सदस्य',
+    communityClose: 'समुदाय बंद करें',
+    communityOwnerOnly: 'सिर्फ़ समुदाय का मालिक सदस्य सूची देख और समुदाय बंद कर सकता है।',
+    communityOwner: 'मालिक',
     profileMenu: 'प्रोफ़ाइल मेन्यू',
     adPlaceholder: 'फ़ुल-स्क्रीन विज्ञापन यहाँ दिखेगा',
     adSlotHint: 'यहाँ विज्ञापन दिखेगा',
@@ -1780,7 +1803,30 @@ export const STRINGS = {
     tagOriginal: '#qisso_original',
     roleReader: 'Reader',
     roleWriter: 'Writer',
+    roleCreator: 'Creator',
+    roleModerator: 'Moderator',
+    roleFinance: 'Finance',
+    roleSupport: 'Support',
     roleAdmin: 'Admin',
+    roleSuperAdmin: 'Super Admin',
+    tabRoles: 'Roles',
+    rolesHint: 'A role change takes effect immediately. The last Super Admin cannot be demoted.',
+    roleCountSuffix: 'accounts',
+    capabilityModeration: 'Review and reports',
+    capabilityContent: 'Stories and broadcast',
+    capabilityFinance: 'Payments and KYC',
+    capabilitySupport: 'User support',
+    capabilityAudit: 'Audit log',
+    capabilitySystem: 'System settings',
+    capabilityRoles: 'Role assignment',
+    communityNew: 'New community',
+    communityName: 'Community name',
+    communityDescription: 'One line on what this community is about',
+    communityCreate: 'Create community',
+    communityMembers: 'Members',
+    communityClose: 'Close community',
+    communityOwnerOnly: 'Only the community owner can see members and close it.',
+    communityOwner: 'Owner',
     profileMenu: 'Profile menu',
     adPlaceholder: 'A full-screen ad will appear here',
     adSlotHint: 'An ad appears here',
@@ -2704,6 +2750,23 @@ export const STRINGS = {
 
 export type Locale = LanguageCode;
 export type StringKey = keyof (typeof STRINGS)['en'];
+
+const ROLE_KEYS: Record<Role, StringKey> = {
+  READER: 'roleReader',
+  WRITER: 'roleWriter',
+  CREATOR: 'roleCreator',
+  MODERATOR: 'roleModerator',
+  FINANCE: 'roleFinance',
+  SUPPORT: 'roleSupport',
+  ADMIN: 'roleAdmin',
+  SUPER_ADMIN: 'roleSuperAdmin',
+};
+
+/** One place that turns a stored role into a label in the reader's language. */
+export function roleLabel(locale: string | undefined, role: string | null | undefined): string {
+  const key = role ? ROLE_KEYS[role as Role] : undefined;
+  return t(locale, key ?? 'roleReader');
+}
 
 const FALLBACK_ORDER: Locale[] = ['en', 'hi'];
 
