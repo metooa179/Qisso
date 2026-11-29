@@ -20,6 +20,7 @@ import {
   AuditPanel,
   BroadcastPanel,
   CallsPanel,
+  CategoriesPanel,
   CommentsPanel,
   SettlementsPanel,
   LanguagesPanel,
@@ -51,6 +52,7 @@ type Tab =
   | 'ads'
   | 'system'
   | 'languages'
+  | 'categories'
   | 'roles';
 
 /** Every tab declares the capability it needs; the server enforces the same map. */
@@ -72,6 +74,7 @@ const TABS: Array<{ id: Tab; key: StringKey; icon: IconName; capability: AdminCa
   { id: 'ads', key: 'tabAds', icon: 'chart', capability: 'FINANCE' },
   { id: 'system', key: 'tabSystem', icon: 'settings', capability: 'SYSTEM' },
   { id: 'languages', key: 'tabLanguages', icon: 'globe', capability: 'SYSTEM' },
+  { id: 'categories', key: 'tabCategories', icon: 'book', capability: 'CONTENT' },
   { id: 'roles', key: 'tabRoles', icon: 'shield', capability: 'ROLES' },
 ];
 
@@ -887,6 +890,7 @@ export function Admin() {
       {tab === 'broadcast' && <BroadcastPanel />}
       {tab === 'system' && <SystemPanel />}
       {tab === 'languages' && <LanguagesPanel />}
+      {tab === 'categories' && <CategoriesPanel />}
       {tab === 'calls' && <CallsPanel />}
       {tab === 'roles' && <RolesPanel />}
 

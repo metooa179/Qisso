@@ -98,7 +98,7 @@ describe('category following', () => {
     });
     const popular = await publish(writer, {
       title: 'सबसे लोकप्रिय',
-      categories: ['romance', 'family', 'social'],
+      categories: ['romance', 'family-drama', 'social'],
     });
     await prisma.story.update({
       where: { id: popular.id },
@@ -125,7 +125,7 @@ describe('category following', () => {
     });
     const plain = await publish(writer, {
       title: 'सादा रोमांस',
-      categories: ['romance', 'family', 'social'],
+      categories: ['romance', 'family-drama', 'social'],
     });
     await prisma.story.update({
       where: { id: plain.id },

@@ -99,7 +99,7 @@ export function candidateCategories(candidate: RankCandidate): readonly string[]
   return shelves.length > 0 ? shelves : [candidate.category];
 }
 
-/** True when any of the story's three shelves is on the viewer's follow list. */
+/** True when any of the story's shelves is on the viewer's follow list. */
 export function matchesFollowedCategory(
   candidate: RankCandidate,
   viewer: RankViewer | null,

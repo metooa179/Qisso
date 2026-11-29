@@ -11,8 +11,7 @@ import {
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
-  CATEGORIES,
-  CATEGORIES_PER_STORY,
+  MAX_CATEGORIES_PER_STORY,
   type EarningsSummary,
   type StoryAdSettings,
   type StorySummary,
@@ -21,6 +20,7 @@ import {
 import { api, errorMessage } from '../src/api';
 import { Page, useUnreadCount } from '../src/shell';
 import { useAuth } from '../src/auth';
+import { useShelves } from '../src/categories';
 import { useContentLanguages } from '../src/languages';
 import { usePrefs } from '../src/prefs';
 import { categoryLabel, coinRupees, relativeDate } from '../src/format';
@@ -31,6 +31,7 @@ export default function WriteScreen() {
   const { user, loading: authLoading } = useAuth();
   const { t, contentLocale } = usePrefs();
   const contentLanguages = useContentLanguages();
+  const shelves = useShelves();
   const unread = useUnreadCount();
   const router = useRouter();
   const [stories, setStories] = useState<StorySummary[]>([]);
@@ -119,15 +120,15 @@ export default function WriteScreen() {
       ...current,
       categories: current.categories.includes(slug)
         ? current.categories.filter((item) => item !== slug)
-        : current.categories.length < CATEGORIES_PER_STORY
+        : current.categories.length < MAX_CATEGORIES_PER_STORY
           ? [...current.categories, slug]
           : current.categories,
     }));
   }
 
   async function createStory() {
-    if (form.categories.length !== CATEGORIES_PER_STORY) {
-      Alert.alert(t('pickThreeCategories'));
+    if (form.categories.length === 0 || form.categories.length > MAX_CATEGORIES_PER_STORY) {
+      Alert.alert(t('pickCategories'));
       return;
     }
     setBusy(true);
@@ -227,7 +228,7 @@ export default function WriteScreen() {
           </ScrollView>
           <Text style={type.caption}>{t('categoriesPickHint')}</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
-            {CATEGORIES.map((category) => {
+            {shelves.map((category) => {
               const index = form.categories.indexOf(category.slug);
               const active = index >= 0;
               return (
@@ -235,7 +236,7 @@ export default function WriteScreen() {
                   key={category.slug}
                   label={`${active ? `${index + 1}. ` : ''}${categoryLabel(category.slug)}`}
                   active={active}
-                  disabled={!active && form.categories.length >= CATEGORIES_PER_STORY}
+                  disabled={!active && form.categories.length >= MAX_CATEGORIES_PER_STORY}
                   onPress={() => toggleCategory(category.slug)}
                 />
               );

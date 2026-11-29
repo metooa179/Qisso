@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
-  CATEGORIES,
   HOME_SECTIONS_ALWAYS_ON,
   type AuthorCardView,
   type HomeFeedView,
@@ -13,6 +12,7 @@ import { api, errorMessage } from './api';
 import { useAuth } from './auth';
 import { categoryLabel, compactNumber, relativeDate } from './format';
 import { useContentLanguages } from './languages';
+import { useShelves } from './categories';
 import { usePrefs } from './prefs';
 import { Avatar, Button, Chip, Cover, Empty, ErrorNote, Loading, SectionHeader, Tick } from './ui';
 import { colors, radius, serif, space } from './theme';
@@ -49,6 +49,7 @@ export function HomeSections({ onBrowse }: { onBrowse: (category?: string) => vo
   const router = useRouter();
   const { user } = useAuth();
   const { t } = usePrefs();
+  const shelves = useShelves();
   const contentLanguages = useContentLanguages();
 
   const [feed, setFeed] = useState<HomeFeedView | null>(null);
@@ -490,7 +491,7 @@ export function HomeSections({ onBrowse }: { onBrowse: (category?: string) => vo
                 <Text style={styles.sheetLabel}>{t('homeInterests')}</Text>
                 <Text style={styles.subtle}>{t('homeInterestsHint')}</Text>
                 <View style={styles.chipWrap}>
-                  {CATEGORIES.map((category) => (
+                  {shelves.map((category) => (
                     <Chip
                       key={category.slug}
                       label={categoryLabel(category.slug)}

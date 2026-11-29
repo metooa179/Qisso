@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ADS, CATEGORIES, type StorySummary } from '@qisso/shared';
+import { ADS, type StorySummary } from '@qisso/shared';
 import { AdSlot } from '../components/AdSlot';
 import { HomeDashboard } from '../components/HomeDashboard';
 import { Cover } from '../components/Cover';
@@ -11,6 +11,7 @@ import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useContentLanguages } from '../lib/languages';
 import { usePrefs } from '../lib/prefs';
+import { useShelves } from '../lib/categories';
 import { categoryLabel, compactNumber, useLabelLocale } from '../lib/format';
 
 type Tab = 'home' | 'browse' | 'categories';
@@ -19,6 +20,7 @@ export function Discover() {
   const location = useLocation();
   const { user } = useAuth();
   const { t } = usePrefs();
+  const shelves = useShelves();
   const contentLanguages = useContentLanguages();
   useLabelLocale();
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -370,7 +372,7 @@ export function Discover() {
             >
               {t('allCategories')}
             </button>
-            {CATEGORIES.map((item) => (
+            {shelves.map((item) => (
               <button
                 key={item.slug}
                 onClick={() => setCategory(item.slug)}

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import {
-  CATEGORIES_PER_STORY,
-  CATEGORY_SLUGS,
+  MAX_CATEGORIES_PER_STORY,
+  CATEGORY_GROUP_SLUGS,
   BOT_LOCALES,
   SYSTEM_LOCALES,
   MESSAGE_PRIVACY,
@@ -26,16 +26,26 @@ const language = z
   .max(12)
   .regex(/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/, 'unknown language code');
 const systemLanguage = z.enum(SYSTEM_LOCALES as [string, ...string[]]);
-const category = z.enum(CATEGORY_SLUGS as [string, ...string[]]);
+/**
+ * A category slug, not a fixed enum: the catalogue lives in the database so an
+ * admin can add one. Routes check the slug against that catalogue before writing.
+ */
+export const categorySlug = z
+  .string()
+  .trim()
+  .min(2)
+  .max(48)
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'category slugs are lowercase words joined by hyphens');
 
-/** A story is filed under three distinct categories; the first one is its shelf. */
+/**
+ * A story is filed under one or more distinct categories; the first one is its
+ * shelf. Beyond the shelf they read as tags, so the cap is generous.
+ */
 const storyCategories = z
-  .array(category)
-  .length(CATEGORIES_PER_STORY, `pick exactly ${CATEGORIES_PER_STORY} categories`)
-  .refine(
-    (list) => new Set(list).size === list.length,
-    `the ${CATEGORIES_PER_STORY} categories must differ`,
-  );
+  .array(categorySlug)
+  .min(1, 'pick at least one category')
+  .max(MAX_CATEGORIES_PER_STORY, `pick up to ${MAX_CATEGORIES_PER_STORY} categories`)
+  .refine((list) => new Set(list).size === list.length, 'the categories must differ');
 
 export const registerSchema = z.object({
   email: z.string().email().max(254),
@@ -124,7 +134,7 @@ export const updateChapterSchema = createChapterSchema.partial().omit({ publish:
 export const discoverQuerySchema = z.object({
   q: z.string().trim().max(120).optional(),
   language: language.optional(),
-  category: category.optional(),
+  category: categorySlug.optional(),
   sort: z.enum(['recent', 'popular', 'rating']).default('recent'),
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
@@ -180,6 +190,26 @@ export const homePreferenceSchema = z.object({
   interests: z.array(z.string().min(1).max(40)).max(12).optional(),
   languages: z.array(z.string().min(2).max(8)).max(6).optional(),
 });
+
+/** Admin-managed shelf. The slug is the identity, so it is written once. */
+export const adminCategoryCreateSchema = z.object({
+  slug: categorySlug,
+  label: z.string().trim().min(2).max(60),
+  english: z.string().trim().min(2).max(60),
+  group: z.enum(CATEGORY_GROUP_SLUGS as [string, ...string[]]),
+  sortOrder: z.number().int().min(0).max(999).optional(),
+});
+
+/** Renaming edits the labels; the slug stays so filed stories keep their shelf. */
+export const adminCategoryUpdateSchema = z
+  .object({
+    label: z.string().trim().min(2).max(60).optional(),
+    english: z.string().trim().min(2).max(60).optional(),
+    group: z.enum(CATEGORY_GROUP_SLUGS as [string, ...string[]]).optional(),
+    sortOrder: z.number().int().min(0).max(999).optional(),
+    active: z.boolean().optional(),
+  })
+  .refine((input) => Object.keys(input).length > 0, 'nothing to update');
 
 /** Admin switch for a paid placement. */
 export const adminStorySponsorSchema = z.object({

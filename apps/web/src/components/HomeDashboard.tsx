@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  CATEGORIES,
   HOME_SECTIONS_ALWAYS_ON,
   type AuthorCardView,
   type HomeFeedView,
@@ -12,6 +11,7 @@ import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { categoryLabel, compactNumber, relativeDate } from '../lib/format';
 import { useContentLanguages } from '../lib/languages';
+import { useShelves } from '../lib/categories';
 import { usePrefs } from '../lib/prefs';
 import { Cover } from './Cover';
 import { Icon } from './Icon';
@@ -510,6 +510,7 @@ function HomePreferencesSheet({
   }) => void;
 }) {
   const { t } = usePrefs();
+  const shelves = useShelves();
   const [hidden, setHidden] = useState<HomeSectionId[]>(feed.hiddenSections);
   const [interests, setInterests] = useState<string[]>(feed.interests);
 
@@ -560,7 +561,7 @@ function HomePreferencesSheet({
           <p className="text-xs font-semibold text-ink-900">{t('homeInterests')}</p>
           <p className="text-[11px] text-ink-500">{t('homeInterestsHint')}</p>
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {CATEGORIES.map((category) => {
+            {shelves.map((category) => {
               const picked = interests.includes(category.slug);
               return (
                 <button

@@ -17,6 +17,17 @@ export function coinRupees(coins: number): string {
   return `₹${((coins * ECONOMY.coinValueInPaise) / 100).toFixed(0)}`;
 }
 
+/** Shelves the admin added or renamed, so a new slug reads properly everywhere. */
+const serverCategories = new Map<string, { label: string; english: string }>();
+
+export function registerCategoryLabels(
+  categories: Array<{ slug: string; label: string; english: string }>,
+) {
+  for (const category of categories) {
+    serverCategories.set(category.slug, { label: category.label, english: category.english });
+  }
+}
+
 /** Labels the server added to the catalogue, so admin-added codes read properly. */
 const serverLabels = new Map<string, string>();
 
@@ -29,7 +40,7 @@ export function languageLabel(code: string): string {
 }
 
 export function categoryLabel(slug: string): string {
-  const category = CATEGORIES.find((entry) => entry.slug === slug);
+  const category = serverCategories.get(slug) ?? CATEGORIES.find((entry) => entry.slug === slug);
   if (!category) return slug;
   return labelLocale === 'hi' ? category.label : category.english;
 }

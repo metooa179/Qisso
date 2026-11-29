@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  CATEGORIES_PER_STORY,
+  MAX_CATEGORIES_PER_STORY,
   CHAPTER_ACCESS,
   ECONOMY,
   type StoryDetail,
@@ -138,8 +138,8 @@ export function StoryEditor() {
 
   async function createStory(event: React.FormEvent) {
     event.preventDefault();
-    if (meta.categories.length !== CATEGORIES_PER_STORY) {
-      setError(t('pickThreeCategories'));
+    if (meta.categories.length === 0 || meta.categories.length > MAX_CATEGORIES_PER_STORY) {
+      setError(t('pickCategories'));
       return;
     }
     setBusy(true);
@@ -161,8 +161,8 @@ export function StoryEditor() {
 
   async function saveMeta(event: React.FormEvent) {
     event.preventDefault();
-    if (meta.categories.length !== CATEGORIES_PER_STORY) {
-      setError(t('pickThreeCategories'));
+    if (meta.categories.length === 0 || meta.categories.length > MAX_CATEGORIES_PER_STORY) {
+      setError(t('pickCategories'));
       return;
     }
     setBusy(true);

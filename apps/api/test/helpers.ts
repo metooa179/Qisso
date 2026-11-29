@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { CHAPTER_ACCESS } from '@qisso/shared';
 import { buildApp } from '../src/app.js';
 import { prisma } from '../src/lib/db.js';
+import { resetCategoryCache } from '../src/services/categories.js';
 
 export async function makeApp(): Promise<FastifyInstance> {
   const app = await buildApp({ logger: false });
@@ -11,6 +12,10 @@ export async function makeApp(): Promise<FastifyInstance> {
 
 /** Delete every row in FK-safe order so each test starts from an empty platform. */
 export async function resetDb(): Promise<void> {
+  await prisma.category.deleteMany();
+  await prisma.categoryFollow.deleteMany();
+  // The shipped shelves are re-inserted on the next call that needs them.
+  resetCategoryCache();
   await prisma.notification.deleteMany();
   await prisma.callSession.deleteMany();
   await prisma.chatMessage.deleteMany();
@@ -106,8 +111,8 @@ export async function createStory(
       title: overrides.title ?? 'अंधेरे में एक दीया',
       description: overrides.description ?? 'एक छोटी कहानी जो रोशनी की तलाश में निकलती है।',
       language: overrides.language ?? 'hi',
-      // A story needs three shelves; callers that only care about the primary
-      // one get two fillers that no assertion looks at.
+      // A story needs at least one shelf; callers that only care about the
+      // primary one get two fillers that no assertion looks at.
       categories:
         overrides.categories ??
         [

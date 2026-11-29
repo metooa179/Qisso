@@ -1,12 +1,82 @@
 import type { FastifyInstance } from 'fastify';
-import { CATEGORY_SLUGS } from '@qisso/shared';
+import {
+  adminCategoryCreateSchema,
+  adminCategoryUpdateSchema,
+  canAdmin,
+  type CategoryView,
+} from '@qisso/shared';
 import { prisma } from '../lib/db.js';
-import { notFound } from '../lib/errors.js';
+import { audit, requireCapability } from '../lib/admin.js';
+import { parse } from '../lib/http.js';
+import { conflict, notFound } from '../lib/errors.js';
+import { categoryCatalogue, ensureCategories } from '../services/categories.js';
 
-const KNOWN_SLUGS = new Set<string>(CATEGORY_SLUGS);
+function view(
+  row: {
+    slug: string;
+    label: string;
+    english: string;
+    group: string;
+    sortOrder: number;
+    active: boolean;
+  },
+  storyCount: number,
+): CategoryView {
+  return { ...row, storyCount };
+}
 
-/** Shelf subscriptions: the reader's own list of shelves for the ranked feed. */
+async function storyCountFor(slug: string): Promise<number> {
+  return prisma.storyCategory.count({ where: { slug, story: { status: 'PUBLISHED' } } });
+}
+
+/**
+ * The shelf catalogue and the reader's subscriptions to it. The catalogue lives
+ * in the database, so an admin adds or renames a shelf without a release; the
+ * constants in @qisso/shared are only the seed.
+ */
 export async function categoryRoutes(app: FastifyInstance): Promise<void> {
+  app.get('/categories', async (req) => {
+    const { all } = req.query as { all?: string };
+    const wantsAll = all === '1' || all === 'true';
+    if (!wantsAll) return categoryCatalogue();
+    // Inactive shelves are staff-only: a reader cannot file or filter by one.
+    const auth = await app.authenticate(req).catch(() => null);
+    return categoryCatalogue({ includeInactive: Boolean(auth && canAdmin(auth.role, 'CONTENT')) });
+  });
+
+  app.post('/admin/categories', async (req) => {
+    const input = parse(adminCategoryCreateSchema, req.body);
+    const actor = await requireCapability(app, req, 'CONTENT');
+    await ensureCategories();
+
+    const existing = await prisma.category.findUnique({ where: { slug: input.slug } });
+    if (existing) throw conflict('category_exists', `"${input.slug}" already exists`);
+
+    const highest = await prisma.category.aggregate({ _max: { sortOrder: true } });
+    const created = await prisma.category.create({
+      data: { ...input, sortOrder: input.sortOrder ?? (highest._max.sortOrder ?? 0) + 1 },
+    });
+    await audit(actor.id, 'category.create', 'category', created.slug, {
+      label: created.label,
+      group: created.group,
+    });
+    return view(created, 0);
+  });
+
+  app.patch('/admin/categories/:slug', async (req) => {
+    const { slug } = req.params as { slug: string };
+    const input = parse(adminCategoryUpdateSchema, req.body);
+    const actor = await requireCapability(app, req, 'CONTENT');
+    await ensureCategories();
+
+    const row = await prisma.category.findUnique({ where: { slug } });
+    if (!row) throw notFound('No such shelf');
+
+    const updated = await prisma.category.update({ where: { slug }, data: input });
+    await audit(actor.id, 'category.update', 'category', slug, input);
+    return view(updated, await storyCountFor(slug));
+  });
+
   app.get('/categories/following', async (req) => {
     const auth = await app.authenticate(req);
     const rows = await prisma.categoryFollow.findMany({
@@ -21,7 +91,9 @@ export async function categoryRoutes(app: FastifyInstance): Promise<void> {
   app.post('/categories/:slug/follow', async (req) => {
     const auth = await app.authenticate(req);
     const { slug } = req.params as { slug: string };
-    if (!KNOWN_SLUGS.has(slug)) throw notFound('Category not found');
+    await ensureCategories();
+    const shelf = await prisma.category.findUnique({ where: { slug } });
+    if (!shelf || !shelf.active) throw notFound('Category not found');
 
     const existing = await prisma.categoryFollow.findUnique({
       where: { userId_slug: { userId: auth.id, slug } },

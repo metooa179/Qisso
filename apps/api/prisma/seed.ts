@@ -68,7 +68,7 @@ const STORIES = [
     description:
       'A retired teacher returns to her ancestral house in Thanjavur and finds that the garden her father planted still blooms on the same day every year — the day he died.',
     language: 'ta',
-    categories: ['drama', 'family', 'memoir'],
+    categories: ['drama', 'family-drama', 'memoir'],
     chapters: [
       {
         title: 'The house remembers',

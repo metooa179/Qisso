@@ -131,59 +131,95 @@ export type BotLocale = ContentLocale;
 export const BOT_LOCALES = CONTENT_LANGUAGES.map((l) => l.code) as BotLocale[];
 
 /**
- * The writer studio's shelf list. A story carries three of these, so the slugs
- * are the published vocabulary: renaming one orphans every story already filed
- * under it (`categoryLabel()` falls back to the raw slug for those).
+ * The five shelves the catalogue is organised under. A group is a browsing
+ * aid only — a story is filed under categories, never groups.
+ */
+export const CATEGORY_GROUPS = [
+  { slug: 'romance-relationships', label: 'रोमांस और रिश्ते', english: 'Romance & Relationships' },
+  { slug: 'thriller-crime', label: 'थ्रिलर, मिस्ट्री और क्राइम', english: 'Thriller, Mystery & Crime' },
+  { slug: 'horror-fantasy', label: 'हॉरर और फैंटेसी', english: 'Horror, Fantasy & Sci-Fi' },
+  { slug: 'action-drama', label: 'एक्शन, एडवेंचर और ड्रामा', english: 'Action, Adventure & Drama' },
+  { slug: 'formats', label: 'कविता, लघु कथाएँ और अन्य विधाएँ', english: 'Formats & Special Genres' },
+] as const;
+
+export type CategoryGroupSlug = (typeof CATEGORY_GROUPS)[number]['slug'];
+export const CATEGORY_GROUP_SLUGS = CATEGORY_GROUPS.map((group) => group.slug) as CategoryGroupSlug[];
+
+/**
+ * The catalogue as shipped. The server owns the live list (`Category` table,
+ * seeded from here), so an admin can add, rename or switch one off without a
+ * release; this copy is the fallback when the catalogue call fails.
+ *
+ * The slugs are the published vocabulary: renaming one orphans every story
+ * already filed under it (`categoryLabel()` falls back to the raw slug for
+ * those), so a rename edits the label and leaves the slug alone.
  */
 export const CATEGORIES = [
-  { slug: 'action-thriller', label: 'एक्शन और रोमांच', english: 'Action & Adventure' },
-  { slug: 'romance', label: 'प्रेम', english: 'Romance' },
-  { slug: 'thriller', label: 'सस्पेंस / थ्रिलर', english: 'Suspense / Thriller' },
-  { slug: 'ceo-romance', label: 'CEO रोमांस', english: 'CEO Romance' },
-  { slug: 'translation', label: 'अनुवाद', english: 'Translated' },
-  { slug: 'spiritual', label: 'आध्यात्मिक', english: 'Spiritual' },
-  { slug: 'crime', label: 'आपराधिक', english: 'Crime' },
-  { slug: 'novel', label: 'उपन्यास', english: 'Novel' },
-  { slug: 'contract-marriage', label: 'कॉन्ट्रैक्ट मैरिज', english: 'Contract Marriage' },
-  { slug: 'crime-love-story', label: 'क्राइम बेस्ड लव स्टोरी', english: 'Crime-based Love Story' },
-  { slug: 'detective', label: 'जासूसी', english: 'Detective' },
-  { slug: 'life', label: 'जीवन', english: 'Life' },
-  { slug: 'desh', label: 'देश', english: 'Nation' },
-  { slug: 'drama', label: 'नाटक', english: 'Drama' },
-  { slug: 'travel', label: 'पर्यटन', english: 'Travel' },
-  { slug: 'family', label: 'पारिवारिक', english: 'Family' },
-  { slug: 'mens-special', label: 'पुरुष विशेष', english: "Men's Special" },
-  { slug: 'mythology', label: 'पौराणिक', english: 'Mythology' },
-  { slug: 'qisso-kids', label: 'Qisso किड्स', english: 'Qisso Kids' },
-  { slug: 'diaspora', label: 'प्रवासी साहित्य', english: 'Diaspora Writing' },
-  { slug: 'motivational', label: 'प्रेरक', english: 'Motivational' },
-  { slug: 'female-horror', label: 'फीमेल बेस्ड हॉरर', english: 'Female-led Horror' },
-  { slug: 'fantasy', label: 'फैंटेसी', english: 'Fantasy' },
-  { slug: 'fan-fiction', label: 'फैन फिक्शन', english: 'Fan Fiction' },
-  { slug: 'family-drama', label: 'फैमिली ड्रामा', english: 'Family Drama' },
-  { slug: 'children', label: 'बाल-साहित्य', english: "Children's Literature" },
-  { slug: 'entertainment', label: 'मनोरंजन', english: 'Entertainment' },
-  { slug: 'murder-mystery', label: 'मर्डर मिस्ट्री', english: 'Murder Mystery' },
-  { slug: 'political', label: 'राजनैतिक', english: 'Political' },
-  { slug: 'radio-fiction', label: 'रेडियो फिक्शन', english: 'Radio Fiction' },
-  { slug: 'short-story', label: 'लघुकथा', english: 'Short Story' },
-  { slug: 'web-series', label: 'वेबसीरीज', english: 'Web Series' },
-  { slug: 'memoir', label: 'संस्मरण', english: 'Memoir' },
-  { slug: 'cyber-crime', label: 'साइबर क्राइम', english: 'Cyber Crime' },
-  { slug: 'sci-fi', label: 'साइंस फिक्शन', english: 'Science Fiction' },
-  { slug: 'social', label: 'सामाजिक', english: 'Social' },
-  { slug: 'series', label: 'सीरीज लेखन', english: 'Series Writing' },
-  { slug: 'feminist', label: 'स्त्री-विमर्श', english: "Women's Discourse" },
-  { slug: 'health-wellness', label: 'स्वास्थ्य और कल्याण', english: 'Health & Wellness' },
-  { slug: 'satire', label: 'हास्य-व्यंग्य', english: 'Humour & Satire' },
-  { slug: 'horror', label: 'हॉरर', english: 'Horror' },
+  // Romance & Relationships
+  { slug: 'romance', group: 'romance-relationships', label: 'रोमांस / प्रेम', english: 'Romance' },
+  { slug: 'mafia-romance', group: 'romance-relationships', label: 'माफ़िया रोमांस', english: 'Mafia Romance' },
+  { slug: 'ceo-romance', group: 'romance-relationships', label: 'CEO रोमांस', english: 'CEO Romance' },
+  { slug: 'contract-marriage', group: 'romance-relationships', label: 'कॉन्ट्रैक्ट मैरिज', english: 'Contract Marriage' },
+  { slug: 'crime-love-story', group: 'romance-relationships', label: 'क्राइम बेस्ड लव स्टोरी', english: 'Crime-Based Love Story' },
+  { slug: 'family-drama', group: 'romance-relationships', label: 'फैमिली ड्रामा / पारिवारिक', english: 'Family Drama' },
+  { slug: 'emotional', group: 'romance-relationships', label: 'भावनात्मक', english: 'Emotional' },
+  { slug: 'young-adult', group: 'romance-relationships', label: 'यंग एडल्ट', english: 'Young Adult' },
+
+  // Thriller, Mystery & Crime
+  { slug: 'thriller', group: 'thriller-crime', label: 'सस्पेंस / थ्रिलर', english: 'Suspense / Thriller' },
+  { slug: 'crime', group: 'thriller-crime', label: 'क्राइम / आपराधिक', english: 'Crime' },
+  { slug: 'murder-mystery', group: 'thriller-crime', label: 'मर्डर मिस्ट्री', english: 'Murder Mystery' },
+  { slug: 'detective', group: 'thriller-crime', label: 'जासूसी', english: 'Detective / Mystery' },
+  { slug: 'cyber-crime', group: 'thriller-crime', label: 'साइबर क्राइम', english: 'Cyber Crime' },
+
+  // Horror, Fantasy & Sci-Fi
+  { slug: 'horror', group: 'horror-fantasy', label: 'हॉरर', english: 'Horror' },
+  { slug: 'female-horror', group: 'horror-fantasy', label: 'फीमेल बेस्ड हॉरर', english: 'Female-Based Horror' },
+  { slug: 'fantasy', group: 'horror-fantasy', label: 'फैंटेसी', english: 'Fantasy' },
+  { slug: 'sci-fi', group: 'horror-fantasy', label: 'साइंस फिक्शन', english: 'Science Fiction' },
+  { slug: 'mythology', group: 'horror-fantasy', label: 'पौराणिक', english: 'Mythological' },
+  { slug: 'spiritual', group: 'horror-fantasy', label: 'आध्यात्मिक', english: 'Spiritual' },
+
+  // Action, Adventure & Drama
+  { slug: 'action-thriller', group: 'action-drama', label: 'एक्शन और रोमांच', english: 'Action' },
+  { slug: 'travel', group: 'action-drama', label: 'एडवेंचर / पर्यटन', english: 'Adventure / Travel' },
+  { slug: 'drama', group: 'action-drama', label: 'ड्रामा / नाटक', english: 'Drama' },
+  { slug: 'historical', group: 'action-drama', label: 'ऐतिहासिक', english: 'Historical' },
+  { slug: 'political', group: 'action-drama', label: 'राजनैतिक', english: 'Political' },
+  { slug: 'social', group: 'action-drama', label: 'सामाजिक', english: 'Social' },
+  { slug: 'desh', group: 'action-drama', label: 'देश', english: 'Nation' },
+  { slug: 'satire', group: 'action-drama', label: 'हास्य-व्यंग्य', english: 'Comedy / Satire' },
+  { slug: 'entertainment', group: 'action-drama', label: 'मनोरंजन', english: 'Entertainment' },
+
+  // Formats & Special Genres
+  { slug: 'novel', group: 'formats', label: 'उपन्यास', english: 'Novel' },
+  { slug: 'short-story', group: 'formats', label: 'लघुकथा / शॉर्ट स्टोरीज़', english: 'Short Stories' },
+  { slug: 'poetry', group: 'formats', label: 'कविता / शायरी', english: 'Poetry' },
+  { slug: 'web-series', group: 'formats', label: 'वेबसीरीज', english: 'Web Series' },
+  { slug: 'series', group: 'formats', label: 'सीरीज लेखन', english: 'Series Writing' },
+  { slug: 'radio-fiction', group: 'formats', label: 'रेडियो फिक्शन', english: 'Radio Fiction' },
+  { slug: 'fan-fiction', group: 'formats', label: 'फैन फिक्शन', english: 'Fan Fiction' },
+  { slug: 'translation', group: 'formats', label: 'अनुवाद', english: 'Translation' },
+  { slug: 'life', group: 'formats', label: 'जीवन', english: 'Life' },
+  { slug: 'memoir', group: 'formats', label: 'संस्मरण', english: 'Memoir' },
+  { slug: 'diaspora', group: 'formats', label: 'प्रवासी साहित्य', english: 'Diaspora Literature' },
+  { slug: 'feminist', group: 'formats', label: 'स्त्री-विमर्श', english: "Women's Discourse" },
+  { slug: 'mens-special', group: 'formats', label: 'पुरुष विशेष', english: "Men's Special" },
+  { slug: 'motivational', group: 'formats', label: 'प्रेरक', english: 'Motivational' },
+  { slug: 'health-wellness', group: 'formats', label: 'स्वास्थ्य और कल्याण', english: 'Health & Wellness' },
+  { slug: 'children', group: 'formats', label: 'बाल-साहित्य / किड्स', english: "Kids / Children's Literature" },
+  { slug: 'qisso-kids', group: 'formats', label: 'Qisso किड्स', english: 'Qisso Kids' },
+  { slug: 'events', group: 'formats', label: 'इवेंट्स और चैलेंजेस', english: 'Events & Challenges' },
 ] as const;
 
 export type CategorySlug = (typeof CATEGORIES)[number]['slug'];
 export const CATEGORY_SLUGS = CATEGORIES.map((c) => c.slug) as CategorySlug[];
 
-/** A story is filed under exactly this many categories; the first is its shelf. */
-export const CATEGORIES_PER_STORY = 3;
+/**
+ * A story carries one to this many categories; the first is its shelf. The cap
+ * keeps the shelf filter meaningful — everything beyond it is a tag, not a home.
+ */
+export const MAX_CATEGORIES_PER_STORY = 5;
 
 export const ROLES = [
   'READER',

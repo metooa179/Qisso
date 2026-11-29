@@ -26,6 +26,35 @@ export interface LanguageView {
   enabled: boolean;
 }
 
+/** One shelf in the live catalogue, as the writer picker and discover grid see it. */
+export interface CategoryView {
+  slug: string;
+  label: string;
+  english: string;
+  group: string;
+  sortOrder: number;
+  active: boolean;
+  /** Published stories filed under it, for the browse grid. */
+  storyCount: number;
+}
+
+export interface CategoryGroupView {
+  slug: string;
+  label: string;
+  english: string;
+  categories: CategoryView[];
+}
+
+/**
+ * `GET /categories` — the shelf catalogue, grouped the way the PRD lays it out.
+ * Admins get inactive shelves too so they can switch one back on.
+ */
+export interface CategoryCatalogueView {
+  groups: CategoryGroupView[];
+  /** Every shelf in the answer, flat, for pickers that ignore the grouping. */
+  all: CategoryView[];
+}
+
 /** `GET /languages` — the interface pair plus the writing catalogue. */
 export interface LanguageCatalogueView {
   system: LanguageView[];

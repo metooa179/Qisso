@@ -1,9 +1,10 @@
-import { CATEGORIES, CATEGORIES_PER_STORY } from '@qisso/shared';
+import { MAX_CATEGORIES_PER_STORY } from '@qisso/shared';
+import { useShelves } from '../lib/categories';
 import { usePrefs } from '../lib/prefs';
 import { categoryLabel, useLabelLocale } from '../lib/format';
 
 /**
- * The writer picks exactly three shelves. Order matters: the first pick is the
+ * The writer picks one to five shelves. Order matters: the first pick is the
  * story's primary category, so the chips are numbered as they are chosen.
  */
 export function CategoryPicker({
@@ -14,8 +15,9 @@ export function CategoryPicker({
   onChange: (next: string[]) => void;
 }) {
   const { t } = usePrefs();
+  const shelves = useShelves();
   useLabelLocale();
-  const full = value.length >= CATEGORIES_PER_STORY;
+  const full = value.length >= MAX_CATEGORIES_PER_STORY;
 
   const toggle = (slug: string) => {
     if (value.includes(slug)) {
@@ -35,7 +37,7 @@ export function CategoryPicker({
       </span>
       <p className="mb-2 text-xs text-ink-400">{t('categoriesPickHint')}</p>
       <div className="flex flex-wrap gap-2">
-        {CATEGORIES.map((category) => {
+        {shelves.map((category) => {
           const index = value.indexOf(category.slug);
           const active = index >= 0;
           return (

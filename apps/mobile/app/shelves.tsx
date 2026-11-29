@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
-import { CATEGORIES } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { BackBar, Page, useUnreadCount } from '../src/shell';
+import { useShelves } from '../src/categories';
 import { usePrefs } from '../src/prefs';
 import { categoryLabel } from '../src/format';
 import { ErrorNote, Loading } from '../src/ui';
@@ -11,6 +11,7 @@ import { colors, radius, space, type } from '../src/theme';
 /** Every shelf with its follow state; following is what the ranked feed reads. */
 export default function ShelvesScreen() {
   const { t } = usePrefs();
+  const shelves = useShelves();
   const unread = useUnreadCount();
   const [followed, setFollowed] = useState<string[]>([]);
   const [busy, setBusy] = useState('');
@@ -54,7 +55,7 @@ export default function ShelvesScreen() {
     <Page unread={unread}>
       <BackBar title={t('yourShelves')} />
       <FlatList
-        data={CATEGORIES}
+        data={shelves}
         keyExtractor={(item) => item.slug}
         contentContainerStyle={styles.list}
         refreshControl={

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  CATEGORIES,
   SYSTEM_LANGUAGES,
   isStaff,
   roleLabel,
@@ -16,6 +15,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { categoryLabel, useLabelLocale } from '../lib/format';
 import { useContentLanguages } from '../lib/languages';
+import { useShelves } from '../lib/categories';
 import { THEMES, usePrefs } from '../lib/prefs';
 import { useReaderSettings, type ReaderTheme } from '../lib/reader-settings';
 
@@ -47,6 +47,7 @@ export function Settings() {
   const { user, signOut, signOutEverywhere, refresh } = useAuth();
   const { settings, setTheme } = useReaderSettings();
   const { theme, setTheme: setAppTheme, locale, contentLocale, t } = usePrefs();
+  const shelves = useShelves();
   const contentLanguages = useContentLanguages();
   useLabelLocale();
   const navigate = useNavigate();
@@ -434,7 +435,7 @@ export function Settings() {
         <h2 className="text-sm font-semibold text-ink-900">{t('favouriteCategories')}</h2>
         <p className="text-[11px] text-ink-500">{t('categoriesHint')}</p>
         <div className="mt-3 flex flex-wrap gap-2">
-          {CATEGORIES.map((category) => {
+          {shelves.map((category) => {
             const active = prefs.categories.includes(category.slug);
             return (
               <button

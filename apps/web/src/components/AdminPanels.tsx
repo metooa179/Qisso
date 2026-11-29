@@ -11,11 +11,14 @@ import type {
   AdminWriterRow,
   AdminAuditRow,
   LanguageView,
+  CategoryCatalogueView,
+  CategoryView,
 } from '@qisso/shared';
 import { ROLES, canAdmin, roleLabel } from '@qisso/shared';
 import { Icon } from './Icon';
 import { Alert, Spinner } from './UI';
 import { api, errorMessage } from '../lib/api';
+import { refreshCategories } from '../lib/categories';
 import { usePrefs } from '../lib/prefs';
 import { compactNumber, relativeDate, rupees } from '../lib/format';
 
@@ -1178,6 +1181,232 @@ export function LanguagesPanel() {
           </label>
           <button onClick={() => void add()} disabled={busy || !ready} className="btn px-4 py-1.5 text-[12px]">
             {t('addLanguage')}
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The shelf catalogue. Adding, renaming and switching a shelf off all land here;
+ * readers and writers pick the change up on their next catalogue fetch.
+ */
+export function CategoriesPanel() {
+  const { t } = usePrefs();
+  const [catalogue, setCatalogue] = useState<CategoryCatalogueView | null>(null);
+  const [error, setError] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState({ slug: '', label: '', english: '', group: 'romance-relationships' });
+  const [editDraft, setEditDraft] = useState({ label: '', english: '', group: 'formats' });
+
+  const load = useCallback(async () => {
+    try {
+      setCatalogue(await api.categories(true));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function add() {
+    setBusy(true);
+    setError('');
+    setNote('');
+    try {
+      await api.adminAddCategory({
+        slug: draft.slug.trim().toLowerCase(),
+        label: draft.label.trim(),
+        english: draft.english.trim(),
+        group: draft.group,
+      });
+      setDraft({ slug: '', label: '', english: '', group: draft.group });
+      setNote(t('categorySaved'));
+      refreshCategories();
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function startEdit(row: CategoryView) {
+    setEditing(row.slug);
+    setEditDraft({ label: row.label, english: row.english, group: row.group });
+  }
+
+  async function saveEdit(slug: string) {
+    setBusy(true);
+    setError('');
+    setNote('');
+    try {
+      await api.adminUpdateCategory(slug, {
+        label: editDraft.label.trim(),
+        english: editDraft.english.trim(),
+        group: editDraft.group,
+      });
+      setEditing(null);
+      setNote(t('categorySaved'));
+      refreshCategories();
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggle(row: CategoryView, active: boolean) {
+    setBusy(true);
+    setError('');
+    setNote('');
+    try {
+      await api.adminUpdateCategory(row.slug, { active });
+      refreshCategories();
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (error && !catalogue) return <Alert>{error}</Alert>;
+  if (!catalogue) return <Spinner />;
+
+  const ready = draft.slug.trim().length >= 2 && draft.label.trim() && draft.english.trim();
+
+  return (
+    <section className="space-y-3">
+      <div className="card">
+        <PanelHeader title={t('categoryCatalogue')} hint={t('categoryCatalogueHint')} />
+        {error && <div className="px-4 pt-3"><Alert>{error}</Alert></div>}
+        {note && <p className="px-4 pt-3 text-[11px] text-mint-400">{note}</p>}
+        <div className="mt-2 space-y-3 pb-3">
+          {catalogue.groups.map((group) => (
+            <div key={group.slug} className="px-4">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-400">
+                {group.label} · {group.categories.length}
+              </p>
+              <ul className="mt-1 divide-y divide-ink-200">
+                {group.categories.map((row) => (
+                  <li key={row.slug} className="py-2">
+                    {editing === row.slug ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          value={editDraft.label}
+                          onChange={(event) => setEditDraft({ ...editDraft, label: event.target.value })}
+                          maxLength={60}
+                          className="field w-36 text-[12px]"
+                        />
+                        <input
+                          value={editDraft.english}
+                          onChange={(event) => setEditDraft({ ...editDraft, english: event.target.value })}
+                          maxLength={60}
+                          className="field w-36 text-[12px]"
+                        />
+                        <select
+                          value={editDraft.group}
+                          onChange={(event) => setEditDraft({ ...editDraft, group: event.target.value })}
+                          className="field w-40 text-[12px]"
+                        >
+                          {catalogue.groups.map((option) => (
+                            <option key={option.slug} value={option.slug}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          onClick={() => void saveEdit(row.slug)}
+                          disabled={busy || !editDraft.label.trim() || !editDraft.english.trim()}
+                          className="btn px-3 py-1 text-[11px]"
+                        >
+                          {t('categorySave')}
+                        </button>
+                        <button onClick={() => setEditing(null)} className="chip text-[11px]">
+                          {t('categoryCancel')}
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[12px] font-semibold text-ink-900">
+                            {row.label} <span className="text-ink-500">· {row.slug}</span>
+                          </p>
+                          <p className="text-[11px] text-ink-500">
+                            {row.english} · {row.storyCount} {t('categoryStoryCount')}
+                            {row.active ? '' : ` · ${t('categoryDisabled')}`}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <button onClick={() => startEdit(row)} className="chip text-[11px]">
+                            {t('categoryRename')}
+                          </button>
+                          <label className="flex items-center gap-2 text-[11px] text-ink-600">
+                            {t('categoryActive')}
+                            <input
+                              type="checkbox"
+                              checked={row.active}
+                              disabled={busy}
+                              onChange={(event) => void toggle(row, event.target.checked)}
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="card p-4">
+        <PanelHeader title={t('addCategory')} hint={t('categorySlugHint')} />
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <input
+            value={draft.slug}
+            onChange={(event) => setDraft({ ...draft, slug: event.target.value })}
+            placeholder={t('categorySlug')}
+            maxLength={48}
+            className="field text-[12px]"
+          />
+          <input
+            value={draft.label}
+            onChange={(event) => setDraft({ ...draft, label: event.target.value })}
+            placeholder={t('categoryNativeName')}
+            maxLength={60}
+            className="field text-[12px]"
+          />
+          <input
+            value={draft.english}
+            onChange={(event) => setDraft({ ...draft, english: event.target.value })}
+            placeholder={t('categoryEnglishName')}
+            maxLength={60}
+            className="field text-[12px]"
+          />
+          <select
+            value={draft.group}
+            onChange={(event) => setDraft({ ...draft, group: event.target.value })}
+            className="field text-[12px]"
+          >
+            {catalogue.groups.map((group) => (
+              <option key={group.slug} value={group.slug}>
+                {group.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="mt-3 flex justify-end">
+          <button onClick={() => void add()} disabled={busy || !ready} className="btn px-4 py-1.5 text-[12px]">
+            {t('addCategory')}
           </button>
         </div>
       </div>

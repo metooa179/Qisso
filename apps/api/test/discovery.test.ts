@@ -95,7 +95,7 @@ describe('discovery', () => {
     expect(body.category).toBe('romance');
   });
 
-  it('refuses a story without exactly three distinct categories', async () => {
+  it('refuses a story with no shelf, too many shelves, repeats or an unknown slug', async () => {
     const payload = {
       title: 'अधूरी रैक',
       description: 'एक कहानी जिसमें श्रेणियों की गिनती अधूरी है।',
@@ -109,11 +109,12 @@ describe('discovery', () => {
         payload: { ...payload, categories },
       });
 
-    expect((await post(['romance', 'thriller'])).statusCode).toBe(400);
-    expect((await post(['romance', 'thriller', 'horror', 'crime'])).statusCode).toBe(400);
+    expect((await post([])).statusCode).toBe(400);
+    expect((await post(['romance', 'thriller', 'horror', 'crime', 'poetry', 'events'])).statusCode).toBe(400);
     expect((await post(['romance', 'romance', 'horror'])).statusCode).toBe(400);
     expect((await post(['romance', 'thriller', 'not-a-shelf'])).statusCode).toBe(400);
-    expect((await post(['romance', 'thriller', 'horror'])).statusCode).toBe(201);
+    expect((await post(['romance'])).statusCode).toBe(201);
+    expect((await post(['romance', 'thriller', 'horror', 'crime', 'poetry'])).statusCode).toBe(201);
   });
 
   it('searches title, description and writer name', async () => {

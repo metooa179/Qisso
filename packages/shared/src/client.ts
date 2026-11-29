@@ -56,6 +56,8 @@ import type {
   EarningsSummary,
   KycView,
   LanguageCatalogueView,
+  CategoryCatalogueView,
+  CategoryView,
   LanguageView,
   MyProfileView,
   Paginated,
@@ -733,6 +735,37 @@ export class QissoClient {
   /** Interface languages plus the writing catalogue, as the server currently has them. */
   languages() {
     return this.request<LanguageCatalogueView>('GET', '/languages');
+  }
+
+  /** The shelf catalogue. `all` is the admin view, inactive shelves included. */
+  categories(includeInactive = false) {
+    return this.request<CategoryCatalogueView>(
+      'GET',
+      includeInactive ? '/categories?all=1' : '/categories',
+    );
+  }
+
+  adminAddCategory(input: {
+    slug: string;
+    label: string;
+    english: string;
+    group: string;
+    sortOrder?: number;
+  }) {
+    return this.request<CategoryView>('POST', '/admin/categories', input);
+  }
+
+  adminUpdateCategory(
+    slug: string,
+    input: {
+      label?: string;
+      english?: string;
+      group?: string;
+      sortOrder?: number;
+      active?: boolean;
+    },
+  ) {
+    return this.request<CategoryView>('PATCH', `/admin/categories/${encodeURIComponent(slug)}`, input);
   }
 
   adminLanguages() {

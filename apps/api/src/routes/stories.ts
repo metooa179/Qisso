@@ -13,6 +13,7 @@ import { AppError, conflict, forbidden, notFound } from '../lib/errors.js';
 import { decodeCursor, encodeCursor, parse } from '../lib/http.js';
 import { toChapterSummary, toStorySummary } from '../lib/serialize.js';
 import { toggleFollow } from '../services/follows.js';
+import { assertCategories } from '../services/categories.js';
 import { assertContentLanguage } from '../services/languages.js';
 import { notify } from '../services/notify.js';
 import { forYouFeed } from '../services/ranking.js';
@@ -164,6 +165,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     const auth = await app.authenticate(req);
     const input = parse(createStorySchema, req.body);
     await assertContentLanguage(input.language);
+    await assertCategories(input.categories);
     const story = await prisma.story.create({
       data: {
         authorId: auth.id,
@@ -171,7 +173,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
         title: input.title,
         description: input.description,
         language: input.language,
-        // The schema pins three categories, so the first one always exists.
+        // The schema requires at least one category, so the shelf always exists.
         category: input.categories[0]!,
         coverUrl: input.coverUrl ?? null,
         categories: {
@@ -197,6 +199,18 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     if (input.language && input.language !== story.language) {
       await assertContentLanguage(input.language);
     }
+    // Only a *change* is checked: a story filed under a shelf the admin has since
+    // switched off keeps its tag when the writer edits something else.
+    if (input.categories) {
+      const current = await prisma.storyCategory.findMany({
+        where: { storyId: id },
+        select: { slug: true },
+      });
+      const unchanged =
+        current.length === input.categories.length &&
+        current.every((row) => input.categories!.includes(row.slug));
+      if (!unchanged) await assertCategories(input.categories);
+    }
 
     const updated = await prisma.story.update({
       where: { id },
@@ -206,8 +220,8 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
         ...(input.language ? { language: input.language } : {}),
         ...(input.categories
           ? {
-              // The schema pins three categories, so the first one always exists.
-        category: input.categories[0]!,
+              // The schema requires at least one category, so the shelf always exists.
+              category: input.categories[0]!,
               categories: {
                 deleteMany: {},
                 create: input.categories.map((slug, rank) => ({ slug, rank })),

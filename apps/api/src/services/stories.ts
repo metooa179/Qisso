@@ -74,7 +74,7 @@ export async function discoverStories(params: {
 }) {
   const where: Prisma.StoryWhereInput = { status: 'PUBLISHED' };
   if (params.language) where.language = params.language;
-  // A story is filed under three shelves, so a category filter matches any of them.
+  // A story is filed under one to five shelves, so a category filter matches any of them.
   if (params.category) where.categories = { some: { slug: params.category } };
   if (params.q) {
     where.OR = [

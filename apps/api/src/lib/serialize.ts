@@ -86,7 +86,7 @@ export function toStorySummary(
     description: story.description,
     language: story.language,
     category: story.category,
-    // Stories filed before three shelves existed only carry their primary one.
+    // Stories filed before the shelf catalogue only carry their primary one.
     categories: story.categories?.length
       ? story.categories.map((row) => row.slug)
       : [story.category],

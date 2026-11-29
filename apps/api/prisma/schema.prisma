@@ -979,6 +979,24 @@ model Broadcast {
 
 /// The language catalogue. Seeded from `@qisso/shared` on first use, then owned by
 /// the admin panel so a new language does not need a release.
+/// The shelf catalogue. Seeded from `CATEGORIES` in @qisso/shared, then owned by
+/// the admin panel: a new shelf needs no release, and switching one off hides it
+/// from every picker without touching the stories already filed under it.
+model Category {
+  slug      String   @id
+  label     String
+  english   String
+  /// Which of `CATEGORY_GROUPS` this shelf is browsed under.
+  group     String
+  sortOrder Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([group, sortOrder])
+  @@index([active, sortOrder])
+}
+
 model Language {
   code      String   @id
   label     String

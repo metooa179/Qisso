@@ -1,11 +1,10 @@
 import type { FastifyInstance } from 'fastify';
-import { CATEGORIES, homePreferenceSchema } from '@qisso/shared';
+import { homePreferenceSchema } from '@qisso/shared';
 import { badRequest } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
+import { categoryCatalogue } from '../services/categories.js';
 import { contentLanguages } from '../services/languages.js';
 import { buildHomeFeed, loadHomePreferences, saveHomePreferences } from '../services/home.js';
-
-const SHELF_SLUGS = new Set<string>(CATEGORIES.map((category) => category.slug));
 
 /**
  * The home dashboard. Signed-out readers get the popular arrangement; a session
@@ -27,7 +26,8 @@ export async function homeRoutes(app: FastifyInstance): Promise<void> {
     const input = parse(homePreferenceSchema, req.body);
 
     if (input.interests?.length) {
-      const unknown = input.interests.filter((slug: string) => !SHELF_SLUGS.has(slug));
+      const shelves = new Set((await categoryCatalogue()).all.map((row) => row.slug));
+      const unknown = input.interests.filter((slug: string) => !shelves.has(slug));
       if (unknown.length > 0) throw badRequest('unknown_interest', `Unknown interests: ${unknown.join(', ')}`);
     }
 
