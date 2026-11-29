@@ -1,22 +1,47 @@
 import { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import type { EarningsSummary, PayoutView } from '@qisso/shared';
+import { PAYOUT } from '@qisso/shared';
+import type { EarningsSummary, KycView, PayoutView } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { useAuth } from '../src/auth';
 import { usePrefs } from '../src/prefs';
 import { coinRupees, dateLocale } from '../src/format';
-import { Button, Card, Empty, ErrorNote, Loading } from '../src/ui';
-import { colors, radius, space, type } from '../src/theme';
+import { BackBar, Page, useBreakpoint, useUnreadCount } from '../src/shell';
+import { Button, Card, Empty, ErrorNote, Loading, SectionHeader } from '../src/ui';
+import { colors, radius, serif, shadow, space, type } from '../src/theme';
+
+const KYC_LABEL: Record<KycView['status'], 'kycNotStarted' | 'kycInReview' | 'kycVerified' | 'kycRejected'> = {
+  NOT_STARTED: 'kycNotStarted',
+  PENDING: 'kycInReview',
+  VERIFIED: 'kycVerified',
+  REJECTED: 'kycRejected',
+};
+
+const PAYOUT_STATUS: Record<PayoutView['status'], 'wPayoutPending' | 'wPaidOut' | 'wPayoutRejected'> = {
+  REQUESTED: 'wPayoutPending',
+  PROCESSING: 'wPayoutPending',
+  PAID: 'wPaidOut',
+  REJECTED: 'wPayoutRejected',
+};
 
 /** Earnings are rupees and are withdrawn on the 30th; coins live on `/coins`. */
 export default function EarningsScreen() {
   const { user, loading: authLoading } = useAuth();
   const { t } = usePrefs();
   const router = useRouter();
+  const unread = useUnreadCount();
+  const { phone } = useBreakpoint();
   const [earnings, setEarnings] = useState<EarningsSummary | null>(null);
   const [payouts, setPayouts] = useState<PayoutView[]>([]);
+  const [kyc, setKyc] = useState<KycView | null>(null);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [formError, setFormError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [pan, setPan] = useState('');
+  const [touched, setTouched] = useState(false);
+  const [payout, setPayout] = useState({ coins: '', bankAccount: '', ifsc: '', accountHolderName: '' });
   const [loading, setLoading] = useState(true);
 
   const isWriter = user?.role === 'WRITER' || user?.role === 'ADMIN';
@@ -27,9 +52,14 @@ export default function EarningsScreen() {
       return;
     }
     try {
-      const [summary, payoutRows] = await Promise.all([api.earnings(), api.payouts()]);
+      const [summary, payoutRows, kycState] = await Promise.all([
+        api.earnings(),
+        api.payouts(),
+        api.kyc(),
+      ]);
       setEarnings(summary);
       setPayouts(payoutRows);
+      setKyc(kycState);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -43,30 +73,102 @@ export default function EarningsScreen() {
     }, [load]),
   );
 
-  if (authLoading || loading) return <Loading />;
+  if (authLoading || loading) {
+    return (
+      <Page unread={unread}>
+        <Loading />
+      </Page>
+    );
+  }
 
   if (!user) {
     return (
-      <View style={styles.center}>
+      <Page unread={unread}>
         <Empty title={t('earningsSignInTitle')} hint={t('earningsSignInHint')} />
         <Button label={t('signIn')} onPress={() => router.push('/login')} />
-      </View>
+      </Page>
     );
   }
 
   if (!isWriter || !earnings) {
     return (
-      <View style={styles.center}>
+      <Page unread={unread}>
         <Empty title={t('noEarningsYet')} hint={t('earningsEmptyHint')} />
         <Button label={t('writerDesk')} onPress={() => router.push('/write')} />
-      </View>
+      </Page>
     );
   }
 
   const nextPayout = new Date(earnings.nextPayoutAt);
+  const minCoins = earnings.minPayoutCoins ?? PAYOUT.minCoins;
+  const availableCoins = earnings.availableCoins;
+  const kycVerified = kyc?.status === 'VERIFIED';
+
+  const coinsValue = Number(payout.coins);
+  const issues: { coins?: string; bankAccount?: string; ifsc?: string; accountHolderName?: string } = {};
+  if (!payout.coins.trim()) issues.coins = t('wPayoutCoinsRequired');
+  else if (!Number.isInteger(coinsValue)) issues.coins = t('wPayoutCoinsWhole');
+  else if (coinsValue < minCoins) issues.coins = t('wPayoutCoinsMin', { min: minCoins });
+  else if (coinsValue > availableCoins) issues.coins = t('wPayoutCoinsMax', { max: availableCoins });
+
+  const accountNumber = payout.bankAccount.replace(/\s/g, '');
+  if (!/^\d{9,18}$/.test(accountNumber)) issues.bankAccount = t('wPayoutAccountInvalid');
+  if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(payout.ifsc.trim())) issues.ifsc = t('wPayoutIfscInvalid');
+  if (payout.accountHolderName.trim().length < 2) issues.accountHolderName = t('wPayoutNameRequired');
+
+  const formInvalid = Object.values(issues).some(Boolean);
+  const issue = (field: keyof typeof issues) => (touched ? issues[field] : undefined);
+
+  async function submitPan() {
+    setFormError('');
+    setBusy(true);
+    try {
+      setKyc(await api.submitKyc(pan.trim().toUpperCase()));
+      setPan('');
+      setNotice(t('kycSaved'));
+      await load();
+    } catch (err) {
+      setFormError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitPayout() {
+    setNotice('');
+    setFormError('');
+    setTouched(true);
+    if (!kycVerified) {
+      setFormError(t('wPayoutKycFirst'));
+      return;
+    }
+    if (formInvalid) return;
+    setBusy(true);
+    try {
+      const result = await api.requestPayout({
+        coins: coinsValue,
+        bankAccount: accountNumber,
+        ifsc: payout.ifsc.trim().toUpperCase(),
+        accountHolderName: payout.accountHolderName.trim(),
+      });
+      setNotice(t('payoutRequested', { amount: coinRupees(result.coins), status: result.status }));
+      setPayout({ coins: '', bankAccount: '', ifsc: '', accountHolderName: '' });
+      setTouched(false);
+      await load();
+    } catch (err) {
+      setFormError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <Page unread={unread} scroll={false}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+      <BackBar title={t('earnings')} />
       {error ? <ErrorNote message={error} /> : null}
 
       <View style={styles.balance}>
@@ -78,26 +180,26 @@ export default function EarningsScreen() {
       </View>
 
       <View style={styles.grid}>
-        <Card style={styles.stat}>
+        <Card style={[styles.stat, { minWidth: phone ? '46%' : '22%' }]}>
           <Text style={type.caption}>{t('earningsTotal')}</Text>
           <Text style={styles.statValue}>{coinRupees(earnings.totalAuthorCoins)}</Text>
         </Card>
-        <Card style={styles.stat}>
+        <Card style={[styles.stat, { minWidth: phone ? '46%' : '22%' }]}>
           <Text style={type.caption}>{t('earningsWithdrawn')}</Text>
           <Text style={styles.statValue}>{coinRupees(earnings.paidOutCoins)}</Text>
         </Card>
-        <Card style={styles.stat}>
+        <Card style={[styles.stat, { minWidth: phone ? '46%' : '22%' }]}>
           <Text style={type.caption}>{t('earningsPending')}</Text>
           <Text style={styles.statValue}>{coinRupees(earnings.pendingPayoutCoins)}</Text>
         </Card>
-        <Card style={styles.stat}>
+        <Card style={[styles.stat, { minWidth: phone ? '46%' : '22%' }]}>
           <Text style={type.caption}>{t('kyc')}</Text>
-          <Text style={styles.statValue}>{earnings.kycStatus}</Text>
+          <Text style={styles.statValue}>{t(KYC_LABEL[earnings.kycStatus])}</Text>
         </Card>
       </View>
 
       <Card style={{ gap: space(1) }}>
-        <Text style={type.title}>{t('payoutRuleTitle', { min: earnings.minPayoutCoins })}</Text>
+        <Text style={{ ...type.title, fontFamily: serif }}>{t('payoutRuleTitle', { min: earnings.minPayoutCoins })}</Text>
         <Text style={type.caption}>
           {t('payoutRuleBody', { min: earnings.minPayoutCoins })}
         </Text>
@@ -106,7 +208,84 @@ export default function EarningsScreen() {
         </Text>
       </Card>
 
-      <Text style={styles.section}>{t('payoutHistory')}</Text>
+      <Card style={{ gap: space(2) }}>
+        <Text style={{ ...type.title, fontFamily: serif }}>{t('kycAndPayout')}</Text>
+
+        {kycVerified ? (
+          <Text style={[type.caption, { color: colors.leaf }]}>
+            {t('kycStatus')}: {t('kycVerified')}
+            {kyc?.panLast4 ? ` · PAN ••••${kyc.panLast4}` : ''}
+          </Text>
+        ) : (
+          <View style={{ gap: space(1) }}>
+            <Text style={type.caption}>{t('kycStatus')}: {t('kycNotStarted')}</Text>
+            <TextInput
+              value={pan}
+              onChangeText={(value) => setPan(value.toUpperCase())}
+              autoCapitalize="characters"
+              maxLength={10}
+              placeholder="ABCDE1234F"
+              placeholderTextColor={colors.inkMuted}
+              style={styles.field}
+            />
+            <Button
+              label={t('kycVerify')}
+              variant="ghost"
+              disabled={pan.length !== 10}
+              busy={busy}
+              onPress={() => void submitPan()}
+            />
+          </View>
+        )}
+
+        <Field
+          label={t('payoutCoins')}
+          value={payout.coins}
+          onChangeText={(coins) => setPayout({ ...payout, coins })}
+          keyboardType="number-pad"
+          placeholder="200"
+          hint={t('wPayoutCoinsAvailable', { max: availableCoins })}
+          error={issue('coins')}
+        />
+        <Field
+          label={t('bankAccountNumber')}
+          value={payout.bankAccount}
+          onChangeText={(bankAccount) => setPayout({ ...payout, bankAccount })}
+          keyboardType="number-pad"
+          maxLength={18}
+          placeholder="123456789012"
+          error={issue('bankAccount')}
+        />
+        <Field
+          label="IFSC"
+          value={payout.ifsc}
+          onChangeText={(ifsc) => setPayout({ ...payout, ifsc })}
+          autoCapitalize="characters"
+          maxLength={11}
+          placeholder="HDFC0001234"
+          error={issue('ifsc')}
+        />
+        <Field
+          label={t('accountHolderName')}
+          value={payout.accountHolderName}
+          onChangeText={(accountHolderName) => setPayout({ ...payout, accountHolderName })}
+          placeholder={t('fullNamePlaceholder')}
+          error={issue('accountHolderName')}
+        />
+
+        {formError ? <ErrorNote message={formError} /> : null}
+        {notice ? <Text style={[type.caption, { color: colors.leaf }]}>{notice}</Text> : null}
+        {!kycVerified ? <Text style={type.caption}>{t('wPayoutKycFirst')}</Text> : null}
+        <Button
+          label={busy ? t('wPayoutSending') : t('requestPayout')}
+          variant="accent"
+          disabled={!kycVerified}
+          busy={busy}
+          onPress={() => void submitPayout()}
+        />
+      </Card>
+
+      <SectionHeader title={t('payoutHistory')} />
       {payouts.length === 0 ? (
         <Text style={type.caption}>{t('noPayoutsYet')}</Text>
       ) : (
@@ -125,13 +304,13 @@ export default function EarningsScreen() {
                   {row.mode === 'AUTO' ? t('payoutAuto') : t('payoutOnRequest')}
                 </Text>
               </View>
-              <Text style={type.caption}>{row.status}</Text>
+              <Text style={type.caption}>{t(PAYOUT_STATUS[row.status])}</Text>
             </Card>
           ))}
         </View>
       )}
 
-      <Text style={styles.section}>{t('recentEarnings')}</Text>
+      <SectionHeader title={t('recentEarnings')} />
       {earnings.recent.length === 0 ? (
         <Text style={type.caption}>{t('noRecentEarnings')}</Text>
       ) : (
@@ -154,27 +333,62 @@ export default function EarningsScreen() {
       )}
 
       <Button label={t('seeCoins')} variant="ghost" onPress={() => router.push('/coins')} />
-    </ScrollView>
+      </ScrollView>
+    </Page>
+  );
+}
+
+function Field({
+  label,
+  hint,
+  error,
+  ...props
+}: React.ComponentProps<typeof TextInput> & { label: string; hint?: string; error?: string }) {
+  return (
+    <View style={{ gap: space(1) }}>
+      <Text style={type.caption}>{label}</Text>
+      <TextInput
+        placeholderTextColor={colors.inkMuted}
+        style={[styles.field, error ? { borderColor: colors.danger } : null]}
+        accessibilityLabel={label}
+        {...props}
+      />
+      {error ? (
+        <Text style={[type.caption, { color: colors.danger }]}>{error}</Text>
+      ) : hint ? (
+        <Text style={type.caption}>{hint}</Text>
+      ) : null}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.paper },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.paper },
-  content: { padding: space(4), gap: space(3), paddingBottom: space(10) },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  content: { gap: space(3), paddingBottom: space(8) },
   balance: {
-    backgroundColor: colors.solid,
-    borderRadius: radius.lg,
+    backgroundColor: colors.accent,
+    borderRadius: radius.xl,
     padding: space(6),
     gap: space(1),
+    ...shadow.card,
   },
-  balanceLabel: { color: 'rgba(255,255,255,0.6)', fontSize: 12 },
-  balanceValue: { color: '#fff', fontSize: 40, fontWeight: '700' },
-  balanceUnit: { color: 'rgba(255,255,255,0.6)', fontSize: 12 },
+  balanceLabel: { color: 'rgba(4,35,41,0.65)', fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 1 },
+  balanceValue: { color: colors.accentInk, fontSize: 40, fontWeight: '700', fontFamily: serif },
+  balanceUnit: { color: 'rgba(4,35,41,0.65)', fontSize: 12 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
-  stat: { flexBasis: '47%', flexGrow: 1, gap: space(1), padding: space(3) },
+  stat: { flexGrow: 1, gap: space(1), padding: space(3) },
   statValue: { fontSize: 20, fontWeight: '700', color: colors.ink },
   section: { ...type.title, marginTop: space(2) },
+  field: {
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.sm,
+    paddingHorizontal: space(3),
+    paddingVertical: space(2.5),
+    fontSize: 15,
+    color: colors.ink,
+  },
   row: { flexDirection: 'row', alignItems: 'center', gap: space(3) },
   rowValue: { fontSize: 15, fontWeight: '700', color: colors.ink },
 });

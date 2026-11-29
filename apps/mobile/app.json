@@ -7,17 +7,18 @@
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
-    "splash": {
-      "backgroundColor": "#1b1611",
-      "resizeMode": "contain"
-    },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "app.qisso.reader"
+      "bundleIdentifier": "app.qisso.reader",
+      "infoPlist": {
+        "NSUserTrackingUsageDescription": "इसकी अनुमति से हम आपको उसी तरह के विज्ञापन दिखा पाते हैं। अनुमति न देने पर भी ऐप पूरा चलेगा।",
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "app.qisso.reader",
       "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#1b1611"
       }
     },
@@ -28,10 +29,27 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "backgroundColor": "#1b1611",
+          "resizeMode": "contain",
+          "imageWidth": 220
+        }
+      ],
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-4701329230070501~2753890804",
+          "iosAppId": "ca-app-pub-3940256099942544~1458002511"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "icon": "./assets/icon.png"
   }
 }

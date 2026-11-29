@@ -1,15 +1,19 @@
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CONTENT_LANGUAGES, SYSTEM_LANGUAGES, type Locale } from '@qisso/shared';
 import { usePrefs } from '../src/prefs';
+import { BackBar, Page, useUnreadCount } from '../src/shell';
 import { Chip } from '../src/ui';
 import { colors, space, type } from '../src/theme';
 
 /** Interface language and the rachana language live here; nothing else is per-account. */
 export default function SettingsScreen() {
   const { t, locale, setLocale, contentLocale, setContentLocale } = usePrefs();
+  const unread = useUnreadCount();
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <Page unread={unread} scroll={false}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <BackBar title={t('settings')} />
       <Text style={type.title}>{t('language')}</Text>
       <View style={styles.row}>
         {SYSTEM_LANGUAGES.map((language) => (
@@ -36,6 +40,7 @@ export default function SettingsScreen() {
       </View>
       <Text style={type.caption}>{t('contentLanguageHint')}</Text>
     </ScrollView>
+    </Page>
   );
 }
 

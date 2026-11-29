@@ -11,7 +11,9 @@ const fallbackBaseUrl = Platform.select({
 });
 
 const extra = (Constants.expoConfig?.extra ?? {}) as { apiUrl?: string };
-export const API_URL = extra.apiUrl ?? fallbackBaseUrl;
+// Prebuild/bare release builds ship no embedded expo config, so the URL has to be
+// inlined at bundle time through EXPO_PUBLIC_API_URL.
+export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? extra.apiUrl ?? fallbackBaseUrl;
 
 // A release that still points at a laptop (or the Android emulator loopback) will
 // boot into a dead app; say so loudly instead of failing on every request.

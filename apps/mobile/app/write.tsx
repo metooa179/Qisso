@@ -1,35 +1,93 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { CATEGORIES, DEFAULT_LOCALE, LANGUAGES, type StorySummary } from '@qisso/shared';
+import {
+  CATEGORIES,
+  CATEGORIES_PER_STORY,
+  DEFAULT_LOCALE,
+  LANGUAGES,
+  type EarningsSummary,
+  type StoryAdSettings,
+  type StorySummary,
+  type WriterAdEarnings,
+} from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
+import { Page, useUnreadCount } from '../src/shell';
 import { useAuth } from '../src/auth';
 import { usePrefs } from '../src/prefs';
-import { categoryLabel, relativeDate } from '../src/format';
+import { categoryLabel, coinRupees, relativeDate } from '../src/format';
 import { Button, Card, Chip, Empty, ErrorNote, Loading } from '../src/ui';
-import { colors, radius, space, type } from '../src/theme';
+import { colors, radius, serif, space, type } from '../src/theme';
 
 export default function WriteScreen() {
   const { user, loading: authLoading } = useAuth();
   const { t } = usePrefs();
+  const unread = useUnreadCount();
   const router = useRouter();
   const [stories, setStories] = useState<StorySummary[]>([]);
+  const [earnings, setEarnings] = useState<EarningsSummary | null>(null);
+  const [adEarnings, setAdEarnings] = useState<WriterAdEarnings | null>(null);
+  const [adsFor, setAdsFor] = useState<string | null>(null);
+  const [storyAds, setStoryAds] = useState<StoryAdSettings | null>(null);
+  const [adBusy, setAdBusy] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState<{ title: string; description: string; language: string; category: string }>({
+  const [form, setForm] = useState<{
+    title: string;
+    description: string;
+    language: string;
+    categories: string[];
+  }>({
     title: '',
     description: '',
     language: DEFAULT_LOCALE,
-    category: 'drama',
+    categories: [],
   });
   const [chapterFor, setChapterFor] = useState<string | null>(null);
   const [chapter, setChapter] = useState({ title: '', body: '', coinPrice: '0' });
+
+  async function openAds(storyId: string) {
+    if (adsFor === storyId) {
+      setAdsFor(null);
+      return;
+    }
+    setAdsFor(storyId);
+    setStoryAds(null);
+    try {
+      setStoryAds(await api.storyAdSettings(storyId));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  async function saveAds(storyId: string, input: { adsEnabled?: boolean; rewardedAdsEnabled?: boolean }) {
+    setAdBusy(true);
+    try {
+      const next = await api.updateStoryAds(storyId, input);
+      setStoryAds((current) => (current ? { ...current, ...next } : current));
+    } catch (err) {
+      Alert.alert(t('error'), errorMessage(err));
+    } finally {
+      setAdBusy(false);
+    }
+  }
 
   const load = useCallback(async () => {
     if (!user) return;
     try {
       setStories(await api.myStories());
+      setEarnings(await api.earnings().catch(() => null));
+      setAdEarnings(await api.adEarnings().catch(() => null));
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -56,11 +114,26 @@ export default function WriteScreen() {
     );
   }
 
+  function toggleCategory(slug: string) {
+    setForm((current) => ({
+      ...current,
+      categories: current.categories.includes(slug)
+        ? current.categories.filter((item) => item !== slug)
+        : current.categories.length < CATEGORIES_PER_STORY
+          ? [...current.categories, slug]
+          : current.categories,
+    }));
+  }
+
   async function createStory() {
+    if (form.categories.length !== CATEGORIES_PER_STORY) {
+      Alert.alert(t('pickThreeCategories'));
+      return;
+    }
     setBusy(true);
     try {
       await api.createStory({ ...form });
-      setForm({ title: '', description: '', language: DEFAULT_LOCALE, category: 'drama' });
+      setForm({ title: '', description: '', language: DEFAULT_LOCALE, categories: [] });
       setCreating(false);
       await load();
       Alert.alert(t('storyCreated'), t('storyCreatedHint'));
@@ -90,12 +163,39 @@ export default function WriteScreen() {
   }
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <Page unread={unread} scroll={false}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       {error ? <ErrorNote message={error} /> : null}
 
       <View style={styles.header}>
-        <Text style={styles.heading}>{t('yourStories')}</Text>
+        <View style={{ flex: 1, gap: space(1) }}>
+          <Text style={styles.eyebrow}>{t('writerDesk')}</Text>
+          <Text style={styles.heading}>{t('writerStories')}</Text>
+        </View>
         <Button label={creating ? t('cancel') : `+ ${t('newStory')}`} variant="accent" onPress={() => setCreating(!creating)} />
+      </View>
+
+      <View style={styles.stats}>
+        {[
+          { label: t('storiesStat'), value: String(stories.length) },
+          {
+            label: t('published'),
+            value: String(stories.filter((story) => story.status === 'PUBLISHED').length),
+          },
+          { label: t('totalEarningsLabel'), value: coinRupees(earnings?.totalAuthorCoins ?? 0) },
+          { label: t('withdrawableLabel'), value: coinRupees(earnings?.availableCoins ?? 0) },
+          {
+            label: t('adEarnings'),
+            value: `₹${Math.round((adEarnings?.writerRevenuePaise ?? 0) / 100)}`,
+          },
+        ].map((stat) => (
+          <View key={stat.label} style={styles.stat}>
+            <Text style={styles.statLabel} numberOfLines={1}>
+              {stat.label}
+            </Text>
+            <Text style={styles.statValue}>{stat.value}</Text>
+          </View>
+        ))}
       </View>
 
       {creating && (
@@ -125,16 +225,23 @@ export default function WriteScreen() {
               />
             ))}
           </ScrollView>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space(2) }}>
-            {CATEGORIES.map((category) => (
-              <Chip
-                key={category.slug}
-                label={categoryLabel(category.slug)}
-                active={form.category === category.slug}
-                onPress={() => setForm({ ...form, category: category.slug })}
-              />
-            ))}
-          </ScrollView>
+          <Text style={type.caption}>{t('categoriesPickHint')}</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2) }}>
+            {CATEGORIES.map((category) => {
+              const index = form.categories.indexOf(category.slug);
+              const active = index >= 0;
+              return (
+                <Chip
+                  key={category.slug}
+                  label={`${active ? `${index + 1}. ` : ''}${categoryLabel(category.slug)}`}
+                  active={active}
+                  disabled={!active && form.categories.length >= CATEGORIES_PER_STORY}
+                  onPress={() => toggleCategory(category.slug)}
+                />
+              );
+            })}
+          </View>
+          <Text style={type.caption}>{t('pickedCount', { n: form.categories.length })}</Text>
           <Button
             label={t('createStory')}
             onPress={createStory}
@@ -153,14 +260,67 @@ export default function WriteScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.storyTitle}>{story.title}</Text>
                 <Text style={type.caption}>
-                  {categoryLabel(story.category)} · {t('chaptersCount', { n: story.chapterCount })} ·{' '}
+                  {story.categories.map(categoryLabel).join(' · ')} ·{' '}
+                  {t('chaptersCount', { n: story.chapterCount })} ·{' '}
                   {relativeDate(story.publishedAt ?? story.updatedAt)}
                 </Text>
               </View>
               <Text style={[styles.badge, story.status === 'PUBLISHED' ? styles.badgeLive : styles.badgeDraft]}>
-                {story.status === 'PUBLISHED' ? t('live') : t('draft')}
+                {story.status === 'PUBLISHED' ? t('published') : t('draft')}
               </Text>
             </View>
+
+            <View style={styles.rowActions}>
+              {story.status === 'PUBLISHED' ? (
+                <Pressable
+                  onPress={() =>
+                    router.push({ pathname: '/story/[slug]', params: { slug: story.slug } })
+                  }
+                  style={styles.rowAction}
+                >
+                  <Text style={styles.rowActionText}>{t('viewAction')}</Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                onPress={() => setChapterFor(chapterFor === story.id ? null : story.id)}
+                style={styles.rowAction}
+              >
+                <Text style={styles.rowActionText}>+ {t('addChapter')}</Text>
+              </Pressable>
+              <Pressable onPress={() => void openAds(story.id)} style={styles.rowAction}>
+                <Text style={styles.rowActionText}>{t('adWriterControls')}</Text>
+              </Pressable>
+            </View>
+
+            {adsFor === story.id ? (
+              <View style={{ gap: space(2) }}>
+                {storyAds ? (
+                  <>
+                    <View style={styles.adRow}>
+                      <Text style={styles.adLabel}>{t('adStoryAds')}</Text>
+                      <Switch
+                        value={storyAds.adsEnabled}
+                        disabled={adBusy}
+                        onValueChange={(next) => void saveAds(story.id, { adsEnabled: next })}
+                      />
+                    </View>
+                    <View style={styles.adRow}>
+                      <Text style={styles.adLabel}>{t('adRewardedUnlock')}</Text>
+                      <Switch
+                        value={storyAds.rewardedAdsEnabled}
+                        disabled={adBusy || !storyAds.adsEnabled}
+                        onValueChange={(next) =>
+                          void saveAds(story.id, { rewardedAdsEnabled: next })
+                        }
+                      />
+                    </View>
+                    <Text style={type.caption}>{t('adStoryAdsHint')}</Text>
+                  </>
+                ) : (
+                  <Loading />
+                )}
+              </View>
+            ) : null}
 
             {chapterFor === story.id ? (
               <View style={{ gap: space(2) }}>
@@ -194,19 +354,52 @@ export default function WriteScreen() {
                   disabled={chapter.title.trim().length < 1 || chapter.body.trim().length < 20}
                 />
               </View>
-            ) : (
-              <Pressable onPress={() => setChapterFor(story.id)}>
-                <Text style={styles.link}>+ {t('addChapter')}</Text>
-              </Pressable>
-            )}
+            ) : null}
           </Card>
         ))
       )}
     </ScrollView>
+    </Page>
   );
 }
 
 const styles = StyleSheet.create({
+  adRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space(2),
+  },
+  adLabel: { fontSize: 13, color: colors.text, flex: 1 },
+  eyebrow: {
+    fontSize: 10,
+    letterSpacing: 1.2,
+    textTransform: 'uppercase',
+    color: colors.accent,
+    fontWeight: '700',
+  },
+  stats: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
+  stat: {
+    flexBasis: '47%',
+    flexGrow: 1,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.md,
+    backgroundColor: colors.card,
+    padding: space(3),
+    gap: space(1),
+  },
+  statLabel: { fontSize: 9, letterSpacing: 0.8, textTransform: 'uppercase', color: colors.dim },
+  statValue: { fontFamily: serif, fontSize: 20, fontWeight: '700', color: colors.text },
+  rowActions: { flexDirection: 'row', gap: space(2) },
+  rowAction: {
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.pill,
+    paddingHorizontal: space(3),
+    paddingVertical: space(1.5),
+  },
+  rowActionText: { fontSize: 11, color: colors.textSoft },
   screen: { flex: 1, backgroundColor: colors.paper },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.paper },
   content: { padding: space(4), gap: space(3), paddingBottom: space(10) },

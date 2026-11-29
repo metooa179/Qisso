@@ -3,6 +3,7 @@ import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import type { CoinPackView, WalletSnapshot } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
+import { BackBar, Page, useUnreadCount } from '../src/shell';
 import { useAuth } from '../src/auth';
 import { usePrefs } from '../src/prefs';
 import { Button, Card, Empty, ErrorNote, Loading } from '../src/ui';
@@ -11,6 +12,7 @@ import { colors, radius, space, type } from '../src/theme';
 export default function CoinsScreen() {
   const { user, loading: authLoading } = useAuth();
   const { t } = usePrefs();
+  const unread = useUnreadCount();
   const router = useRouter();
   const [wallet, setWallet] = useState<WalletSnapshot | null>(null);
   const [packs, setPacks] = useState<CoinPackView[]>([]);
@@ -66,7 +68,9 @@ export default function CoinsScreen() {
   if (!wallet) return <Loading />;
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <Page unread={unread} scroll={false}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <BackBar title={t('coins')} />
       {error ? <ErrorNote message={error} /> : null}
 
       <View style={styles.balance}>
@@ -114,6 +118,7 @@ export default function CoinsScreen() {
 
       <Button label={t('seeEarnings')} variant="ghost" onPress={() => router.push('/wallet')} />
     </ScrollView>
+    </Page>
   );
 }
 

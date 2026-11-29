@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { notificationBody, notificationTitle, type NotificationView } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
+import { BackBar, Page } from '../src/shell';
 import { usePrefs } from '../src/prefs';
 import { Empty, ErrorNote, Loading } from '../src/ui';
 import { colors, radius, space, type } from '../src/theme';
@@ -47,7 +48,9 @@ export default function NotificationsScreen() {
   const unread = items.filter((item) => !item.readAt).length;
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <Page unread={unread} scroll={false}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <BackBar title={t('notificationsTitle')} />
       {unread > 0 ? (
         <Pressable
           onPress={async () => {
@@ -84,6 +87,7 @@ export default function NotificationsScreen() {
         ))
       )}
     </ScrollView>
+    </Page>
   );
 }
 

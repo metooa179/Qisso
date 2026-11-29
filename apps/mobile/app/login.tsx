@@ -6,7 +6,8 @@ import { api, errorMessage, tokenStore } from '../src/api';
 import { useAuth } from '../src/auth';
 import { usePrefs } from '../src/prefs';
 import { Button, Chip, ErrorNote, MeeraFace } from '../src/ui';
-import { colors, radius, space, type } from '../src/theme';
+import { Page } from '../src/shell';
+import { colors, radius, serif, shadow, space, type } from '../src/theme';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -97,7 +98,9 @@ export default function LoginScreen() {
   }
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <Page header={false} scroll={false}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <View style={styles.card}>
       <View style={styles.brand}>
         <View style={styles.logo}>
           <Text style={styles.logoLetter}>Q</Text>
@@ -255,44 +258,56 @@ export default function LoginScreen() {
       <Text style={[type.caption, { textAlign: 'center' }]}>
         {t('signInTerms')}
       </Text>
-    </ScrollView>
+          </View>
+      </ScrollView>
+    </Page>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.paper },
-  content: { padding: space(5), gap: space(4) },
-  tabs: { flexDirection: 'row', gap: space(2) },
-  heading: { fontSize: 22, fontWeight: '700', color: colors.ink },
-  input: {
-    backgroundColor: colors.card,
+  content: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: space(4) },
+  card: {
+    width: '100%',
+    maxWidth: 440,
+    gap: space(4),
+    padding: space(5),
+    borderRadius: radius.xl,
     borderWidth: 1,
     borderColor: colors.line,
-    borderRadius: radius.sm,
+    backgroundColor: colors.surface,
+    ...shadow.card,
+  },
+  tabs: { flexDirection: 'row', gap: space(2) },
+  heading: { fontFamily: serif, fontSize: 20, fontWeight: '700', color: colors.text },
+  input: {
+    backgroundColor: colors.surfaceAlt,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.md,
     paddingHorizontal: space(3),
     paddingVertical: space(2.5),
     fontSize: 15,
     color: colors.ink,
   },
   langRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
-  brand: { alignItems: 'center', gap: space(2), paddingVertical: space(3) },
+  brand: { alignItems: 'center', gap: space(2), paddingBottom: space(2) },
   logo: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
-    backgroundColor: '#14b8d0',
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  logoLetter: { color: '#04191d', fontSize: 34, fontWeight: '700' },
+  logoLetter: { fontFamily: serif, color: colors.accentInk, fontSize: 32, fontWeight: '700' },
   phoneRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space(2),
-    backgroundColor: colors.card,
+    backgroundColor: colors.surfaceAlt,
     borderWidth: 1,
     borderColor: colors.line,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     paddingHorizontal: space(3),
   },
   prefix: { color: colors.inkMuted, fontSize: 15 },
@@ -300,7 +315,7 @@ const styles = StyleSheet.create({
   social: {
     flex: 1,
     paddingVertical: space(2.5),
-    borderRadius: radius.sm,
+    borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: colors.line,
     alignItems: 'center',

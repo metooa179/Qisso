@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { MembershipPlanView, MembershipView } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
+import { BackBar, Page, useUnreadCount } from '../src/shell';
 import { useAuth } from '../src/auth';
 import { usePrefs } from '../src/prefs';
 import { Button, ErrorNote, Loading, Tick } from '../src/ui';
@@ -12,6 +13,7 @@ import { colors, radius, space, type } from '../src/theme';
 export default function MembershipScreen() {
   const { refresh } = useAuth();
   const { t } = usePrefs();
+  const unread = useUnreadCount();
   const tierLabel = (tier: string) =>
     t(tier === 'GOLD' ? 'tickGold' : tier === 'DIAMOND' ? 'tickDiamond' : 'tickSilver');
   const [plans, setPlans] = useState<MembershipPlanView[]>([]);
@@ -45,7 +47,9 @@ export default function MembershipScreen() {
   if (loading) return <Loading />;
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <Page unread={unread} scroll={false}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <BackBar title={t('membership')} />
       <Text style={styles.heading}>{t('membershipPerks')}</Text>
       <Text style={type.caption}>{t('membershipIntro')}</Text>
 
@@ -97,6 +101,7 @@ export default function MembershipScreen() {
         {t('membershipPaymentNote')}
       </Text>
     </ScrollView>
+    </Page>
   );
 }
 

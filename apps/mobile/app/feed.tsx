@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   FlatList,
   Image,
@@ -13,14 +13,23 @@ import {
 import { ResizeMode, Video } from 'expo-av';
 import * as ImagePicker from 'expo-image-picker';
 import { Link, useRouter } from 'expo-router';
-import type { ChatRoomView, PostView, StringKey, StringVars } from '@qisso/shared';
+import type {
+  ChatRoomView,
+  PostView,
+  StorySummary,
+  StringKey,
+  StringVars,
+} from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
+import { AdBanner } from '../src/ads';
+import { useAdRules } from '../src/adConfig';
+import { Page } from '../src/shell';
 import { useAuth } from '../src/auth';
 import { usePrefs } from '../src/prefs';
 import { Button, Empty, ErrorNote, Loading, Tick } from '../src/ui';
-import { colors, radius, space, type } from '../src/theme';
+import { colors, radius, serif, space, type } from '../src/theme';
 
-type Tab = 'posts' | 'messages';
+type Tab = 'posts' | 'works' | 'messages';
 
 
 
@@ -38,36 +47,54 @@ function relative(
   return t('daysShort', { n: Math.floor(hours / 24) });
 }
 
+/** Verified writers get their tier colour; everyone else the brand pair. */
+function ringTint(author: { verified?: boolean; verifiedTier?: string | null }) {
+  if (!author.verified) return colors.accent;
+  if (author.verifiedTier === 'DIAMOND') return '#2aa8e0';
+  if (author.verifiedTier === 'GOLD') return '#d9a017';
+  return '#9fb0c4';
+}
+
 export default function FeedScreen() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { t } = usePrefs();
+  const feedAdEvery = useAdRules('home-feed').everyN;
   const [tab, setTab] = useState<Tab>('posts');
   const [posts, setPosts] = useState<PostView[]>([]);
   const [rooms, setRooms] = useState<ChatRoomView[]>([]);
+  const [works, setWorks] = useState<StorySummary[]>([]);
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [media, setMedia] = useState<{ url: string; kind: 'image' | 'video' } | null>(null);
+  const composerRef = useRef<TextInput | null>(null);
   const [uploading, setUploading] = useState(false);
 
   const load = useCallback(async () => {
     setError('');
     try {
-      const [nextPosts, nextRooms] = await Promise.all([api.posts(20), api.chatRooms()]);
+      const [nextPosts, nextRooms, mine] = await Promise.all([
+        api.posts(20),
+        api.chatRooms(),
+        user ? api.myStories() : Promise.resolve([] as StorySummary[]),
+      ]);
       setPosts(nextPosts);
       setRooms(nextRooms);
+      setWorks(mine);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user]);
 
+  // Wait for the stored token before the first request, otherwise the feed 401s.
   useEffect(() => {
+    if (authLoading) return;
     void load();
-  }, [load]);
+  }, [authLoading, load, user?.id]);
 
   async function attach(kind: 'image' | 'video') {
     const picked = await ImagePicker.launchImageLibraryAsync({
@@ -128,12 +155,23 @@ export default function FeedScreen() {
   if (loading) return <Loading />;
 
   const unread = rooms.reduce((sum, room) => sum + room.unreadCount, 0);
+  // One bubble per writer, in feed order, like the web rail.
+  const circleAuthors = posts
+    .filter(
+      (post, index, all) => all.findIndex((other) => other.author.id === post.author.id) === index,
+    )
+    .slice(0, 8)
+    .map((post) => post.author);
 
   return (
-    <View style={styles.screen}>
+    <Page unread={unread}>
+      <View style={styles.head}>
+        <Text style={styles.headTitle}>{t('updates')}</Text>
+      </View>
       <View style={styles.tabs}>
         {[
           { id: 'posts' as Tab, label: t('feed') },
+          { id: 'works' as Tab, label: t('myWorks') },
           { id: 'messages' as Tab, label: t('messages') },
         ].map((item) => (
           <Pressable key={item.id} onPress={() => setTab(item.id)} style={styles.tab}>
@@ -146,7 +184,34 @@ export default function FeedScreen() {
         ))}
       </View>
 
-      {tab === 'posts' ? (
+      {tab === 'works' ? (
+        <View style={styles.worksPane}>
+          <Button label={t('writeNewStory')} onPress={() => router.push('/write')} />
+          {works.length === 0 ? (
+            <Empty title={t('noWorks')} hint={t('noWorksHint')} />
+          ) : (
+            <View style={styles.worksGrid}>
+              {works.map((story) => (
+                <Pressable
+                  key={story.id}
+                  style={styles.workCard}
+                  onPress={() => router.push('/write')}
+                >
+                  <View style={styles.workCover} />
+                  <View style={{ padding: space(2.5) }}>
+                    <Text style={styles.workTitle} numberOfLines={1}>
+                      {story.title}
+                    </Text>
+                    <Text style={styles.workMeta}>
+                      {t('partsViews', { parts: story.chapterCount, views: story.readCount })}
+                    </Text>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </View>
+      ) : tab === 'posts' ? (
         <FlatList
           data={posts}
           keyExtractor={(post) => post.id}
@@ -155,8 +220,43 @@ export default function FeedScreen() {
           ListHeaderComponent={
             <View style={{ gap: space(3) }}>
               {error ? <ErrorNote message={error} /> : null}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.rail}
+              >
+                <Pressable style={styles.railItem} onPress={() => composerRef.current?.focus()}>
+                  <View style={[styles.ring, { backgroundColor: colors.line }]}>
+                    <View style={styles.ringInner}>
+                      <Text style={styles.ringPlus}>+</Text>
+                    </View>
+                  </View>
+                  <Text style={styles.railLabel} numberOfLines={1}>
+                    {t('addPost')}
+                  </Text>
+                </Pressable>
+                {circleAuthors.map((author) => (
+                  <Pressable
+                    key={author.id}
+                    style={styles.railItem}
+                    onPress={() =>
+                      router.push({ pathname: '/user/[id]', params: { id: author.id } })
+                    }
+                  >
+                    <View style={[styles.ring, { backgroundColor: ringTint(author) }]}>
+                      <View style={styles.ringInner}>
+                        <Text style={styles.ringLetter}>{author.displayName.slice(0, 1)}</Text>
+                      </View>
+                    </View>
+                    <Text style={styles.railLabel} numberOfLines={1}>
+                      {author.displayName.split(' ')[0]}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
               <View style={styles.composer}>
                 <TextInput
+                  ref={composerRef}
                   value={draft}
                   onChangeText={setDraft}
                   placeholder={t('composerPlaceholder')}
@@ -209,7 +309,8 @@ export default function FeedScreen() {
             </View>
           }
           ListEmptyComponent={<Empty title={t('noPosts')} hint={t('noPostsHint')} />}
-          renderItem={({ item }) => (
+          renderItem={({ item, index }) => (
+            <View style={{ gap: space(3) }}>
             <View style={styles.card}>
               <View style={styles.row}>
                 <View style={styles.avatar}>
@@ -242,6 +343,8 @@ export default function FeedScreen() {
                 </Pressable>
                 <Text style={styles.actionText}>💬 {item.commentCount}</Text>
               </View>
+            </View>
+            {(index + 1) % feedAdEvery === 0 ? <AdBanner placement="home-feed" /> : null}
             </View>
           )}
         />
@@ -297,7 +400,7 @@ export default function FeedScreen() {
           {user ? null : null}
         </ScrollView>
       )}
-    </View>
+    </Page>
   );
 }
 
@@ -321,6 +424,34 @@ const styles = StyleSheet.create({
   attachText: { color: colors.inkMuted, fontSize: 12 },
   postMedia: { width: '100%', height: 200, borderRadius: radius.md, marginTop: space(2) },
   screen: { flex: 1, backgroundColor: colors.paper },
+  head: { paddingTop: space(4) },
+  headTitle: { fontFamily: serif, fontSize: 26, fontWeight: '700', color: colors.text },
+  rail: { gap: space(3), paddingVertical: space(1) },
+  railItem: { width: 64, alignItems: 'center', gap: space(1.5) },
+  ring: { width: 58, height: 58, borderRadius: 29, padding: 3 },
+  ringInner: {
+    flex: 1,
+    borderRadius: 26,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ringPlus: { fontSize: 22, color: colors.accent },
+  ringLetter: { fontSize: 18, fontWeight: '600', color: colors.text },
+  railLabel: { fontSize: 10, color: colors.textSoft, maxWidth: 62 },
+  worksPane: { gap: space(3), paddingTop: space(2) },
+  worksGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space(3) },
+  workCard: {
+    width: '47%',
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.md,
+    backgroundColor: colors.card,
+    overflow: 'hidden',
+  },
+  workCover: { height: 90, backgroundColor: colors.surfaceAlt },
+  workTitle: { fontSize: 13, fontWeight: '600', color: colors.text },
+  workMeta: { fontSize: 11, color: colors.dim, marginTop: 2 },
   tabs: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: colors.line },
   tab: { flex: 1, alignItems: 'center', paddingVertical: space(3) },
   tabText: { color: colors.inkMuted, fontSize: 14, fontWeight: '600' },

@@ -1,14 +1,30 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ChapterContent } from '@qisso/shared';
 import { api, errorMessage } from '../../../src/api';
+import { AdBanner, useInterstitial, useRewardedAd } from '../../../src/ads';
+import { adReason } from '../../../src/adReason';
 import { cacheChapter, cachedChapter } from '../../../src/offline';
 import { useAuth } from '../../../src/auth';
 import { usePrefs } from '../../../src/prefs';
-import { Button, ErrorNote, Loading } from '../../../src/ui';
-import { colors, radius, space } from '../../../src/theme';
+import { Button, Cover, ErrorNote, Loading } from '../../../src/ui';
+import { colors, radius, serif, space } from '../../../src/theme';
+
+type ReaderTheme = 'light' | 'sepia' | 'dark';
+
+/** Same papers as the web reader (`.reader-shell[data-reader-theme]`). */
+const PAPERS: Record<ReaderTheme, { bg: string; fg: string; muted: string; rule: string }> = {
+  light: { bg: '#fdfbf7', fg: '#241c14', muted: '#7b6a58', rule: 'rgba(36,28,20,0.1)' },
+  sepia: { bg: '#f3e7d0', fg: '#46331d', muted: '#8a7251', rule: 'rgba(70,51,29,0.14)' },
+  dark: { bg: '#0a0b0d', fg: '#e6e9ee', muted: '#8b929d', rule: 'rgba(230,233,238,0.14)' },
+};
+
+const THEMES: ReaderTheme[] = ['light', 'sepia', 'dark'];
+const SETTINGS_KEY = 'qisso.reader';
+const RATING_KEYS = ['ratingWorst', 'ratingOkay', 'ratingFine', 'ratingGood', 'ratingBest'] as const;
 
 /** Remaining wait as hh:mm:ss. */
 function countdown(freeAt: string, now: number): string {
@@ -28,9 +44,30 @@ export default function ReaderScreen() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [adBusy, setAdBusy] = useState(false);
-  const [fontSize, setFontSize] = useState(17);
+  const [theme, setTheme] = useState<ReaderTheme>('light');
+  const [fontSize, setFontSize] = useState(19);
+  const [rating, setRating] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [offlineCopy, setOfflineCopy] = useState(false);
+
+  const paper = PAPERS[theme];
+
+  useEffect(() => {
+    void AsyncStorage.getItem(SETTINGS_KEY).then((raw) => {
+      if (!raw) return;
+      try {
+        const saved = JSON.parse(raw) as { theme?: ReaderTheme; fontSize?: number };
+        if (saved.theme && THEMES.includes(saved.theme)) setTheme(saved.theme);
+        if (typeof saved.fontSize === 'number') setFontSize(Math.min(30, Math.max(15, saved.fontSize)));
+      } catch {
+        // Corrupt settings fall back to the defaults above.
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    void AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ theme, fontSize }));
+  }, [theme, fontSize]);
 
   const load = useCallback(async () => {
     try {
@@ -52,8 +89,17 @@ export default function ReaderScreen() {
   useEffect(() => {
     setChapter(null);
     setError('');
+    setRating(0);
     void load();
   }, [load]);
+
+  const interstitial = useInterstitial();
+  const rewarded = useRewardedAd();
+
+  useEffect(() => {
+    if (!chapter || chapter.locked) return;
+    void interstitial.maybeShow('chapter-end', String(storyId));
+  }, [chapter?.id]);
 
   useEffect(() => {
     if (!chapter?.locked || !chapter.freeAt) return;
@@ -93,56 +139,102 @@ export default function ReaderScreen() {
     }
   }
 
-  function unlockWithAd() {
+  async function unlockWithAd() {
     if (!chapter) return;
     if (!user) {
       router.push('/login');
       return;
     }
     setAdBusy(true);
-    // House rewarded ad: five seconds of attention, same deal as the web reader.
-    setTimeout(async () => {
-      try {
-        await api.unlockChapterWithAd(chapter.id);
-        await load();
-      } catch (err) {
-        Alert.alert(t('adUnlockFailed'), errorMessage(err));
-      } finally {
-        setAdBusy(false);
+    try {
+      // The Ad Manager decides whether this reader may unlock with an ad at all.
+      const eligibility = await api.adRewardEligibility(chapter.id);
+      if (!eligibility.allowed) {
+        Alert.alert(t('adUnlockFailed'), adReason(eligibility.reason, t));
+        return;
       }
-    }, 5000);
+      const completed = await rewarded.show();
+      if (!completed) return;
+      await api.unlockChapterWithAd(chapter.id);
+      await load();
+    } catch (err) {
+      Alert.alert(t('adUnlockFailed'), errorMessage(err));
+    } finally {
+      setAdBusy(false);
+    }
+  }
+
+  async function rate(stars: number) {
+    if (!chapter) return;
+    if (!user) {
+      router.push('/login');
+      return;
+    }
+    setRating(stars);
+    try {
+      await api.rateStory(chapter.storyId, stars);
+    } catch (err) {
+      Alert.alert(t('error'), errorMessage(err));
+    }
   }
 
   if (error) return <ErrorNote message={error} />;
   if (!chapter) return <Loading />;
 
+  const isOwnStory = Boolean(user && chapter.author.id === user.id);
+
   return (
-    <View style={styles.screen}>
-      <View style={[styles.topBar, { paddingTop: insets.top + space(2) }]}>
+    <View style={[styles.screen, { backgroundColor: paper.bg }]}>
+      <View
+        style={[
+          styles.topBar,
+          { paddingTop: insets.top + space(2), borderBottomColor: paper.rule },
+        ]}
+      >
         <Pressable onPress={() => router.back()} hitSlop={12}>
-          <Text style={styles.topAction}>← {t('back')}</Text>
+          <Text style={[styles.topAction, { color: paper.fg }]}>← {t('back')}</Text>
         </Pressable>
-        {offlineCopy && <Text style={styles.topMuted}>{t('offlineCopy')}</Text>}
-        <View style={{ flexDirection: 'row', gap: space(2), alignItems: 'center' }}>
-          <Pressable onPress={() => setFontSize((size) => Math.max(14, size - 1))} hitSlop={8}>
-            <Text style={styles.topAction}>A−</Text>
+        <View style={styles.topRight}>
+          <Pressable onPress={() => setFontSize((size) => Math.max(15, size - 1))} hitSlop={8}>
+            <Text style={[styles.topAction, { color: paper.fg }]}>A−</Text>
           </Pressable>
-          <Text style={styles.topMuted}>{fontSize}</Text>
-          <Pressable onPress={() => setFontSize((size) => Math.min(26, size + 1))} hitSlop={8}>
-            <Text style={styles.topAction}>A+</Text>
+          <Text style={[styles.topMuted, { color: paper.muted }]}>{fontSize}</Text>
+          <Pressable onPress={() => setFontSize((size) => Math.min(30, size + 1))} hitSlop={8}>
+            <Text style={[styles.topAction, { color: paper.fg }]}>A+</Text>
           </Pressable>
+          {THEMES.map((value) => (
+            <Pressable
+              key={value}
+              onPress={() => setTheme(value)}
+              style={[styles.themePill, theme === value && styles.themePillActive]}
+            >
+              <Text
+                style={[
+                  styles.themeText,
+                  { color: theme === value ? colors.accentInk : paper.muted },
+                ]}
+              >
+                {t(value)}
+              </Text>
+            </Pressable>
+          ))}
         </View>
       </View>
 
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space(12) }]}>
-        <Text style={styles.eyebrow}>{t('chapterEyebrow', { n: chapter.index })}</Text>
-        <Text style={styles.title}>{chapter.title}</Text>
-        <View style={styles.rule} />
+        {offlineCopy ? (
+          <Text style={[styles.eyebrow, { color: paper.muted }]}>{t('offlineCopy')}</Text>
+        ) : null}
+        <Text style={[styles.eyebrow, { color: paper.muted }]}>
+          {t('chapterEyebrow', { n: chapter.index })}
+        </Text>
+        <Text style={[styles.title, { color: paper.fg }]}>{chapter.title}</Text>
+        <View style={[styles.rule, { backgroundColor: paper.rule }]} />
 
         {chapter.locked ? (
-          <View style={styles.lockBox}>
-            <Text style={styles.lockTitle}>{t('chapterLocked')}</Text>
-            <Text style={styles.lockText}>
+          <View style={[styles.lockBox, { borderColor: paper.rule }]}>
+            <Text style={[styles.lockTitle, { color: paper.fg }]}>{t('chapterLocked')}</Text>
+            <Text style={[styles.lockText, { color: paper.muted }]}>
               {t('chapterLockedHint', { n: chapter.coinPrice })}
             </Text>
             <Button
@@ -159,11 +251,9 @@ export default function ReaderScreen() {
                 busy={adBusy}
               />
             ) : (
-              <Text style={styles.lockText}>
-                {t('writerBadgeNoAds')}
-              </Text>
+              <Text style={[styles.lockText, { color: paper.muted }]}>{t('writerBadgeNoAds')}</Text>
             )}
-            <Text style={styles.lockText}>
+            <Text style={[styles.lockText, { color: paper.muted }]}>
               {chapter.freeAt
                 ? t('freeInCountdown', { time: countdown(chapter.freeAt, now) })
                 : t('freeAfterSignIn')}
@@ -176,12 +266,78 @@ export default function ReaderScreen() {
             .map((paragraph, position) => (
               <Text
                 key={position}
-                style={[styles.paragraph, { fontSize, lineHeight: fontSize * 1.75 }]}
+                style={[styles.paragraph, { color: paper.fg, fontSize, lineHeight: fontSize * 1.85 }]}
               >
                 {paragraph.trim()}
               </Text>
             ))
         )}
+
+        <AdBanner placement="chapter-end" storyId={String(storyId)} />
+
+        {chapter.nextChapterIndex !== null ? (
+          <View style={[styles.endCard, { borderColor: paper.rule }]}>
+            <Text style={[styles.endHint, { color: paper.muted }]}>{t('nextChapterHere')}</Text>
+            <View style={styles.endRow}>
+              <Cover
+                story={{ id: chapter.storyId, title: chapter.storyTitle, coverUrl: null, isPremium: false }}
+                width={64}
+              />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.endTitle, { color: paper.fg }]}>{chapter.storyTitle}</Text>
+                <Text style={[styles.endAuthor, { color: paper.muted }]}>
+                  {chapter.author.displayName}
+                </Text>
+                <Text style={[styles.endHint, { color: paper.muted }]}>
+                  {t('chapter')} {chapter.nextChapterIndex} · {t('nextChapterReady')}
+                </Text>
+              </View>
+            </View>
+            <Pressable
+              style={styles.endButton}
+              onPress={() => goToChapter(chapter.nextChapterIndex as number)}
+            >
+              <Text style={styles.endButtonText}>{t('readNextChapter')}</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={[styles.endCard, { borderColor: paper.rule, alignItems: 'center' }]}>
+            <Text style={[styles.endTitle, { color: paper.fg }]}>{t('storyComplete')}</Text>
+            <Link href={`/story/${chapter.storySlug}`} asChild>
+              <Pressable style={styles.endButton}>
+                <Text style={styles.endButtonText}>{t('readMoreStories')}</Text>
+              </Pressable>
+            </Link>
+          </View>
+        )}
+
+        {!isOwnStory ? (
+          <View style={[styles.endCard, { borderColor: paper.rule }]}>
+            <Text style={[styles.endTitle, { color: paper.fg }]}>{t('rateQuestion')}</Text>
+            <View style={styles.starsRow}>
+              {RATING_KEYS.map((key, position) => (
+                <Pressable key={key} onPress={() => void rate(position + 1)} style={styles.starCol}>
+                  <Text style={[styles.star, { color: position < rating ? colors.gold : paper.muted }]}>
+                    ★
+                  </Text>
+                  <Text style={[styles.starLabel, { color: paper.muted }]}>{t(key)}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <View style={styles.reviewRow}>
+              <Link href={`/story/${chapter.storySlug}`} asChild>
+                <Pressable>
+                  <Text style={[styles.link, { color: colors.accent }]}>{t('seeAllReviews')}</Text>
+                </Pressable>
+              </Link>
+              <Link href={`/story/${chapter.storySlug}`} asChild>
+                <Pressable>
+                  <Text style={[styles.link, { color: colors.accent }]}>{t('writeReview')}</Text>
+                </Pressable>
+              </Link>
+            </View>
+          </View>
+        ) : null}
 
         <View style={styles.nav}>
           {chapter.previousChapterIndex !== null ? (
@@ -206,33 +362,53 @@ export default function ReaderScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#fbf8f3' },
+  screen: { flex: 1 },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: space(2),
     paddingHorizontal: space(4),
     paddingBottom: space(2),
     borderBottomWidth: 1,
-    borderBottomColor: colors.line,
   },
-  topAction: { color: colors.inkSoft, fontSize: 13, fontWeight: '600' },
-  topMuted: { color: colors.inkMuted, fontSize: 12 },
+  topRight: { flexDirection: 'row', alignItems: 'center', gap: space(1.5) },
+  topAction: { fontSize: 13, fontWeight: '600' },
+  topMuted: { fontSize: 12 },
+  themePill: { paddingHorizontal: space(2), paddingVertical: space(1), borderRadius: 999 },
+  themePillActive: { backgroundColor: colors.accent },
+  themeText: { fontSize: 11, fontWeight: '600' },
   content: { padding: space(5), gap: space(3) },
-  eyebrow: { fontSize: 11, letterSpacing: 2, color: colors.inkMuted, textAlign: 'center' },
-  title: { fontSize: 24, fontWeight: '700', color: colors.ink, textAlign: 'center' },
-  rule: { height: 1, backgroundColor: colors.line, marginVertical: space(2) },
-  paragraph: { color: '#241d16' },
+  eyebrow: { fontSize: 11, letterSpacing: 2, textAlign: 'center' },
+  title: { fontFamily: serif, fontSize: 26, fontWeight: '700', textAlign: 'center' },
+  rule: { height: 1, marginVertical: space(2) },
+  paragraph: { fontFamily: serif },
   lockBox: {
-    backgroundColor: colors.card,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.line,
     padding: space(5),
     gap: space(3),
     alignItems: 'center',
   },
-  lockTitle: { fontSize: 17, fontWeight: '700', color: colors.ink },
-  lockText: { fontSize: 13, color: colors.inkSoft, textAlign: 'center', lineHeight: 20 },
+  lockTitle: { fontSize: 17, fontWeight: '700' },
+  lockText: { fontSize: 13, textAlign: 'center', lineHeight: 20 },
+  endCard: { borderRadius: radius.lg, borderWidth: 1, padding: space(4), gap: space(3) },
+  endHint: { fontSize: 12 },
+  endRow: { flexDirection: 'row', gap: space(3) },
+  endTitle: { fontFamily: serif, fontSize: 16, fontWeight: '700' },
+  endAuthor: { fontSize: 13, marginTop: space(0.5) },
+  endButton: {
+    backgroundColor: colors.accent,
+    borderRadius: radius.md,
+    paddingVertical: space(3),
+    alignItems: 'center',
+  },
+  endButtonText: { fontSize: 14, fontWeight: '700', color: colors.accentInk },
+  starsRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  starCol: { alignItems: 'center', gap: space(1) },
+  star: { fontSize: 26 },
+  starLabel: { fontSize: 10 },
+  reviewRow: { flexDirection: 'row', gap: space(4) },
+  link: { fontSize: 13, fontWeight: '600' },
   nav: { flexDirection: 'row', justifyContent: 'space-between', marginTop: space(6) },
 });
