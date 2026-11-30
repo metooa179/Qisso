@@ -288,8 +288,10 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   cluster (`ml-auto`, `gap-1.5 sm:gap-2`, `h-8 sm:h-9` controls) so it stays true from 320 px up;
   measure at 320/390/768/1280 after touching it. The ad-free pill is `hidden md:flex` and centres
   itself with `mx-auto`.
-- Reader palette variables are keyed to `data-reader-theme` on `.reader-shell`, not to the app
-  theme; the shell keeps an ink-token fallback so every app theme gets a paper. Surfaces inside the
+- Reader palette variables are keyed to `data-reader-bg` on `.reader-shell` (five papers) and the
+  light/dark axis to `data-reader-mode`, not to the app theme; night paper and dark mode are one
+  choice, so `useReaderSettings` never lets them disagree. The shell keeps an ink-token fallback so
+  every app theme gets a paper. Surfaces inside the
   reader must tint from `currentColor` (see the ad slot) because app ink tokens are inverted there.
 - `.btn-primary` uses the accent scale (`saffron-*` → `--accent-*`), so CTAs follow the theme. Coral
   is reserved for errors, likes and destructive actions.
