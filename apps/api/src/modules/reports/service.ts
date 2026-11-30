@@ -1,7 +1,7 @@
 import { REPORT_LIMITS, REPORT_REASONS_BY_TARGET, REPORT_STATUSES, type ReportReason, type ReportStatus, type ReportTarget } from '@qisso/shared';
 import { broadcastToStaff } from '../../lib/admin.js';
 import { prisma } from '../../lib/db.js';
-import { badRequest, conflict, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { notify } from '../notifications/service.js';
 
 const EXCERPT_LENGTH = 160;
@@ -297,7 +297,13 @@ export async function reportRow(row: {
   adminNote: string | null;
   createdAt: Date;
   resolvedAt: Date | null;
-  reporter: { id: string; displayName: string };
+  reporter: { id: string; displayName: string } | null;
+  claimantName?: string | null;
+  claimantEmail?: string | null;
+  claimantStatement?: string | null;
+  counterNotice?: string | null;
+  counterNoticeAt?: Date | null;
+  restoreState?: string | null;
 }) {
   const [target, targetReportCount] = await Promise.all([
     resolveTarget(row.targetType, row.targetId),
@@ -315,6 +321,19 @@ export async function reportRow(row: {
     createdAt: row.createdAt.toISOString(),
     resolvedAt: row.resolvedAt?.toISOString() ?? null,
     reporter: row.reporter,
+    claimant:
+      row.claimantName && row.claimantEmail && row.claimantStatement
+        ? {
+            name: row.claimantName,
+            email: row.claimantEmail,
+            statement: row.claimantStatement,
+          }
+        : null,
+    counterNotice:
+      row.counterNotice && row.counterNoticeAt
+        ? { statement: row.counterNotice, at: row.counterNoticeAt.toISOString() }
+        : null,
+    canReinstate: Boolean(row.restoreState),
     targetPreview: target.preview,
     targetReportCount,
   };
@@ -502,6 +521,162 @@ export async function applyReportAction(
     select: { id: true, status: true },
   });
 
-  await tellReporter(report.reporterId, report.id, report.reason as ReportReason, status);
+  if (report.reporterId) {
+    await tellReporter(report.reporterId, report.id, report.reason as ReportReason, status);
+  }
   return updated;
+}
+
+/* ---------------------------------------------------------------- copyright §45 */
+
+export interface CopyrightNoticeInput {
+  targetType: 'STORY' | 'CHAPTER';
+  targetId: string;
+  claimantName: string;
+  claimantEmail: string;
+  claimantStatement: string;
+  evidenceUrl?: string | null;
+}
+
+/**
+ * PRD §45. A rights holder does not need an account to report a stolen work: the
+ * notice carries their own name and email, and lands in the same queue a reader's
+ * report does, so one reviewer sees every claim about a story.
+ *
+ * The notice is recorded but nothing is removed here. A person decides, because a
+ * false claim against a writer is as damaging as the infringement itself.
+ */
+export async function fileCopyrightNotice(input: CopyrightNoticeInput) {
+  const target = await resolveTarget(input.targetType, input.targetId);
+  if (!target.exists) throw notFound('That story or chapter does not exist');
+
+  const duplicate = await prisma.report.findFirst({
+    where: {
+      targetType: input.targetType,
+      targetId: input.targetId,
+      reason: 'COPYRIGHT',
+      claimantEmail: input.claimantEmail,
+      status: { in: ['OPEN', 'IN_REVIEW'] },
+    },
+    select: { id: true, status: true, createdAt: true },
+  });
+  if (duplicate) {
+    return {
+      id: duplicate.id,
+      status: duplicate.status as ReportStatus,
+      duplicate: true,
+      receivedAt: duplicate.createdAt.toISOString(),
+    };
+  }
+
+  const details = input.evidenceUrl
+    ? `${input.claimantStatement}\n\nEvidence: ${input.evidenceUrl}`
+    : input.claimantStatement;
+
+  const report = await prisma.report.create({
+    data: {
+      targetType: input.targetType,
+      targetId: input.targetId,
+      reason: 'COPYRIGHT',
+      details,
+      claimantName: input.claimantName,
+      claimantEmail: input.claimantEmail,
+      claimantStatement: input.claimantStatement,
+    },
+    select: { id: true, status: true, createdAt: true },
+  });
+
+  await broadcastToStaff({ type: 'report.copyright', reportId: report.id }, 'MODERATION');
+  return {
+    id: report.id,
+    status: report.status as ReportStatus,
+    duplicate: false,
+    receivedAt: report.createdAt.toISOString(),
+  };
+}
+
+/**
+ * The author's answer. It does not put the work back — it gives the reviewer the
+ * other side before a final decision, which is what a counter-notice is for.
+ */
+export async function fileCounterNotice(reportId: string, authorId: string, statement: string) {
+  const report = await prisma.report.findUnique({ where: { id: reportId } });
+  if (!report || report.reason !== 'COPYRIGHT') throw notFound('Copyright notice not found');
+
+  const target = await resolveTarget(report.targetType, report.targetId);
+  if (target.authorId !== authorId) throw forbidden('Only the author of this work can answer');
+
+  if (report.counterNotice) {
+    throw conflict('counter_notice_exists', 'A counter-notice is already on file for this report');
+  }
+
+  const updated = await prisma.report.update({
+    where: { id: reportId },
+    data: {
+      counterNotice: statement,
+      counterNoticeAt: new Date(),
+      status: 'IN_REVIEW',
+      reviewedBy: null,
+    },
+    select: { id: true, status: true, counterNoticeAt: true },
+  });
+
+  await broadcastToStaff({ type: 'report.counter_notice', reportId }, 'MODERATION');
+  return {
+    id: updated.id,
+    status: updated.status as ReportStatus,
+    counterNoticeAt: updated.counterNoticeAt?.toISOString() ?? null,
+  };
+}
+
+/**
+ * Puts a taken-down work back. The status the target had before the takedown is
+ * recorded on the report, so a wrong claim restores what was actually there
+ * instead of guessing "published".
+ */
+export async function reinstateTarget(reportId: string): Promise<{ restored: boolean }> {
+  const report = await prisma.report.findUnique({ where: { id: reportId } });
+  if (!report) throw notFound('Report not found');
+  if (!report.restoreState) {
+    throw badRequest('nothing_to_restore', 'This report did not take anything down');
+  }
+
+  if (report.targetType === 'STORY') {
+    await prisma.story.update({
+      where: { id: report.targetId },
+      data: { status: report.restoreState },
+    });
+  } else if (report.targetType === 'CHAPTER') {
+    await prisma.chapter.update({
+      where: { id: report.targetId },
+      data: { status: report.restoreState },
+    });
+  } else {
+    throw badRequest('unsupported_target', 'Only stories and chapters can be reinstated');
+  }
+
+  await prisma.report.update({
+    where: { id: reportId },
+    data: { restoreState: null },
+    select: { id: true },
+  });
+  return { restored: true };
+}
+
+/** The author is told when their work comes down, so they can answer the claim. */
+export async function tellAuthorOfTakedown(
+  reportId: string,
+  targetType: string,
+  targetId: string,
+): Promise<void> {
+  const target = await resolveTarget(targetType, targetId);
+  if (!target.authorId) return;
+  await notify({
+    userId: target.authorId,
+    type: 'SYSTEM',
+    titleKey: 'notifCopyrightTakedown',
+    bodyKey: 'notifCopyrightTakedownBody',
+    bodyParams: { id: reportId.slice(-6) },
+    href: '/settings/reports',
+  });
 }

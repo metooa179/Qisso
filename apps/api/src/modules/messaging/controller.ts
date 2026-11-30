@@ -4,11 +4,17 @@ import { prisma } from '../../lib/db.js';
 import { realtime } from '../../lib/realtime.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { parse } from '../../lib/http.js';
+import { requireFeature } from '../../lib/features.js';
 import { isBlockedEitherWay } from '../profiles/follows.js';
 import { notify } from '../notifications/service.js';
 import { memberSelect, roomInclude, hasActiveMembership, messageView, roomView, assertCanPost } from '../chatrooms/service.js';
 
 export async function messagingRoutes(app: FastifyInstance): Promise<void> {
+  // PRD §48: an operator can switch this whole surface off without a deploy.
+  app.addHook('onRequest', async (req) => {
+    await requireFeature(app, req, 'messaging');
+  });
+
   /** People a member may add: the follows in either direction, never a stranger list. */
   app.get('/chat/contacts', async (req) => {
     const viewer = await app.authenticate(req);

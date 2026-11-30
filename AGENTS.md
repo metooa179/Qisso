@@ -973,3 +973,33 @@ still one Fastify process, but every seam has a second implementation behind an 
 - Tests: `apps/api/test/architecture.test.ts` (versioning, metrics, queue claim/retry/lease/dedupe)
   and `platform-services.test.ts` (cache drivers, disk + S3 storage against a local HTTP server,
   log shipper, upload route writing to the bucket).
+
+## §45–§50: policy, performance, flags, errors
+
+- **Report reasons are per surface.** `REPORT_REASONS_BY_TARGET` in shared decides what a reader
+  can pick; the API rejects a mismatch with `report_reason_mismatch`. Adding a reason means
+  touching `constants.ts`, then every `REASON_KEYS` map — web `ReportDialog`/`Settings`/
+  `AdminPanels` and mobile `src/report.ts`. Those maps are `Record<ReportReason, StringKey>`, so
+  the typechecker names the files you missed.
+- **Copyright notices have no reporter.** `POST /copyright/notices` is public and stores
+  `reporterId: null` plus `claimantName/Email/Statement`. Anything that renders a report must
+  accept a null reporter (`reportRightsHolder` is the fallback copy) and must not filter those
+  rows out — they are the ones that need a lawyer's answer fastest.
+- **Takedown stores what it replaced.** `applyReportAction` writes the target's previous status to
+  `Report.restoreState`, so `REINSTATE` restores the real value instead of guessing `PUBLISHED`.
+  A story's published status is `ONGOING`, not `PUBLISHED`.
+- **Reference data is cached, writes drop the key.** `lib/cache.ts` exports `referenceKeys`,
+  `REFERENCE_TTL_SECONDS` (300), `cacheForget` and `cacheRemember`. The reader-facing shelf
+  catalogue, coin packs, `/languages` and the signed-out `/home` feed (45s) are read-through
+  cached; the admin category write calls `cacheForget(referenceKeys.categories)`. A signed-in
+  `/home` is never served the shared copy.
+- **Do not `vi.spyOn` a Prisma model method in a test.** The delegate is a proxy; restoring the
+  spy leaves later queries in that file broken (500s). Assert caching through behaviour — publish
+  something after warming the cache and check it is still absent.
+- **Cover art is an `<img>`, not a CSS background.** `loading="lazy"` + `decoding="async"` in
+  `Cover.tsx`; a background image is fetched with the document and blocks a long feed.
+- **Every error payload carries `requestId`.** `app.ts` sets it, `x-request-id` echoes it, and
+  `hardening.test.ts` pins the exact key set of an error body. A suspended account gets
+  `403 account_suspended`, not a bare 401.
+- Tests: `content-policy.test.ts` (§45), `performance.test.ts` (§46), `flags-settings.test.ts`
+  (§48/§49), `errors.test.ts` (§50).

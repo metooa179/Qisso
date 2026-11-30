@@ -42,6 +42,7 @@ import { realtimeRoutes } from './messaging/realtimeController.js';
 import { notificationRoutes } from './notifications/controller.js';
 import { membershipRoutes } from './subscriptions/controller.js';
 import { languageRoutes } from './settings/controller.js';
+import { platformRoutes } from './settings/platformController.js';
 import { storeBillingRoutes } from './payments/storeBillingController.js';
 import { uploadRoutes } from './settings/uploadsController.js';
 
@@ -85,6 +86,7 @@ export const modules: readonly ModuleEntry[] = [
   { name: 'subscriptions', plugin: membershipRoutes },
   { name: 'payments/store-billing', plugin: storeBillingRoutes },
   { name: 'settings', plugin: languageRoutes },
+  { name: 'settings/platform', plugin: platformRoutes },
   { name: 'settings/upload', plugin: uploadRoutes },
   { name: 'analytics', plugin: analyticsRoutes },
   { name: 'analytics/admin-analytics', plugin: adminAnalyticsRoutes },

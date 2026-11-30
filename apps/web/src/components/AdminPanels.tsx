@@ -152,6 +152,9 @@ const REASON_KEYS: Record<string, StringKey> = {
   ABUSE: 'reportReasonAbuse',
   HARASSMENT: 'reportReasonHarassment',
   HATE_SPEECH: 'reportReasonHate',
+  THREATS: 'reportReasonThreats',
+  FRAUD: 'reportReasonFraud',
+  ILLEGAL: 'reportReasonIllegal',
   SPAM: 'reportReasonSpam',
   ADULT: 'reportReasonAdult',
   SELF_HARM: 'reportReasonSelfHarm',
@@ -227,7 +230,7 @@ export function ReportsPanel() {
     }
   };
 
-  const decide = async (id: string, action: 'CLAIM' | 'RESOLVE' | 'REJECT') => {
+  const decide = async (id: string, action: 'CLAIM' | 'RESOLVE' | 'REJECT' | 'REINSTATE') => {
     setBusy(true);
     setError('');
     try {
@@ -286,7 +289,11 @@ export function ReportsPanel() {
                     {t(REASON_KEYS[row.reason] ?? 'reportReasonOther')} · {row.targetType}
                   </p>
                   <p className="mt-0.5 text-[11px] text-ink-500">
-                    {t('reportByLabel').replace('{name}', row.reporter.displayName)} ·{' '}
+                    {t('reportByLabel').replace(
+                      '{name}',
+                      row.reporter?.displayName ?? row.claimant?.name ?? t('reportRightsHolder'),
+                    )}{' '}
+                    ·{' '}
                     {relativeDate(row.createdAt)}
                     {row.targetReportCount > 1
                       ? ` · ${t('reportCountOnTarget').replace('{count}', String(row.targetReportCount))}`
@@ -339,6 +346,26 @@ export function ReportsPanel() {
                 ) : (
                   <Spinner />
                 )}
+
+                {detail?.claimant ? (
+                  <div className="rounded-lg bg-ink-100 px-2.5 py-2 text-[11px] text-ink-600">
+                    <p className="font-semibold text-ink-700">{t('reportClaimTitle')}</p>
+                    <p className="mt-0.5">
+                      {detail.claimant.name} · {detail.claimant.email}
+                    </p>
+                    <p className="mt-1 whitespace-pre-wrap text-ink-600">{detail.claimant.statement}</p>
+                  </div>
+                ) : null}
+
+                {detail?.counterNotice ? (
+                  <div className="rounded-lg bg-coral-500/10 px-2.5 py-2 text-[11px] text-ink-600">
+                    <p className="font-semibold text-coral-400">{t('reportCounterNoticeTitle')}</p>
+                    <p className="mt-1 whitespace-pre-wrap">{detail.counterNotice.statement}</p>
+                    <p className="mt-0.5 text-[10px] text-ink-500">
+                      {relativeDate(detail.counterNotice.at)}
+                    </p>
+                  </div>
+                ) : null}
 
                 <label className="block text-[11px] text-ink-500" htmlFor={`note-${row.id}`}>
                   {t('reportNoteLabel')}
@@ -395,6 +422,15 @@ export function ReportsPanel() {
                   >
                     {t('reportRejectAction')}
                   </button>
+                  {detail?.canReinstate ? (
+                    <button
+                      onClick={() => void decide(row.id, 'REINSTATE')}
+                      disabled={busy}
+                      className="btn-quiet px-3 py-1.5 text-[11px]"
+                    >
+                      {t('reportReinstateAction')}
+                    </button>
+                  ) : null}
                 </div>
               </div>
             )}
@@ -1300,7 +1336,8 @@ export function UserDrawer({
                     {reports.map((report) => (
                       <li key={report.id}>
                         <span className="text-coral-400">{report.reason}</span> · {report.status} ·{' '}
-                        {report.reporter.displayName} · {relativeDate(report.createdAt)}
+                        {report.reporter?.displayName ?? t('reportRightsHolder')} ·{' '}
+                        {relativeDate(report.createdAt)}
                         {report.details ? (
                           <span className="block text-[10px] text-ink-500">{report.details}</span>
                         ) : null}

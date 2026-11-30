@@ -381,7 +381,7 @@ export const reportSchema = z.object({
 
 /** A reviewer claims the item, then closes it either way — both outcomes are kept. */
 export const adminReportActionSchema = z.object({
-  action: z.enum(['CLAIM', 'RESOLVE', 'REJECT']),
+  action: z.enum(['CLAIM', 'RESOLVE', 'REJECT', 'REINSTATE']),
   note: z.string().trim().max(500).optional(),
   /** Take the content down as part of resolving. */
   hideTarget: z.boolean().optional(),
@@ -1015,4 +1015,73 @@ export const adminUserBanSchema = z.object({
 
 export const adminUserActivityQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(30),
+});
+
+/* ------------------------------------------------------- flags and settings §48, §49 */
+
+export const featureFlagUpdateSchema = z.object({
+  enabled: z.boolean().optional(),
+  rolloutPercent: z.number().int().min(0).max(100).optional(),
+  allowUserIds: z.array(z.string().trim().min(1).max(64)).max(500).optional(),
+  description: z.string().trim().max(200).nullable().optional(),
+});
+
+/** Branding and the public surface of the platform (§49). */
+export const platformBrandSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  logoUrl: z.string().trim().url().max(500).nullable(),
+  theme: z.enum(['light', 'dark', 'system', 'festival']),
+  supportEmail: z.string().trim().email().max(200),
+});
+
+export const maintenanceSchema = z.object({
+  on: z.boolean(),
+  /** Shown in the app while maintenance is on; blank falls back to a built-in line. */
+  message: z.string().trim().max(500).nullable(),
+  /** ISO instant, or null for "until we say otherwise". */
+  until: z.string().datetime().nullable(),
+});
+
+/** Minimum and latest app versions, plus where to send someone who must update. */
+export const appVersionSchema = z.object({
+  minVersion: z.string().trim().regex(/^\d+\.\d+\.\d+$/, 'Use semantic version, e.g. 1.4.2'),
+  latestVersion: z.string().trim().regex(/^\d+\.\d+\.\d+$/, 'Use semantic version, e.g. 1.4.2'),
+  forceUpdate: z.boolean(),
+  androidUrl: z.string().trim().url().max(500).nullable(),
+  iosUrl: z.string().trim().url().max(500).nullable(),
+  desktopUrl: z.string().trim().url().max(500).nullable(),
+});
+
+export const aiSettingsSchema = z.object({
+  provider: z.enum(['none', 'openai', 'anthropic', 'local']),
+  model: z.string().trim().max(80).nullable(),
+  /** Per reader per day; 0 switches the assistant off without touching the flag. */
+  dailyMessagesPerUser: z.number().int().min(0).max(1000),
+});
+
+/** Copy overrides keyed `locale:stringKey`, so a wording fix needs no deploy. */
+export const notificationTemplatesSchema = z.object({
+  templates: z.record(z.string().trim().max(80), z.string().trim().max(400)),
+});
+
+/**
+ * PRD §45: a copyright notice may come from a rights holder who has no account,
+ * so it carries its own identity and an explicit good-faith statement.
+ */
+export const copyrightNoticeSchema = z.object({
+  targetType: z.enum(['STORY', 'CHAPTER']),
+  targetId: z.string().trim().min(1).max(64),
+  claimantName: z.string().trim().min(2).max(120),
+  claimantEmail: z.string().trim().email().max(200),
+  /** What work is claimed, and where the original is published. */
+  claimantStatement: z.string().trim().min(20).max(2000),
+  evidenceUrl: z.string().trim().url().max(500).nullable().optional(),
+  /** Without this the notice is not actionable and must not be accepted. */
+  goodFaith: z.literal(true),
+  accuracy: z.literal(true),
+});
+
+export const counterNoticeSchema = z.object({
+  statement: z.string().trim().min(20).max(2000),
+  contactEmail: z.string().trim().email().max(200).optional(),
 });

@@ -292,12 +292,15 @@ export const REPORT_REASONS = [
   'PLAGIARISM',
   'ABUSE',
   'HARASSMENT',
+  'THREATS',
   'HATE_SPEECH',
   'SPAM',
   'ADULT',
   'SELF_HARM',
   'MISINFORMATION',
   'IMPERSONATION',
+  'FRAUD',
+  'ILLEGAL',
   'OTHER',
 ] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
@@ -307,14 +310,76 @@ export type ReportReason = (typeof REPORT_REASONS)[number];
  * is not a thing, and impersonation only means something on a profile.
  */
 export const REPORT_REASONS_BY_TARGET: Record<ReportTarget, readonly ReportReason[]> = {
-  STORY: ['COPYRIGHT', 'PLAGIARISM', 'ABUSE', 'HATE_SPEECH', 'ADULT', 'SPAM', 'MISINFORMATION', 'OTHER'],
-  CHAPTER: ['COPYRIGHT', 'PLAGIARISM', 'ABUSE', 'HATE_SPEECH', 'ADULT', 'SPAM', 'MISINFORMATION', 'OTHER'],
-  COMMENT: ['ABUSE', 'HARASSMENT', 'HATE_SPEECH', 'SPAM', 'ADULT', 'SELF_HARM', 'OTHER'],
-  POST: ['ABUSE', 'HARASSMENT', 'HATE_SPEECH', 'SPAM', 'ADULT', 'SELF_HARM', 'MISINFORMATION', 'OTHER'],
-  USER: ['ABUSE', 'HARASSMENT', 'HATE_SPEECH', 'SPAM', 'IMPERSONATION', 'OTHER'],
-  GROUP: ['ABUSE', 'HATE_SPEECH', 'SPAM', 'ADULT', 'OTHER'],
-  MESSAGE: ['ABUSE', 'HARASSMENT', 'HATE_SPEECH', 'SPAM', 'ADULT', 'SELF_HARM', 'OTHER'],
+  STORY: [
+    'COPYRIGHT',
+    'PLAGIARISM',
+    'ABUSE',
+    'THREATS',
+    'HATE_SPEECH',
+    'ADULT',
+    'SPAM',
+    'MISINFORMATION',
+    'ILLEGAL',
+    'OTHER',
+  ],
+  CHAPTER: [
+    'COPYRIGHT',
+    'PLAGIARISM',
+    'ABUSE',
+    'THREATS',
+    'HATE_SPEECH',
+    'ADULT',
+    'SPAM',
+    'MISINFORMATION',
+    'ILLEGAL',
+    'OTHER',
+  ],
+  COMMENT: ['ABUSE', 'HARASSMENT', 'THREATS', 'HATE_SPEECH', 'SPAM', 'ADULT', 'SELF_HARM', 'ILLEGAL', 'OTHER'],
+  POST: [
+    'ABUSE',
+    'HARASSMENT',
+    'THREATS',
+    'HATE_SPEECH',
+    'SPAM',
+    'ADULT',
+    'SELF_HARM',
+    'MISINFORMATION',
+    'FRAUD',
+    'ILLEGAL',
+    'OTHER',
+  ],
+  USER: [
+    'ABUSE',
+    'HARASSMENT',
+    'THREATS',
+    'HATE_SPEECH',
+    'SPAM',
+    'IMPERSONATION',
+    'FRAUD',
+    'ILLEGAL',
+    'OTHER',
+  ],
+  GROUP: ['ABUSE', 'THREATS', 'HATE_SPEECH', 'SPAM', 'ADULT', 'FRAUD', 'ILLEGAL', 'OTHER'],
+  MESSAGE: [
+    'ABUSE',
+    'HARASSMENT',
+    'THREATS',
+    'HATE_SPEECH',
+    'SPAM',
+    'ADULT',
+    'SELF_HARM',
+    'FRAUD',
+    'ILLEGAL',
+    'OTHER',
+  ],
 };
+
+/**
+ * PRD §45 lists the categories the platform must act on. These are the ones a
+ * reviewer cannot leave sitting: a threat or an illegal-content claim is handled
+ * before anything else in the queue.
+ */
+export const URGENT_REPORT_REASONS: readonly ReportReason[] = ['THREATS', 'ILLEGAL', 'SELF_HARM'];
 
 /** A closed report keeps its row: resolved and rejected are both records, not deletions. */
 export const REPORT_STATUSES = ['OPEN', 'IN_REVIEW', 'RESOLVED', 'REJECTED'] as const;

@@ -1050,7 +1050,13 @@ export interface AdminReportRow {
   adminNote: string | null;
   createdAt: string;
   resolvedAt: string | null;
-  reporter: { id: string; displayName: string };
+  /** Null when a rights holder filed the notice without an account. */
+  reporter: { id: string; displayName: string } | null;
+  /** PRD §45: set on a copyright notice, so the claim is readable in the queue. */
+  claimant: { name: string; email: string; statement: string } | null;
+  counterNotice: { statement: string; at: string } | null;
+  /** True once a takedown happened, so the panel can offer reinstatement. */
+  canReinstate: boolean;
   /** Enough of the reported thing to judge it without leaving the queue. */
   targetPreview: ReportTargetPreview;
   /** How many reports this same target has collected, so one loud item is visible. */
@@ -1076,7 +1082,7 @@ export interface AdminReportDetail extends AdminReportRow {
     status: ReportStatus;
     details: string | null;
     createdAt: string;
-    reporter: { id: string; displayName: string };
+    reporter: { id: string; displayName: string } | null;
   }>;
 }
 
@@ -1131,7 +1137,7 @@ export interface AdminUserReportRow {
   adminNote: string | null;
   createdAt: string;
   resolvedAt: string | null;
-  reporter: { id: string; displayName: string };
+  reporter: { id: string; displayName: string } | null;
 }
 
 export interface AdminUserActivityRow {

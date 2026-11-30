@@ -4,6 +4,8 @@ import { isUniqueViolation, prisma } from '../../lib/db.js';
 import { badRequest, conflict, forbidden, notFound, paymentRequired, tooManyRequests } from '../../lib/errors.js';
 import { parse } from '../../lib/http.js';
 import { toWalletView } from '../../lib/serialize.js';
+import { requireFeature } from '../../lib/features.js';
+import { REFERENCE_TTL_SECONDS, cacheRemember, referenceKeys } from '../../lib/cache.js';
 import { debitCoins, recordAuthorEarning } from './service.js';
 
 
@@ -97,6 +99,7 @@ export async function coinRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.post('/chapters/:id/unlock', async (req) => {
+    await requireFeature(app, req, 'premium');
     const auth = await app.authenticate(req);
     const { id } = req.params as { id: string };
     const chapter = await prisma.chapter.findUnique({
@@ -240,7 +243,11 @@ export async function coinRoutes(app: FastifyInstance): Promise<void> {
     };
   });
 
-  app.get('/coin-packs', async () => {
+  app.get('/coin-packs', async () =>
+    cacheRemember(referenceKeys.coinPacks, REFERENCE_TTL_SECONDS, () => loadCoinPacks()),
+  );
+
+  async function loadCoinPacks() {
     const packs = await prisma.coinPack.findMany({ where: { active: true } });
     if (packs.length > 0) {
       return packs.map((p) => ({
@@ -251,7 +258,7 @@ export async function coinRoutes(app: FastifyInstance): Promise<void> {
       }));
     }
     return COIN_PACKS.map((p) => ({ ...p }));
-  });
+  }
 }
 
 function walletView(wallet: {

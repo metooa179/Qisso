@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { homePreferenceSchema } from '@qisso/shared';
+import { cacheRemember, referenceKeys } from '../../lib/cache.js';
 import { badRequest } from '../../lib/errors.js';
 import { parse } from '../../lib/http.js';
 import { categoryCatalogue } from '../stories/categories.js';
@@ -13,6 +14,11 @@ import { buildHomeFeed, loadHomePreferences, saveHomePreferences } from './home.
 export async function homeRoutes(app: FastifyInstance): Promise<void> {
   app.get('/home', async (req) => {
     const viewer = await app.optionalUser(req);
+    // PRD §46: a signed-out visitor sees the same dashboard as every other one, so
+    // it is built once per TTL instead of once per request.
+    if (!viewer) {
+      return cacheRemember(referenceKeys.homeAnonymous, 45, () => buildHomeFeed(null));
+    }
     return buildHomeFeed(viewer);
   });
 

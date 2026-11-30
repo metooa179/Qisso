@@ -2,6 +2,23 @@ import type { StorySummary } from '@qisso/shared';
 import { coverGradient } from '../lib/format';
 import { PremiumDiamond } from './PremiumDiamond';
 
+/**
+ * PRD §46: artwork is deferred and decoded off the main thread. A CSS background
+ * would be fetched with the document, so a long feed would block on every cover
+ * before the first shelf was readable.
+ */
+function CoverImage({ src, alt }: { src: string; alt: string }) {
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      decoding="async"
+      className="absolute inset-0 h-full w-full object-cover"
+    />
+  );
+}
+
 /** Book cover: real artwork when the story has it, otherwise deterministic art with the title. */
 export function Cover({
   story,
@@ -22,16 +39,9 @@ export function Cover({
     return (
       <div
         className={`relative aspect-[3/4] overflow-hidden rounded-lg border border-ink-300/70 ${className}`}
-        style={
-          story.coverUrl
-            ? {
-                backgroundImage: `url(${story.coverUrl})`,
-                backgroundSize: 'cover',
-                backgroundPosition: 'center',
-              }
-            : { background: coverGradient(story.id) }
-        }
+        style={{ background: coverGradient(story.id) }}
       >
+        {story.coverUrl && <CoverImage src={story.coverUrl} alt={story.title} />}
         {!story.coverUrl && (
           <span className="absolute inset-0 grid place-items-center font-display text-base font-semibold text-white/85">
             {story.title.trim().slice(0, 1)}
@@ -45,16 +55,9 @@ export function Cover({
   return (
     <div
       className={`relative aspect-[3/4] overflow-hidden rounded-xl border border-ink-300/70 shadow-card ${className}`}
-      style={
-        story.coverUrl
-          ? {
-              backgroundImage: `url(${story.coverUrl})`,
-              backgroundSize: 'cover',
-              backgroundPosition: 'center',
-            }
-          : { background: coverGradient(story.id) }
-      }
+      style={{ background: coverGradient(story.id) }}
     >
+      {story.coverUrl && <CoverImage src={story.coverUrl} alt={story.title} />}
       {!story.coverUrl && (
         <>
           <span

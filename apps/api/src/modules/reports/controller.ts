@@ -1,42 +1,74 @@
 import type { FastifyInstance } from 'fastify';
-import { adminModerationSchema, adminReportActionSchema, myReportsQuerySchema, reportQueueQuerySchema, reportSchema } from '@qisso/shared';
+import {
+  adminModerationSchema,
+  adminReportActionSchema,
+  copyrightNoticeSchema,
+  counterNoticeSchema,
+  myReportsQuerySchema,
+  reportQueueQuerySchema,
+  reportSchema,
+} from '@qisso/shared';
 import { audit, requireCapability } from '../../lib/admin.js';
 import { prisma } from '../../lib/db.js';
 import { badRequest, notFound } from '../../lib/errors.js';
 import { parse } from '../../lib/http.js';
 
 
-import { applyReportAction, createReport, myReports, reportDetail, reportQueue, reportSummary } from '../reports/service.js';
+import {
+  applyReportAction,
+  createReport,
+  fileCopyrightNotice,
+  fileCounterNotice,
+  myReports,
+  reinstateTarget,
+  reportDetail,
+  reportQueue,
+  reportSummary,
+  tellAuthorOfTakedown,
+  type ReportActionInput,
+} from './service.js';
 
 
 import { suspendGroup } from '../moderation/service.js';
 
-async function hideTarget(targetType: string, targetId: string, note?: string): Promise<void> {
+async function hideTarget(
+  targetType: string,
+  targetId: string,
+  note?: string,
+): Promise<string | null> {
   if (targetType === 'STORY') {
     // A hidden story goes to REMOVED: invisible to readers, still auditable for staff.
+    const story = await prisma.story.findUnique({
+      where: { id: targetId },
+      select: { status: true },
+    });
     await prisma.story.update({ where: { id: targetId }, data: { status: 'REMOVED' } });
-    return;
+    return story?.status ?? null;
   }
   if (targetType === 'CHAPTER') {
+    const chapter = await prisma.chapter.findUnique({
+      where: { id: targetId },
+      select: { status: true },
+    });
     await prisma.chapter.update({ where: { id: targetId }, data: { status: 'DRAFT' } });
-    return;
+    return chapter?.status ?? null;
   }
   if (targetType === 'COMMENT') {
     await prisma.comment.update({ where: { id: targetId }, data: { deletedAt: new Date() } });
-    return;
+    return null;
   }
   if (targetType === 'POST') {
     await prisma.post.update({ where: { id: targetId }, data: { deletedAt: new Date() } });
-    return;
+    return null;
   }
   if (targetType === 'MESSAGE') {
     await prisma.chatMessage.update({ where: { id: targetId }, data: { deletedAt: new Date() } });
-    return;
+    return null;
   }
   if (targetType === 'GROUP') {
     // A group is not hidden but frozen: history stays readable, posting stops.
     await suspendGroup(targetId, null, note?.trim() || 'Suspended from the moderation queue');
-    return;
+    return null;
   }
   throw badRequest('unsupported_target', 'Cannot hide this kind of content');
 }
@@ -111,6 +143,29 @@ export async function reportRoutes(app: FastifyInstance): Promise<void> {
     return report;
   });
 
+  /**
+   * PRD §45: a copyright notice from a rights holder who has no account. The
+   * rate limit is per IP because there is no user to attribute it to.
+   */
+  app.post(
+    '/copyright/notices',
+    { config: { rateLimit: { max: 10, timeWindow: '1 hour' } } },
+    async (req, reply) => {
+      const input = parse(copyrightNoticeSchema, req.body);
+      const notice = await fileCopyrightNotice(input);
+      reply.code(notice.duplicate ? 200 : 201);
+      return notice;
+    },
+  );
+
+  /** The author answers a claim. Nothing is restored by this alone. */
+  app.post('/reports/:id/counter-notice', async (req) => {
+    const auth = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    const input = parse(counterNoticeSchema, req.body);
+    return fileCounterNotice(id, auth.id, input.statement);
+  });
+
   /** The reporter's own trail: a status they can check, not a one-way form. */
   app.get('/me/reports', async (req) => {
     const auth = await app.authenticate(req);
@@ -158,10 +213,25 @@ export async function reportRoutes(app: FastifyInstance): Promise<void> {
     const report = await prisma.report.findUnique({ where: { id } });
     if (!report) throw notFound('Report not found');
 
-    const updated = await applyReportAction(auth.id, id, input);
+    if ((input.action as string) === 'REINSTATE') {
+      const result = await reinstateTarget(id);
+      await audit(auth.id, 'REPORT_REINSTATE', report.targetType, report.targetId, {
+        reportId: report.id,
+        note: input.note ?? null,
+      });
+      return result;
+    }
+
+    const updated = await applyReportAction(auth.id, id, input as ReportActionInput);
 
     if (input.action !== 'CLAIM') {
-      if (input.hideTarget) await hideTarget(report.targetType, report.targetId, input.note);
+      if (input.hideTarget) {
+        const previous = await hideTarget(report.targetType, report.targetId, input.note);
+        if (previous) {
+          await prisma.report.update({ where: { id }, data: { restoreState: previous } });
+        }
+        await tellAuthorOfTakedown(report.id, report.targetType, report.targetId);
+      }
       if (input.banAuthor) {
         await banTargetAuthor(report.targetType, report.targetId, auth.id, input.note);
       }

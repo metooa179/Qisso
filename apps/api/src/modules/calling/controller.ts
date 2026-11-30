@@ -6,6 +6,7 @@ import { realtime } from '../../lib/realtime.js';
 import { config } from '../../config.js';
 import { badRequest, conflict, forbidden, notFound, serviceUnavailable } from '../../lib/errors.js';
 import { parse } from '../../lib/http.js';
+import { requireFeature } from '../../lib/features.js';
 import { isBlockedEitherWay } from '../profiles/follows.js';
 import { notify } from '../notifications/service.js';
 
@@ -125,6 +126,11 @@ async function assertNotSpamming(callerId: string, calleeId: string) {
 }
 
 export async function callRoutes(app: FastifyInstance): Promise<void> {
+  // PRD §48: an operator can switch this whole surface off without a deploy.
+  app.addHook('onRequest', async (req) => {
+    await requireFeature(app, req, 'calling');
+  });
+
   /** Everything a client needs before it builds an RTCPeerConnection. */
   app.get('/calls/config', async (req) => {
     await app.authenticate(req);

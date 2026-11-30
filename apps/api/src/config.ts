@@ -334,6 +334,11 @@ export const config = {
     logShipToken: optional('LOG_SHIP_TOKEN'),
     /** Bearer token for /metrics; unset leaves the endpoint open to the network. */
     metricsToken: optional('METRICS_TOKEN'),
+    /**
+     * PRD §46: anything slower than this is logged and counted. 0 disables the
+     * check for a test run that would otherwise drown in warnings.
+     */
+    slowRequestMs: Number(process.env.SLOW_REQUEST_MS ?? (isTest ? 0 : 1000)),
   },
   /**
    * PRD §37.3: Redis carries the shared cache and the realtime fan-out, so two API

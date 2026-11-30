@@ -4,6 +4,7 @@ import { prisma } from '../../lib/db.js';
 import { audit, requireCapability } from '../../lib/admin.js';
 import { parse } from '../../lib/http.js';
 import { conflict, notFound } from '../../lib/errors.js';
+import { cacheForget, referenceKeys } from '../../lib/cache.js';
 import { categoryCatalogue, ensureCategories } from './categories.js';
 
 function view(
@@ -58,6 +59,7 @@ export async function categoryRoutes(app: FastifyInstance): Promise<void> {
       label: created.label,
       group: created.group,
     });
+    await cacheForget(referenceKeys.categories);
     return view(created, 0);
   });
 
@@ -73,6 +75,7 @@ export async function categoryRoutes(app: FastifyInstance): Promise<void> {
 
     const updated = await prisma.category.update({ where: { slug }, data: input });
     await audit(actor.id, 'category.update', 'category', slug, input);
+    await cacheForget(referenceKeys.categories);
     return view(updated, await storyCountFor(slug));
   });
 

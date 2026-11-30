@@ -1,7 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { CHAPTER_ACCESS } from '@qisso/shared';
 import { buildApp } from '../src/app.js';
+import { closeCache, setCacheForTests } from '../src/lib/cache.js';
 import { prisma } from '../src/lib/db.js';
+import { invalidateFlags } from '../src/lib/features.js';
+import { invalidatePlatformSettings } from '../src/lib/platformSettings.js';
 import { resetCategoryCache } from '../src/modules/stories/categories.js';
 
 export async function makeApp(): Promise<FastifyInstance> {
@@ -73,6 +76,13 @@ export async function resetDb(): Promise<void> {
   await prisma.wallet.deleteMany();
   await prisma.coinPack.deleteMany();
   await prisma.user.deleteMany();
+  await prisma.featureFlag.deleteMany();
+  await prisma.platformSetting.deleteMany();
+  // Both read through a short-lived cache; a test must never inherit a flag.
+  invalidateFlags();
+  invalidatePlatformSettings();
+  await closeCache();
+  setCacheForTests(null);
 }
 
 export interface TestUser {

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../../lib/db.js';
 import { audit, requireCapability } from '../../lib/admin.js';
 import { parse } from '../../lib/http.js';
+import { REFERENCE_TTL_SECONDS, cacheRemember, referenceKeys } from '../../lib/cache.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { contentLanguages, ensureLanguages, languageView, systemLanguages } from './languages.js';
 
@@ -34,10 +35,12 @@ const updateSchema = z.object({
  * Adding *interface* strings still needs a release — `system` stays Hindi/English.
  */
 export async function languageRoutes(app: FastifyInstance): Promise<void> {
-  app.get('/languages', async () => ({
-    system: systemLanguages(),
-    content: await contentLanguages(),
-  }));
+  app.get('/languages', async () =>
+    cacheRemember(referenceKeys.languages, REFERENCE_TTL_SECONDS, async () => ({
+      system: systemLanguages(),
+      content: await contentLanguages(),
+    })),
+  );
 
   app.get('/admin/languages', async (req) => {
     await requireCapability(app, req, 'SYSTEM');

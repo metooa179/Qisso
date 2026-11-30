@@ -6,11 +6,17 @@ import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { createReport } from '../reports/service.js';
 import type { ReportReason } from '@qisso/shared';
 import { parse } from '../../lib/http.js';
+import { requireFeature } from '../../lib/features.js';
 import { isBlockedEitherWay } from '../profiles/follows.js';
 import { notify } from '../notifications/service.js';
 import { roomInclude, hasActiveMembership, roomView, assertCanPost, ROOM_CREATOR_ROLES, ownedRoom, groupForModeration, roster, syncMemberCount, GROUP_MEMBER_LIMIT, newInviteCode } from './service.js';
 
 export async function chatRoutes(app: FastifyInstance): Promise<void> {
+  // PRD §48: an operator can switch this whole surface off without a deploy.
+  app.addHook('onRequest', async (req) => {
+    await requireFeature(app, req, 'messaging');
+  });
+
   app.get('/chat/rooms', async (req) => {
     const viewer = await app.authenticate(req);
 

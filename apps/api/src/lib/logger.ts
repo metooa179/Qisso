@@ -70,6 +70,39 @@ export function createLogShipper(url: string, token?: string, intervalMs = FLUSH
 }
 
 /**
+ * PRD §50 "error logs kept safely". A log line must never carry a bearer token, a
+ * password, an OTP or a TOTP secret, so the usual carriers are redacted before the
+ * line leaves the process — including the request headers a client sent.
+ */
+export const REDACT_PATHS = [
+  'req.headers.authorization',
+  'req.headers.cookie',
+  'req.headers["x-api-key"]',
+  'res.headers["set-cookie"]',
+  'password',
+  'newPassword',
+  'currentPassword',
+  'token',
+  'accessToken',
+  'refreshToken',
+  'otp',
+  'code',
+  'secret',
+  'totpSecret',
+  'apiKey',
+  'clientSecret',
+  'signature',
+  '*.password',
+  '*.token',
+  '*.secret',
+  '*.apiKey',
+];
+
+function baseOptions() {
+  return { level: config.logLevel, redact: { paths: REDACT_PATHS, censor: '[redacted]' } };
+}
+
+/**
  * One logger, several destinations. Without LOG_SHIP_URL this is plain stdout,
  * which is what development and the tests use.
  */
@@ -77,10 +110,10 @@ export function buildLogger() {
   const level = config.logLevel;
   const shipUrl = config.observability.logShipUrl;
 
-  if (!shipUrl) return pino({ level });
+  if (!shipUrl) return pino(baseOptions());
 
   return pino(
-    { level },
+    baseOptions(),
     pino.multistream([
       { level, stream: process.stdout },
       { level, stream: createLogShipper(shipUrl, config.observability.logShipToken) },

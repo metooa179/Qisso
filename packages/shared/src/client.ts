@@ -2045,9 +2045,41 @@ export class QissoClient {
 
   adminReportAction(
     id: string,
-    input: { action: 'CLAIM' | 'RESOLVE' | 'REJECT'; note?: string; hideTarget?: boolean; banAuthor?: boolean },
+    input: {
+      action: 'CLAIM' | 'RESOLVE' | 'REJECT' | 'REINSTATE';
+      note?: string;
+      hideTarget?: boolean;
+      banAuthor?: boolean;
+    },
   ) {
     return this.request<{ id: string; status: ReportStatus }>('PATCH', `/admin/reports/${id}`, input);
+  }
+
+  /** PRD §45: a rights holder's notice. No account needed, so no bearer token. */
+  fileCopyrightNotice(input: {
+    targetType: 'STORY' | 'CHAPTER';
+    targetId: string;
+    claimantName: string;
+    claimantEmail: string;
+    claimantStatement: string;
+    evidenceUrl?: string | null;
+    goodFaith: true;
+    accuracy: true;
+  }) {
+    return this.request<{ id: string; status: ReportStatus; duplicate: boolean; receivedAt: string }>(
+      'POST',
+      '/copyright/notices',
+      input,
+    );
+  }
+
+  /** The author's side of a copyright claim. */
+  fileCounterNotice(reportId: string, input: { statement: string; contactEmail?: string }) {
+    return this.request<{ id: string; status: ReportStatus; counterNoticeAt: string | null }>(
+      'POST',
+      `/reports/${reportId}/counter-notice`,
+      input,
+    );
   }
 
   /* ------------------------------------------------------------- Search §28 */

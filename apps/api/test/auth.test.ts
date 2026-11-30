@@ -136,6 +136,8 @@ describe('accounts', () => {
     const user = await registerUser(app);
     await prisma.user.update({ where: { id: user.id }, data: { banned: true } });
     const response = await app.inject({ method: 'GET', url: '/me', headers: user.auth });
-    expect(response.statusCode).toBe(401);
+    // Not a bare 401: the app has to be able to say the account is suspended.
+    expect(response.statusCode).toBe(403);
+    expect(response.json().error.code).toBe('account_suspended');
   });
 });

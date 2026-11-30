@@ -1,6 +1,7 @@
-import { NOTIFICATION_CATEGORIES, notificationCategory, t, type NotificationCategory, type NotificationPreferenceView, type NotificationType, type NotificationView, type StringKey, type StringVars } from '@qisso/shared';
+import { NOTIFICATION_CATEGORIES, notificationCategory, type NotificationCategory, type NotificationPreferenceView, type NotificationType, type NotificationView, type StringKey, type StringVars } from '@qisso/shared';
 import type { Notification } from '@prisma/client';
 import { prisma } from '../../lib/db.js';
+import { resolveCopy } from '../../lib/platformSettings.js';
 import { realtime } from '../../lib/realtime.js';
 import { sendPush } from './push.js';
 
@@ -194,8 +195,10 @@ export async function notifyMany(inputs: NotifyInput[]): Promise<void> {
       if (switches[category].inApp) {
         // The legacy columns keep the Hindi rendering so older clients still
         // show something; every current client prefers the key and its params.
-        const title = t('hi', input.titleKey, input.params);
-        const body = input.bodyKey ? t('hi', input.bodyKey, input.bodyParams) : (input.body ?? null);
+        const title = await resolveCopy('hi', input.titleKey, input.params);
+        const body = input.bodyKey
+          ? await resolveCopy('hi', input.bodyKey, input.bodyParams)
+          : (input.body ?? null);
         inbox.push({
           userId: input.userId,
           type: input.type,
@@ -216,8 +219,10 @@ export async function notifyMany(inputs: NotifyInput[]): Promise<void> {
         const locale = locales.get(input.userId) ?? 'hi';
         const group = pushByLocale.get(locale) ?? {
           userIds: [],
-          title: t(locale, input.titleKey, input.params),
-          body: input.bodyKey ? t(locale, input.bodyKey, input.bodyParams) : (input.body ?? ''),
+          title: await resolveCopy(locale, input.titleKey, input.params),
+          body: input.bodyKey
+            ? await resolveCopy(locale, input.bodyKey, input.bodyParams)
+            : (input.body ?? ''),
           data: input.href ? { href: input.href } : {},
           category,
         };

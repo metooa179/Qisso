@@ -95,8 +95,9 @@ export async function adminUserRoutes(app: FastifyInstance): Promise<void> {
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
+    const reporterIds = [...new Set(rows.map((item) => item.reporterId).filter((id): id is string => Boolean(id)))];
     const reporters = await prisma.user.findMany({
-      where: { id: { in: [...new Set(rows.map((item) => item.reporterId))] } },
+      where: { id: { in: reporterIds } },
       select: { id: true, displayName: true },
     });
     const byId = new Map(reporters.map((reporter) => [reporter.id, reporter]));
@@ -111,7 +112,9 @@ export async function adminUserRoutes(app: FastifyInstance): Promise<void> {
       adminNote: report.adminNote ?? null,
       createdAt: report.createdAt.toISOString(),
       resolvedAt: report.resolvedAt?.toISOString() ?? null,
-      reporter: byId.get(report.reporterId) ?? { id: report.reporterId, displayName: '—' },
+      reporter: report.reporterId
+        ? (byId.get(report.reporterId) ?? { id: report.reporterId, displayName: '—' })
+        : { id: 'anonymous', displayName: report.claimantName ?? 'Rights holder' },
     }));
   });
 

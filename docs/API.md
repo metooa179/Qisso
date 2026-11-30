@@ -275,9 +275,12 @@ a mute. Suppressed sends are logged as `SKIPPED / preferences_off`.
 
 | Method | Path | Auth | Notes |
 | --- | --- | --- | --- |
-| POST | `/reports` | user | `{ targetType, targetId, reason, details? }` |
-| GET | `/admin/reports` | admin | Filter by `status` |
-| PATCH | `/admin/reports/:id` | admin | `{ status, resolution? }` |
+| POST | `/reports` | user | `{ targetType, targetId, reason, details? }`. Reasons are per surface (`REPORT_REASONS_BY_TARGET`); a mismatch is `report_reason_mismatch` |
+| POST | `/copyright/notices` | public | A rights holder's notice, no account needed: `{ targetType, targetId, claimantName, claimantEmail, claimantStatement, evidenceUrl?, goodFaith: true, accuracy: true }`. A repeat notice from the same email on the same work returns the open one with `duplicate: true` |
+| POST | `/reports/:id/counter-notice` | author | `{ statement, contactEmail? }`; moves the report to `IN_REVIEW`, refuses a second answer (`409`) |
+| GET | `/admin/reports` | admin | Filter by `status`; rows carry `claimant` for a copyright notice and a null `reporter` |
+| GET | `/admin/reports/:id` | admin | The report, its target preview, the claimant and counter-notice, and every sibling report |
+| PATCH | `/admin/reports/:id` | admin | `{ action: CLAIM\|RESOLVE\|REJECT\|REINSTATE, note?, hideTarget?, banAuthor? }`. A takedown stores `restoreState`, so `REINSTATE` puts the work back exactly as it was (`nothing_to_restore` otherwise) |
 | GET | `/admin/stats` | admin | Users, stories, coins, reports |
 | GET | `/admin/kyc` | admin | KYC queue, filtered by `status` (default `PENDING`) |
 | PATCH | `/admin/kyc/:id` | admin | `{ status: VERIFIED\|REJECTED, note? }`, writes an audit entry |

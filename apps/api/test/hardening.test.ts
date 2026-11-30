@@ -38,9 +38,13 @@ describe('failure reporting', () => {
     try {
       const res = await probe.inject({ method: 'GET', url: '/__boom' });
       expect(res.statusCode).toBe(500);
-      expect(res.json()).toEqual({
-        error: { code: 'internal_error', message: 'Something went wrong' },
+      const body = res.json();
+      expect(body.error).toMatchObject({
+        code: 'internal_error',
+        message: 'Something went wrong',
       });
+      // The id is the only extra field: it lets support find the log line.
+      expect(Object.keys(body.error).sort()).toEqual(['code', 'message', 'requestId']);
       expect(res.body).not.toContain('SELECT');
       expect(res.body).not.toContain('/srv/qisso');
     } finally {

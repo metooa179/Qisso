@@ -24,6 +24,7 @@ import { buildLogger } from './lib/logger.js';
 import { realtime } from './lib/realtime.js';
 import { isTransientDbError } from './lib/retry.js';
 import { registerSecurity } from './lib/security.js';
+import { registerPlatformGuard } from './lib/platformGuard.js';
 import { recordSecurityEvent } from './lib/securityEvents.js';
 
 export interface BuildOptions {
@@ -45,6 +46,17 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
     trustProxy: true,
     bodyLimit: 2 * 1024 * 1024,
     /**
+     * PRD §50: every response carries an id, and every error repeats it, so a
+     * reader who reports "it failed" can be matched to one log line.
+     */
+    genReqId: (req) => {
+      const incoming = req.headers['x-request-id'];
+      if (typeof incoming === 'string' && incoming.length > 0 && incoming.length <= 64) {
+        return incoming;
+      }
+      return `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    },
+    /**
      * PRD §37.2 API versioning. `/v1/stories` and `/stories` reach the same route:
      * the rewrite keeps one handler per endpoint while giving clients a stable
      * prefix to pin, so a future `/v2` can diverge without breaking shipped apps.
@@ -64,23 +76,47 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
 
   app.setErrorHandler((error: FastifyError, req, reply) => {
     if (error instanceof AppError) {
-      reply.code(error.status).send({ error: { code: error.code, message: error.message } });
+      const details = (error as AppError & { payload?: Record<string, unknown> }).payload;
+      reply.code(error.status).send({
+        error: {
+          code: error.code,
+          message: error.message,
+          requestId: req.id,
+          ...(details ? { details } : {}),
+        },
+      });
       return;
     }
     if (error.validation) {
-      reply
-        .code(400)
-        .send({ error: { code: 'validation_failed', message: error.message } });
+      reply.code(400).send({
+        error: { code: 'validation_failed', message: error.message, requestId: req.id },
+      });
       return;
     }
     // Plugins (rate limit, body parser) throw with their own 4xx status; keep it
     // instead of reporting every client mistake as a server failure.
     const status = typeof error.statusCode === 'number' ? error.statusCode : 0;
     if (status >= 400 && status < 500) {
+      const details = (error as FastifyError & { payload?: Record<string, unknown> }).payload;
       reply.code(status).send({
         error: {
           code: status === 429 ? 'rate_limited' : (error.code ?? 'bad_request'),
           message: error.message,
+          requestId: req.id,
+          ...(details ? { details } : {}),
+        },
+      });
+      return;
+    }
+    // 426 and 503 from the platform guard carry the same shape.
+    if (status === 426 || status === 503) {
+      const details = (error as FastifyError & { payload?: Record<string, unknown> }).payload;
+      reply.code(status).send({
+        error: {
+          code: error.code ?? (status === 426 ? 'app_update_required' : 'service_unavailable'),
+          message: error.message,
+          requestId: req.id,
+          ...(details ? { details } : {}),
         },
       });
       return;
@@ -101,13 +137,18 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
       error: {
         code: 'internal_error',
         message: config.exposeErrorDetails ? error.message : 'Something went wrong',
+        requestId: req.id,
       },
     });
   });
 
   app.setNotFoundHandler((req, reply) => {
     reply.code(404).send({
-      error: { code: 'not_found', message: `No route for ${req.method} ${req.url}` },
+      error: {
+        code: 'not_found',
+        message: `No route for ${req.method} ${req.url}`,
+        requestId: req.id,
+      },
     });
   });
 
@@ -115,6 +156,11 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
    * PRD §37.4 monitoring. Latency is recorded per route pattern, not per URL, so a
    * popular story does not create one metric series per id.
    */
+  app.addHook('onSend', async (req, reply, payload) => {
+    reply.header('x-request-id', req.id);
+    return payload;
+  });
+
   app.addHook('onResponse', async (req, reply) => {
     const route = req.routeOptions?.url ?? 'unmatched';
     const labels = { method: req.method, route, status: reply.statusCode };
@@ -124,6 +170,20 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
       route,
     });
     if (reply.statusCode >= 500) increment('qisso_http_server_errors_total', { route });
+
+    /**
+     * PRD §46 "slow APIs monitored". A route that crosses the budget is named in
+     * the log with its duration, and counted, so a regression shows up as a rising
+     * series rather than as a complaint from a reader.
+     */
+    const budget = config.observability.slowRequestMs;
+    if (budget > 0 && reply.elapsedTime > budget) {
+      increment('qisso_http_slow_requests_total', { route, method: req.method });
+      req.log.warn(
+        { route, method: req.method, durationMs: Math.round(reply.elapsedTime), budgetMs: budget },
+        'slow request',
+      );
+    }
   });
 
   /**
@@ -206,6 +266,7 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
 
   // PRD §43: headers, HTTPS and the origin check run before any route sees the body.
   registerSecurity(app);
+  registerPlatformGuard(app);
 
 
   registerAuth(app);

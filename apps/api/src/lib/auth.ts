@@ -74,6 +74,31 @@ export async function userFromToken(token: string, use: TokenUse = 'access'): Pr
   };
 }
 
+/**
+ * Why a token that verifies still does not open the door. A suspended reader used
+ * to be told "Authentication required", which reads like a bug and gives them
+ * nothing to act on; PRD §50 asks for a message a person can understand.
+ */
+export interface SuspensionNotice {
+  reason: string | null;
+  until: string | null;
+}
+
+export async function suspensionFromToken(token: string): Promise<SuspensionNotice | null> {
+  const payload = verifyToken(token);
+  if (!payload || payload.scope !== undefined) return null;
+  const user = await prisma.user.findUnique({
+    where: { id: payload.sub },
+    select: { banned: true, bannedUntil: true, banReason: true, sessionVersion: true },
+  });
+  if (!user || !isSuspended(user)) return null;
+  if ((payload.sv ?? 0) !== user.sessionVersion) return null;
+  return {
+    reason: user.banReason,
+    until: user.bannedUntil ? user.bannedUntil.toISOString() : null,
+  };
+}
+
 export async function loadUserFromRequest(req: FastifyRequest): Promise<AuthUser | null> {
   const header = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) return null;
@@ -85,7 +110,23 @@ export function registerAuth(app: FastifyInstance): void {
 
   app.decorate('authenticate', async (req: FastifyRequest): Promise<AuthUser> => {
     const user = await loadUserFromRequest(req);
-    if (!user) throw unauthorized();
+    if (!user) {
+      const header = req.headers.authorization;
+      const notice = header?.startsWith('Bearer ')
+        ? await suspensionFromToken(header.slice(7).trim()).catch(() => null)
+        : null;
+      if (notice) {
+        const error = forbidden(
+          notice.until
+            ? 'This account is suspended until the date shown in your inbox.'
+            : 'This account is suspended.',
+          'account_suspended',
+        );
+        Object.assign(error, { payload: notice });
+        throw error;
+      }
+      throw unauthorized();
+    }
     req.currentUser = user;
     return user;
   });

@@ -1,4 +1,5 @@
 import { STORY_READABLE_STATUS, CATEGORIES, CATEGORY_GROUPS, type CategoryCatalogueView, type CategoryGroupView, type CategoryView } from '@qisso/shared';
+import { REFERENCE_TTL_SECONDS, cacheRemember, referenceKeys } from '../../lib/cache.js';
 import { prisma } from '../../lib/db.js';
 import { badRequest } from '../../lib/errors.js';
 
@@ -55,6 +56,17 @@ function toView(row: CategoryRow, storyCount: number): CategoryView {
  * shelves are dropped unless an admin asked for them.
  */
 export async function categoryCatalogue(options: { includeInactive?: boolean } = {}) {
+  // The reader-facing catalogue is the same for everyone; staff see inactive rows
+  // too, so only the public shape is cached.
+  if (!options.includeInactive) {
+    return cacheRemember(referenceKeys.categories, REFERENCE_TTL_SECONDS, () =>
+      buildCatalogue(options),
+    );
+  }
+  return buildCatalogue(options);
+}
+
+async function buildCatalogue(options: { includeInactive?: boolean } = {}) {
   await ensureCategories();
   const rows = await prisma.category.findMany({
     where: options.includeInactive ? {} : { active: true },

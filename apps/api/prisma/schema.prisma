@@ -897,12 +897,13 @@ model ReadingHistory {
 }
 
 model Report {
-  id         String    @id @default(cuid())
-  reporterId String
+  id String @id @default(cuid())
+  /// Null for a copyright notice filed by a rights holder who has no account.
+  reporterId String?
   /// STORY | CHAPTER | COMMENT | POST | USER | GROUP | MESSAGE
   targetType String
   targetId   String
-  /// COPYRIGHT | PLAGIARISM | ABUSE | HARASSMENT | HATE_SPEECH | SPAM | ADULT | SELF_HARM | MISINFORMATION | IMPERSONATION | OTHER
+  /// COPYRIGHT | PLAGIARISM | ABUSE | HARASSMENT | THREATS | HATE_SPEECH | SPAM | ADULT | SELF_HARM | MISINFORMATION | IMPERSONATION | FRAUD | ILLEGAL | OTHER
   reason     String
   details    String?
   /// OPEN | IN_REVIEW | RESOLVED | REJECTED — closed rows are kept, never deleted
@@ -914,7 +915,18 @@ model Report {
   createdAt  DateTime  @default(now())
   resolvedAt DateTime?
 
-  reporter User  @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  /// PRD §45 copyright notices: who claims the work and on what basis.
+  claimantName      String?
+  claimantEmail     String?
+  claimantStatement String?
+  /// The author's answer to a takedown. A reviewer decides on it; nothing is
+  /// reinstated automatically.
+  counterNotice   String?
+  counterNoticeAt DateTime?
+  /// What the target's status was before a takedown, so a wrong claim can be undone.
+  restoreState String?
+
+  reporter User? @relation(fields: [reporterId], references: [id], onDelete: Cascade)
   reviewer User? @relation("ReportReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
 
   @@index([status, createdAt])
@@ -1478,4 +1490,31 @@ model Job {
   @@index([status, runAt])
   @@index([kind, status])
   @@index([createdAt])
+}
+
+/// PRD §48. One row per switch an operator can flip without a deploy. `enabled`
+/// is the master switch; `rolloutPercent` narrows it to a stable slice of users,
+/// and `allowUserIds` is the exception list for the people who asked for it first.
+model FeatureFlag {
+  key            String   @id
+  enabled        Boolean  @default(true)
+  /// 0–100. Ignored when `enabled` is false; 100 means everybody.
+  rolloutPercent Int      @default(100)
+  /// JSON array of user ids that always see the feature, even at 0%.
+  allowUserIds   String   @default("[]")
+  description    String?
+  updatedBy      String?
+  updatedAt      DateTime @updatedAt
+  createdAt      DateTime @default(now())
+}
+
+/// PRD §49. Platform configuration an admin edits at runtime: branding, minimum
+/// app version, maintenance mode, AI limits, notification copy. Values are JSON
+/// so one table serves every shape without a migration per knob.
+model PlatformSetting {
+  key       String   @id
+  value     String
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
 }

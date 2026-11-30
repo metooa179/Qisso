@@ -103,7 +103,9 @@ describe('suspend, ban and unban (PRD §32)', () => {
 
     // The session rows are gone, so the suspended reader cannot refresh their way back in.
     expect(await prisma.authSession.count({ where: { userId: reader.id } })).toBe(0);
-    expect((await get(reader, '/me')).statusCode).toBe(401);
+    const afterSuspend = await get(reader, '/me');
+    expect(afterSuspend.statusCode).toBe(403);
+    expect(afterSuspend.json().error.code).toBe('account_suspended');
 
     const audit = await prisma.auditLog.findFirst({ where: { action: 'USER_SUSPENDED', targetId: reader.id } });
     expect(audit?.actorId).toBe(admin.id);

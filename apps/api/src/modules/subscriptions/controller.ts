@@ -4,6 +4,7 @@ import type { Membership } from '@prisma/client';
 import { config } from '../../config.js';
 import { prisma } from '../../lib/db.js';
 import { badRequest, forbidden, notFound, paymentRequired } from '../../lib/errors.js';
+import { requireFeature } from '../../lib/features.js';
 import { parse } from '../../lib/http.js';
 import { activatePaidOrder, membershipPackId, planForTier, type MembershipPlan } from './service.js';
 import { notify } from '../notifications/service.js';
@@ -91,6 +92,7 @@ export async function membershipRoutes(app: FastifyInstance): Promise<void> {
     '/membership/orders',
     { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
     async (req, reply) => {
+      await requireFeature(app, req, 'premium');
       const viewer = await app.authenticate(req);
       const input = parse(membershipOrderSchema, req.body);
       const plan = requirePlan(input.tier);
@@ -111,6 +113,7 @@ export async function membershipRoutes(app: FastifyInstance): Promise<void> {
   );
 
   app.post('/membership', async (req, reply) => {
+    await requireFeature(app, req, 'premium');
     const viewer = await app.authenticate(req);
     const input = parse(membershipSchema, req.body);
     const plan = requirePlan(input.tier);

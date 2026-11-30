@@ -5,6 +5,7 @@ import { audit, requireCapability } from '../../lib/admin.js';
 import { loadUserFromRequest } from '../../lib/auth.js';
 import { isAdFree } from '../../lib/serialize.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { requireFeature } from '../../lib/features.js';
 import { hasWriterBatch } from '../writer-studio/writerBadge.js';
 import { buildAdReport, ensureAdDefaults, isAdFormat, isAdPlacement, loadAdSettings, placementView, settingsView, unitView } from './service.js';
 
@@ -16,6 +17,11 @@ const DAY = 24 * 60 * 60 * 1000;
  * frequency has not been used up. Clients ask; the server answers.
  */
 export async function adRoutes(app: FastifyInstance): Promise<void> {
+  // PRD §48: ads are switched off for a campaign, a store review, or a paying tier.
+  app.addHook('onRequest', async (req) => {
+    await requireFeature(app, req, 'ads');
+  });
+
   /** Public config every client reads before mounting a slot. */
   app.get('/ads/config', async () => {
     await ensureAdDefaults();

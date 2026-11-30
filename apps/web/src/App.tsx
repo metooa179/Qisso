@@ -66,6 +66,7 @@ export function App() {
       {/* Public: the sign-in wall links here, so they must open without a session. */}
       <Route path="/terms" element={<Legal doc="terms" />} />
       <Route path="/privacy" element={<Legal doc="privacy" />} />
+      <Route path="/policy" element={<Legal doc="policy" />} />
       {/* Recovery has to work signed out — that is the whole point. */}
       <Route path="/forgot-password" element={<Recovery mode="forgot" />} />
       <Route path="/reset-password" element={<Recovery mode="reset" />} />
