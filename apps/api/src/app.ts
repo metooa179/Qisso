@@ -12,6 +12,7 @@ import { storyRoutes } from './routes/stories.js';
 import { categoryRoutes } from './routes/categories.js';
 import { profileRoutes } from './routes/profiles.js';
 import { chapterRoutes } from './routes/chapters.js';
+import { readingRoutes } from './routes/reading.js';
 import { engagementRoutes } from './routes/engagement.js';
 import { commerceRoutes } from './routes/commerce.js';
 import { authorRoutes } from './routes/authors.js';
@@ -160,6 +161,7 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
   await app.register(categoryRoutes);
   await app.register(profileRoutes);
   await app.register(chapterRoutes);
+  await app.register(readingRoutes);
   await app.register(engagementRoutes);
   await app.register(commerceRoutes);
   await app.register(authorRoutes);

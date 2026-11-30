@@ -86,7 +86,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     const story = await findStoryBySlugForViewer(slug, viewer?.id ?? null, viewer?.role);
     const isOwnerView = Boolean(viewer && (viewer.id === story.authorId || hasRole(viewer.role, ['ADMIN'])));
 
-    const [chapters, unlocks, follow, rating, like, review, saved] = await Promise.all([
+    const [chapters, unlocks, follow, rating, like, review, saved, progress] = await Promise.all([
       prisma.chapter.findMany({
         where: { storyId: story.id, ...(isOwnerView ? {} : { status: 'PUBLISHED' }) },
         orderBy: { index: 'asc' },
@@ -117,6 +117,12 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
       viewer
         ? prisma.savedStory.count({ where: { userId: viewer.id, storyId: story.id } })
         : Promise.resolve(0),
+      viewer
+        ? prisma.readProgress.findUnique({
+            where: { userId_storyId: { userId: viewer.id, storyId: story.id } },
+            include: { chapter: { select: { index: true, title: true } } },
+          })
+        : Promise.resolve(null),
     ]);
 
     const unlockedIds = new Set(unlocks.map((u) => u.chapterId));
@@ -131,6 +137,15 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
       myReviewed: Boolean(rating) || review > 0,
       myReaction: like ? ('LIKE' as const) : null,
       isSaved: saved > 0,
+      progress: progress
+        ? {
+            chapterId: progress.chapterId,
+            chapterIndex: progress.chapter.index,
+            chapterTitle: progress.chapter.title,
+            percent: progress.percent,
+            updatedAt: progress.updatedAt.toISOString(),
+          }
+        : null,
     };
   });
 

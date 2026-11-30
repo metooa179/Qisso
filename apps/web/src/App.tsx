@@ -20,6 +20,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default:
 const Discover = lazy(() => import('./pages/Discover').then((m) => ({ default: m.Discover })));
 const Feed = lazy(() => import('./pages/Feed').then((m) => ({ default: m.Feed })));
 const Legal = lazy(() => import('./pages/Legal').then((m) => ({ default: m.Legal })));
+const History = lazy(() => import('./pages/History').then((m) => ({ default: m.History })));
 const Library = lazy(() => import('./pages/Library').then((m) => ({ default: m.Library })));
 const Membership = lazy(() =>
   import('./pages/Membership').then((m) => ({ default: m.Membership })),
@@ -82,6 +83,7 @@ export function App() {
         <Route path="/membership" element={<Membership />} />
         <Route path="/notifications" element={<Notifications />} />
         <Route path="/library" element={<Library />} />
+        <Route path="/history" element={<History />} />
         <Route path="/wallet" element={<Wallet />} />
         <Route path="/coins" element={<Coins />} />
         <Route path="/write" element={<WriterDashboard />} />

@@ -1,9 +1,28 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { isRtlLanguage, type ChapterContent } from '@qisso/shared';
+import {
+  CHAPTER_FEEDBACK_KINDS,
+  READER,
+  isRtlLanguage,
+  type ChapterContent,
+  type ChapterFeedbackCounts,
+  type ChapterFeedbackKind,
+  type ReaderAlign,
+  type ReaderBackground,
+} from '@qisso/shared';
 import { api, errorMessage } from '../../../src/api';
 import { AdBanner, useInterstitial, useRewardedAd } from '../../../src/ads';
 import { adReason } from '../../../src/adReason';
@@ -13,18 +32,36 @@ import { usePrefs } from '../../../src/prefs';
 import { Button, Cover, ErrorNote, Loading } from '../../../src/ui';
 import { colors, radius, serif, space } from '../../../src/theme';
 
-type ReaderTheme = 'light' | 'sepia' | 'dark';
+type ReaderMode = 'light' | 'dark';
 
-/** Same papers as the web reader (`.reader-shell[data-reader-theme]`). */
-const PAPERS: Record<ReaderTheme, { bg: string; fg: string; muted: string; rule: string }> = {
-  light: { bg: '#fdfbf7', fg: '#241c14', muted: '#7b6a58', rule: 'rgba(36,28,20,0.1)' },
+/** Same papers as the web reader (`.reader-shell[data-reader-bg]`). */
+const PAPERS: Record<ReaderBackground, { bg: string; fg: string; muted: string; rule: string }> = {
+  paper: { bg: '#fdfbf7', fg: '#241c14', muted: '#7b6a58', rule: 'rgba(36,28,20,0.1)' },
+  cream: { bg: '#f7efe2', fg: '#33261a', muted: '#7c6750', rule: 'rgba(51,38,26,0.12)' },
   sepia: { bg: '#f3e7d0', fg: '#46331d', muted: '#8a7251', rule: 'rgba(70,51,29,0.14)' },
-  dark: { bg: '#0a0b0d', fg: '#e6e9ee', muted: '#8b929d', rule: 'rgba(230,233,238,0.14)' },
+  grey: { bg: '#eef0f2', fg: '#23272b', muted: '#5f6771', rule: 'rgba(35,39,43,0.12)' },
+  night: { bg: '#0a0b0d', fg: '#e6e9ee', muted: '#8b929d', rule: 'rgba(230,233,238,0.14)' },
 };
 
-const THEMES: ReaderTheme[] = ['light', 'sepia', 'dark'];
 const SETTINGS_KEY = 'qisso.reader';
 const RATING_KEYS = ['ratingWorst', 'ratingOkay', 'ratingFine', 'ratingGood', 'ratingBest'] as const;
+const FEEDBACK_LABELS: Record<ChapterFeedbackKind, 'feedbackLoved' | 'feedbackConfused' | 'feedbackTypo'> = {
+  LOVED: 'feedbackLoved',
+  CONFUSED: 'feedbackConfused',
+  TYPO: 'feedbackTypo',
+};
+const BACKGROUND_LABELS: Record<ReaderBackground, 'bgPaper' | 'bgCream' | 'bgSepia' | 'bgGrey' | 'bgNight'> = {
+  paper: 'bgPaper',
+  cream: 'bgCream',
+  sepia: 'bgSepia',
+  grey: 'bgGrey',
+  night: 'bgNight',
+};
+const SPACING_LABELS: Record<string, 'spacingCompact' | 'spacingNormal' | 'spacingRelaxed'> = {
+  '1.6': 'spacingCompact',
+  '1.85': 'spacingNormal',
+  '2.1': 'spacingRelaxed',
+};
 
 /** Remaining wait as hh:mm:ss. */
 function countdown(freeAt: string, now: number): string {
@@ -44,21 +81,58 @@ export default function ReaderScreen() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [adBusy, setAdBusy] = useState(false);
-  const [theme, setTheme] = useState<ReaderTheme>('light');
+  const [mode, setMode] = useState<ReaderMode>('light');
+  const [background, setBackground] = useState<ReaderBackground>('paper');
   const [fontSize, setFontSize] = useState(19);
+  const [lineHeight, setLineHeight] = useState<number>(1.85);
+  const [align, setAlign] = useState<ReaderAlign>('left');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [bookmarked, setBookmarked] = useState(false);
+  const [feedbackKind, setFeedbackKind] = useState<ChapterFeedbackKind | null>(null);
+  const [feedbackBody, setFeedbackBody] = useState('');
+  const [feedbackCounts, setFeedbackCounts] = useState<ChapterFeedbackCounts>({
+    LOVED: 0,
+    CONFUSED: 0,
+    TYPO: 0,
+  });
+  const [feedbackSaved, setFeedbackSaved] = useState(false);
+  const [resumePercent, setResumePercent] = useState(0);
   const [rating, setRating] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [offlineCopy, setOfflineCopy] = useState(false);
+  const scrollRef = useRef<ScrollView>(null);
+  const viewport = useRef({ height: 0, content: 0 });
+  const restoredFor = useRef<string | null>(null);
+  const savedPercent = useRef(1);
 
-  const paper = PAPERS[theme];
+  const paper = PAPERS[background];
 
   useEffect(() => {
     void AsyncStorage.getItem(SETTINGS_KEY).then((raw) => {
       if (!raw) return;
       try {
-        const saved = JSON.parse(raw) as { theme?: ReaderTheme; fontSize?: number };
-        if (saved.theme && THEMES.includes(saved.theme)) setTheme(saved.theme);
-        if (typeof saved.fontSize === 'number') setFontSize(Math.min(30, Math.max(15, saved.fontSize)));
+        const saved = JSON.parse(raw) as {
+          theme?: string;
+          background?: ReaderBackground;
+          fontSize?: number;
+          lineHeight?: number;
+          align?: ReaderAlign;
+        };
+        // Pre-§12 saves held a single `theme`; map it onto a paper.
+        if (saved.theme === 'dark') {
+          setMode('dark');
+          setBackground('night');
+        } else if (saved.theme === 'sepia') {
+          setBackground('sepia');
+        }
+        if (saved.background && saved.background in PAPERS) setBackground(saved.background);
+        if (typeof saved.fontSize === 'number') {
+          setFontSize(Math.min(READER.fontMax, Math.max(READER.fontMin, saved.fontSize)));
+        }
+        if (typeof saved.lineHeight === 'number' && READER.lineHeights.includes(saved.lineHeight as never)) {
+          setLineHeight(saved.lineHeight);
+        }
+        if (saved.align === 'justify' || saved.align === 'left') setAlign(saved.align);
       } catch {
         // Corrupt settings fall back to the defaults above.
       }
@@ -66,14 +140,28 @@ export default function ReaderScreen() {
   }, []);
 
   useEffect(() => {
-    void AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify({ theme, fontSize }));
-  }, [theme, fontSize]);
+    void AsyncStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({ theme: mode, background, fontSize, lineHeight, align }),
+    );
+  }, [mode, background, fontSize, lineHeight, align]);
+
+  /** The mode switch parks the reader on night paper, and back on the light one. */
+  function chooseMode(next: ReaderMode) {
+    setMode(next);
+    setBackground(next === 'dark' ? 'night' : background === 'night' ? 'paper' : background);
+  }
 
   const load = useCallback(async () => {
     try {
       const content = await api.getChapter(String(storyId), Number(index));
       setChapter(content);
       if (!content.locked) void cacheChapter(String(storyId), Number(index), content);
+      setBookmarked(content.isBookmarked);
+      setFeedbackKind(content.myFeedback?.kind ?? null);
+      setFeedbackBody(content.myFeedback?.body ?? '');
+      setFeedbackCounts(content.feedbackCounts);
+      setFeedbackSaved(false);
     } catch (err) {
       // No network: fall back to the copy this phone saved the last time.
       const cached = await cachedChapter(String(storyId), Number(index));
@@ -107,13 +195,67 @@ export default function ReaderScreen() {
     return () => clearInterval(timer);
   }, [chapter?.locked, chapter?.freeAt]);
 
-  // A phone scroll has no cheap percentage; opening the chapter is the signal.
-  useEffect(() => {
-    if (!chapter || chapter.locked) return;
-    void api.saveProgress(String(storyId), { chapterId: chapter.id, percent: 1 }).catch(() => {
+  /** Scroll position as a percentage, sent at most once per 5% step. */
+  function onScroll(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    viewport.current = { height: layoutMeasurement.height, content: contentSize.height };
+    const scrollable = contentSize.height - layoutMeasurement.height;
+    if (scrollable <= 0 || !chapter || chapter.locked) return;
+    const percent = Math.min(100, Math.max(1, Math.round((contentOffset.y / scrollable) * 100)));
+    if (Math.abs(percent - savedPercent.current) < 5) return;
+    savedPercent.current = percent;
+    void api.saveProgress(String(storyId), { chapterId: chapter.id, percent }).catch(() => {
       // Offline: the local shelf still has the text, and the server will catch up.
     });
-  }, [chapter, storyId]);
+  }
+
+  /** Land the reader back where they stopped, unless they were at the top. */
+  useEffect(() => {
+    if (!chapter || chapter.locked) return;
+    const percent = chapter.progressPercent;
+    savedPercent.current = Math.max(1, percent);
+    setResumePercent(percent >= 5 ? percent : 0);
+    if (percent < 5 || restoredFor.current === chapter.id) return;
+    restoredFor.current = chapter.id;
+    const timer = setTimeout(() => {
+      const scrollable = viewport.current.content - viewport.current.height;
+      if (scrollable <= 0) return;
+      scrollRef.current?.scrollTo({ y: (percent / 100) * scrollable, animated: false });
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [chapter]);
+
+  async function toggleBookmark() {
+    if (!chapter) return;
+    if (!user) {
+      router.push('/login');
+      return;
+    }
+    try {
+      const result = await api.toggleBookmark(chapter.id);
+      setBookmarked(result.bookmarked);
+    } catch (err) {
+      Alert.alert(t('error'), errorMessage(err));
+    }
+  }
+
+  async function saveFeedback() {
+    if (!chapter || !feedbackKind) return;
+    if (!user) {
+      router.push('/login');
+      return;
+    }
+    try {
+      const state = await api.sendChapterFeedback(chapter.id, {
+        kind: feedbackKind,
+        body: feedbackBody.trim() || undefined,
+      });
+      setFeedbackCounts(state.counts);
+      setFeedbackSaved(true);
+    } catch (err) {
+      Alert.alert(t('error'), errorMessage(err));
+    }
+  }
 
   function goToChapter(target: number) {
     router.replace({
@@ -195,39 +337,158 @@ export default function ReaderScreen() {
           <Text style={[styles.topAction, { color: paper.fg }]}>← {t('back')}</Text>
         </Pressable>
         <View style={styles.topRight}>
-          <Pressable onPress={() => setFontSize((size) => Math.max(15, size - 1))} hitSlop={8}>
-            <Text style={[styles.topAction, { color: paper.fg }]}>A−</Text>
+          <Pressable onPress={() => void toggleBookmark()} hitSlop={8}>
+            <Text style={[styles.topAction, { color: bookmarked ? colors.accent : paper.muted }]}>
+              {bookmarked ? '★' : '☆'}
+            </Text>
           </Pressable>
-          <Text style={[styles.topMuted, { color: paper.muted }]}>{fontSize}</Text>
-          <Pressable onPress={() => setFontSize((size) => Math.min(30, size + 1))} hitSlop={8}>
-            <Text style={[styles.topAction, { color: paper.fg }]}>A+</Text>
+          <Pressable
+            onPress={() => setSettingsOpen((open) => !open)}
+            hitSlop={8}
+            accessibilityLabel={t('readerSettings')}
+          >
+            <Text style={[styles.topAction, { color: paper.fg }]}>Aa</Text>
           </Pressable>
-          {THEMES.map((value) => (
-            <Pressable
-              key={value}
-              onPress={() => setTheme(value)}
-              style={[styles.themePill, theme === value && styles.themePillActive]}
-            >
-              <Text
-                style={[
-                  styles.themeText,
-                  { color: theme === value ? colors.accentInk : paper.muted },
-                ]}
-              >
-                {t(value)}
-              </Text>
-            </Pressable>
-          ))}
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space(12) }]}>
+      {settingsOpen && (
+        <View style={[styles.settings, { borderBottomColor: paper.rule }]}>
+          <View style={styles.settingsRow}>
+            <Text style={[styles.settingsLabel, { color: paper.muted }]}>{t('readerFont')}</Text>
+            <View style={styles.settingsGroup}>
+              <Pressable
+                onPress={() => setFontSize((size) => Math.max(READER.fontMin, size - READER.fontStep))}
+                hitSlop={8}
+              >
+                <Text style={[styles.topAction, { color: paper.fg }]}>A−</Text>
+              </Pressable>
+              <Text style={[styles.topMuted, { color: paper.muted }]}>{fontSize}</Text>
+              <Pressable
+                onPress={() => setFontSize((size) => Math.min(READER.fontMax, size + READER.fontStep))}
+                hitSlop={8}
+              >
+                <Text style={[styles.topAction, { color: paper.fg }]}>A+</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          <View style={styles.settingsRow}>
+            <Text style={[styles.settingsLabel, { color: paper.muted }]}>{t('readerBackground')}</Text>
+            <View style={styles.settingsGroup}>
+              {READER.backgrounds.map((value) => (
+                <Pressable
+                  key={value}
+                  onPress={() => setBackground(value)}
+                  style={[
+                    styles.swatch,
+                    { backgroundColor: PAPERS[value].bg },
+                    background === value && styles.swatchActive,
+                  ]}
+                  accessibilityLabel={t(BACKGROUND_LABELS[value])}
+                />
+              ))}
+            </View>
+          </View>
+
+          <View style={styles.settingsRow}>
+            <Text style={[styles.settingsLabel, { color: paper.muted }]}>{t('readerLineSpacing')}</Text>
+            <View style={styles.settingsGroup}>
+              {READER.lineHeights.map((value) => (
+                <Pressable
+                  key={value}
+                  onPress={() => setLineHeight(value)}
+                  style={[styles.themePill, lineHeight === value && styles.themePillActive]}
+                >
+                  <Text
+                    style={[
+                      styles.themeText,
+                      { color: lineHeight === value ? colors.accentInk : paper.muted },
+                    ]}
+                  >
+                    {t(SPACING_LABELS[String(value)]!)}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+
+          <View style={styles.settingsRow}>
+            <Text style={[styles.settingsLabel, { color: paper.muted }]}>{t('readerAlign')}</Text>
+            <View style={styles.settingsGroup}>
+              {(['left', 'justify'] as const).map((value) => (
+                <Pressable
+                  key={value}
+                  onPress={() => setAlign(value)}
+                  style={[styles.themePill, align === value && styles.themePillActive]}
+                >
+                  <Text
+                    style={[
+                      styles.themeText,
+                      { color: align === value ? colors.accentInk : paper.muted },
+                    ]}
+                  >
+                    {t(value === 'left' ? 'alignLeft' : 'alignJustify')}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+
+          <View style={styles.settingsRow}>
+            <Text style={[styles.settingsLabel, { color: paper.muted }]}>{t('theme')}</Text>
+            <View style={styles.settingsGroup}>
+              {(['light', 'dark'] as const).map((value) => (
+                <Pressable
+                  key={value}
+                  onPress={() => chooseMode(value)}
+                  style={[styles.themePill, mode === value && styles.themePillActive]}
+                >
+                  <Text
+                    style={[
+                      styles.themeText,
+                      { color: mode === value ? colors.accentInk : paper.muted },
+                    ]}
+                  >
+                    {t(value)}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        </View>
+      )}
+
+      <ScrollView
+        ref={scrollRef}
+        onScroll={onScroll}
+        scrollEventThrottle={200}
+        onContentSizeChange={(_width, height) => {
+          viewport.current.content = height;
+        }}
+        onLayout={(event) => {
+          viewport.current.height = event.nativeEvent.layout.height;
+        }}
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space(12) }]}
+      >
         {offlineCopy ? (
           <Text style={[styles.eyebrow, { color: paper.muted }]}>{t('offlineCopy')}</Text>
         ) : null}
         <Text style={[styles.eyebrow, { color: paper.muted }]}>
           {t('chapterEyebrow', { n: chapter.index })}
         </Text>
+        {resumePercent > 0 && (
+          <Pressable
+            onPress={() => {
+              setResumePercent(0);
+              scrollRef.current?.scrollTo({ y: 0, animated: true });
+            }}
+          >
+            <Text style={[styles.resumeNote, { color: paper.muted }]}>
+              {t('resumeHere')} · {resumePercent}% · {t('startOver')}
+            </Text>
+          </Pressable>
+        )}
         <Text style={[styles.title, { color: paper.fg }]}>{chapter.title}</Text>
         <View style={[styles.rule, { backgroundColor: paper.rule }]} />
 
@@ -271,8 +532,12 @@ export default function ReaderScreen() {
                   {
                     color: paper.fg,
                     fontSize,
-                    lineHeight: fontSize * 1.85,
-                    textAlign: isRtlLanguage(chapter.language) ? 'right' : 'left',
+                    lineHeight: fontSize * lineHeight,
+                    textAlign: isRtlLanguage(chapter.language)
+                      ? 'right'
+                      : align === 'justify'
+                        ? 'justify'
+                        : 'left',
                     writingDirection: isRtlLanguage(chapter.language) ? 'rtl' : 'ltr',
                   },
                 ]}
@@ -319,6 +584,50 @@ export default function ReaderScreen() {
             </Link>
           </View>
         )}
+
+        {!chapter.locked ? (
+          <View style={[styles.endCard, { borderColor: paper.rule }]}>
+            <Text style={[styles.endTitle, { color: paper.fg }]}>{t('chapterFeedbackTitle')}</Text>
+            <Text style={[styles.endHint, { color: paper.muted }]}>{t('chapterFeedbackHint')}</Text>
+            <View style={styles.feedbackRow}>
+              {CHAPTER_FEEDBACK_KINDS.map((kind) => (
+                <Pressable
+                  key={kind}
+                  onPress={() => setFeedbackKind(kind)}
+                  style={[styles.themePill, feedbackKind === kind && styles.themePillActive]}
+                >
+                  <Text
+                    style={[
+                      styles.themeText,
+                      { color: feedbackKind === kind ? colors.accentInk : paper.muted },
+                    ]}
+                  >
+                    {t(FEEDBACK_LABELS[kind])}
+                    {feedbackCounts[kind] > 0 ? ` ${feedbackCounts[kind]}` : ''}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            {feedbackKind ? (
+              <>
+                <TextInput
+                  value={feedbackBody}
+                  onChangeText={setFeedbackBody}
+                  placeholder={t('feedbackNotePlaceholder')}
+                  placeholderTextColor={paper.muted}
+                  maxLength={500}
+                  multiline
+                  style={[styles.feedbackInput, { color: paper.fg, borderColor: paper.rule }]}
+                />
+                <Button
+                  label={feedbackSaved ? t('feedbackSaved') : t('post')}
+                  variant="accent"
+                  onPress={() => void saveFeedback()}
+                />
+              </>
+            ) : null}
+          </View>
+        ) : null}
 
         {!isOwnStory ? (
           <View style={[styles.endCard, { borderColor: paper.rule }]}>
@@ -420,4 +729,25 @@ const styles = StyleSheet.create({
   reviewRow: { flexDirection: 'row', gap: space(4) },
   link: { fontSize: 13, fontWeight: '600' },
   nav: { flexDirection: 'row', justifyContent: 'space-between', marginTop: space(6) },
+  settings: {
+    paddingHorizontal: space(4),
+    paddingVertical: space(3),
+    gap: space(2),
+    borderBottomWidth: 1,
+  },
+  settingsRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  settingsLabel: { fontSize: 12 },
+  settingsGroup: { flexDirection: 'row', alignItems: 'center', gap: space(1.5) },
+  swatch: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: 'transparent' },
+  swatchActive: { borderColor: colors.accent },
+  resumeNote: { fontSize: 11, textAlign: 'center' },
+  feedbackRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space(1.5) },
+  feedbackInput: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: space(3),
+    minHeight: 64,
+    fontSize: 13,
+    textAlignVertical: 'top',
+  },
 });

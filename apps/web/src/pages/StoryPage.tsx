@@ -126,9 +126,10 @@ export function StoryPage() {
     ];
   }, [story, t]);
 
+  /** Resume from the saved chapter, or open the first one of the season. */
   function startReading() {
     if (!story) return;
-    navigate(`/read/${story.id}/${firstChapter?.index ?? 1}`);
+    navigate(`/read/${story.id}/${story.progress?.chapterIndex ?? firstChapter?.index ?? 1}`);
   }
 
   /** Adds or removes the story from the reader's shelf, without opening it. */
@@ -317,10 +318,13 @@ export function StoryPage() {
               className="col-span-3 flex items-center justify-center gap-2 rounded-xl bg-saffron-500 py-2.5 text-sm font-semibold text-night-950"
             >
               <Icon name="book" size={16} />
-              {story.chapters.length > 0 && story.chapters[0]!.index > 1
-                ? t('storyContinueReading')
-                : t('storyStartReading')}
+              {story.progress ? t('storyContinueReading') : t('storyStartReading')}
             </button>
+            {story.progress && (
+              <p className="col-span-3 -mt-1 text-center text-[11px] text-ink-500">
+                {t('chapter')} {story.progress.chapterIndex} · {story.progress.percent}%
+              </p>
+            )}
             <button
               onClick={toggleLibrary}
               disabled={busy}

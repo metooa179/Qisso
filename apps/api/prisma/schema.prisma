@@ -108,6 +108,9 @@ model User {
   pushTokens      PushToken[]
   sessions        AuthSession[]
   savedStories    SavedStory[]
+  bookmarks       ChapterBookmark[]
+  chapterFeedback ChapterFeedback[]
+  readingHistory  ReadingHistory[]
 
   @@index([role])
 }
@@ -216,6 +219,9 @@ model Story {
   gifts        Gift[]
   progress     ReadProgress[]
   saves        SavedStory[]
+  bookmarks    ChapterBookmark[]
+  feedback     ChapterFeedback[]
+  history      ReadingHistory[]
   translations StoryTranslation[]
   categories   StoryCategory[]
 
@@ -281,6 +287,9 @@ model Chapter {
   progress     ReadProgress[]
   waits        ChapterUnlockWait[]
   translations ChapterTranslation[]
+  bookmarks    ChapterBookmark[]
+  feedback     ChapterFeedback[]
+  history      ReadingHistory[]
 
   @@unique([storyId, index])
   @@index([storyId, status])
@@ -674,6 +683,62 @@ model ReadProgress {
   chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
 
   @@unique([userId, storyId])
+}
+
+/// A chapter the reader wants to come back to (PRD §12). One bookmark per
+/// chapter, so tapping again removes it instead of stacking duplicates.
+model ChapterBookmark {
+  id        String   @id @default(cuid())
+  userId    String
+  storyId   String
+  chapterId String
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story   Story   @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, chapterId])
+  @@index([userId, createdAt])
+}
+
+/// Chapter-level feedback (PRD §12): a reader tells the writer how a chapter
+/// landed. One row per reader per chapter, editable, and only after they read it.
+model ChapterFeedback {
+  id        String   @id @default(cuid())
+  userId    String
+  storyId   String
+  chapterId String
+  /// LOVED | CONFUSED | TYPO
+  kind      String
+  body      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story   Story   @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, chapterId])
+  @@index([chapterId, kind])
+}
+
+/// What the reader actually opened, newest first (PRD §12 history). Separate
+/// from ReadProgress: progress is one row per story, this is one row per chapter.
+model ReadingHistory {
+  id        String   @id @default(cuid())
+  userId    String
+  storyId   String
+  chapterId String
+  percent   Int      @default(0)
+  readAt    DateTime @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story   Story   @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, chapterId])
+  @@index([userId, readAt])
 }
 
 model Report {

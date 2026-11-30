@@ -116,7 +116,7 @@
   }
 }
 
-/* Reader canvas — reading theme is its own axis (data-reader-theme), independent of
+/* Reader canvas — the paper (data-reader-bg) is its own axis, independent of
    the app theme, so every app theme parks the reader on a paper that suits it. */
 .reader-shell {
   --reader-bg: rgb(var(--ink-50));
@@ -129,31 +129,62 @@
   transition: background 200ms ease, color 200ms ease;
 }
 
-.reader-shell[data-reader-theme='light'] {
+.reader-shell[data-reader-bg='paper'] {
   --reader-bg: #fdfbf7;
   --reader-fg: #241c14;
   --reader-muted: #7b6a58;
   --reader-rule: rgba(36, 28, 20, 0.1);
 }
 
-.reader-shell[data-reader-theme='sepia'] {
+.reader-shell[data-reader-bg='cream'] {
+  --reader-bg: #f7efe2;
+  --reader-fg: #33261a;
+  --reader-muted: #7c6750;
+  --reader-rule: rgba(51, 38, 26, 0.12);
+}
+
+.reader-shell[data-reader-bg='sepia'] {
   --reader-bg: #f3e7d0;
   --reader-fg: #46331d;
   --reader-muted: #8a7251;
   --reader-rule: rgba(70, 51, 29, 0.14);
 }
 
-.reader-shell[data-reader-theme='dark'] {
+.reader-shell[data-reader-bg='grey'] {
+  --reader-bg: #eef0f2;
+  --reader-fg: #23272b;
+  --reader-muted: #5f6771;
+  --reader-rule: rgba(35, 39, 43, 0.12);
+}
+
+.reader-shell[data-reader-bg='night'] {
   --reader-bg: #0a0b0d;
   --reader-fg: #e6e9ee;
   --reader-muted: #8b929d;
   --reader-rule: rgba(230, 233, 238, 0.14);
 }
 
+.reader-shell[data-reader-mode='light'] {
+  color-scheme: light;
+}
+
+.reader-shell[data-reader-mode='dark'] {
+  color-scheme: dark;
+}
+
+.reader-shell[data-reader-mode='dark'] .field {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--reader-fg);
+}
+
 .reader-body {
   font-family: 'Noto Serif Devanagari', Georgia, serif;
   font-size: var(--reader-font, 19px);
-  line-height: 1.85;
+  line-height: var(--reader-line, 1.85);
+  text-align: var(--reader-align, left);
+  /* Copying is the platform's call, not the browser's (PRD §12). */
+  user-select: var(--reader-select, text);
+  -webkit-user-select: var(--reader-select, text);
   white-space: pre-wrap;
   /* `pre-wrap` only breaks at spaces, so one long URL or unbroken word used to stretch
      the whole page past the phone's width. Break inside the token instead. */

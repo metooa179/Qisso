@@ -18,6 +18,7 @@ import { recordAuthorEarning } from '../services/coins.js';
 import { isFreeTierChapter, resolveChapterAccess } from '../services/chapterAccess.js';
 import { hasWriterBatch } from '../services/writerBadge.js';
 import { loadAdSettings } from '../services/ads.js';
+import { copyAllowedFor, feedbackCountsFor, offlineAllowedFor } from './reading.js';
 
 export async function chapterRoutes(app: FastifyInstance): Promise<void> {
   app.post('/stories/:storyId/chapters', async (req, reply) => {
@@ -181,8 +182,35 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
         create: { userId: viewer.id, storyId, chapterId: chapter.id },
         update: { chapterId: chapter.id },
       });
+      // The history keeps every chapter, not just the story's latest position.
+      await prisma.readingHistory.upsert({
+        where: { userId_chapterId: { userId: viewer.id, chapterId: chapter.id } },
+        create: { userId: viewer.id, storyId, chapterId: chapter.id },
+        update: {},
+      });
       await prisma.story.update({ where: { id: storyId }, data: { readCount: { increment: 1 } } });
     }
+
+    const [bookmark, myFeedback, counts, progress] = await Promise.all([
+      viewer
+        ? prisma.chapterBookmark.findUnique({
+            where: { userId_chapterId: { userId: viewer.id, chapterId: chapter.id } },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+      viewer
+        ? prisma.chapterFeedback.findUnique({
+            where: { userId_chapterId: { userId: viewer.id, chapterId: chapter.id } },
+          })
+        : Promise.resolve(null),
+      feedbackCountsFor(chapter.id),
+      viewer && unlocked
+        ? prisma.readProgress.findUnique({
+            where: { userId_storyId: { userId: viewer.id, storyId } },
+            select: { chapterId: true, percent: true },
+          })
+        : Promise.resolve(null),
+    ]);
 
     const body = unlocked
       ? (chapter.isPremium && chapter.premiumBody ? decrypt(chapter.premiumBody) : (chapter.body ?? ''))
@@ -208,6 +236,18 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
       storyTitle: chapter.story.title,
       language: chapter.story.language,
       author: { ...chapter.story.author, writerBadge: authorWriterBadge },
+      isBookmarked: Boolean(bookmark),
+      progressPercent: progress && progress.chapterId === chapter.id ? progress.percent : 0,
+      myFeedback: myFeedback
+        ? {
+            kind: myFeedback.kind,
+            body: myFeedback.body,
+            updatedAt: myFeedback.updatedAt.toISOString(),
+          }
+        : null,
+      feedbackCounts: counts,
+      copyAllowed: unlocked && copyAllowedFor(chapter.isPremium),
+      offlineAllowed: offlineAllowedFor(chapter.isPremium, unlocked),
     };
   });
 

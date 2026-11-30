@@ -1,6 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { isRtlLanguage, type ChapterContent, type CommentView } from '@qisso/shared';
+import {
+  CHAPTER_FEEDBACK_KINDS,
+  READER,
+  isRtlLanguage,
+  type ChapterContent,
+  type ChapterFeedbackCounts,
+  type ChapterFeedbackKind,
+  type CommentView,
+  type StringKey,
+  type ReaderAlign,
+  type ReaderBackground,
+  type ReaderLineHeight,
+} from '@qisso/shared';
 import { AdSlot, InterstitialAd, RewardedAdModal } from '../components/AdSlot';
 import { Cover } from '../components/Cover';
 import { GiftSheet } from '../components/GiftSheet';
@@ -13,15 +25,38 @@ import { cacheChapter, cachedChapter } from '../lib/offline';
 import { useAuth } from '../lib/auth';
 import { compactNumber, formatDuration } from '../lib/format';
 import { usePrefs } from '../lib/prefs';
+import { useReaderPolicy } from '../lib/reader-policy';
 import {
+  BACKGROUND_SWATCHES,
   markInterstitialShown,
   shouldShowInterstitial,
   useReaderSettings,
   type ReaderTheme,
 } from '../lib/reader-settings';
 
-const THEME_VALUES: ReaderTheme[] = ['light', 'sepia', 'dark'];
+const THEME_VALUES: ReaderTheme[] = ['light', 'dark'];
 const RATING_KEYS = ['ratingWorst', 'ratingOkay', 'ratingFine', 'ratingGood', 'ratingBest'] as const;
+const FEEDBACK_LABELS: Record<ChapterFeedbackKind, StringKey> = {
+  LOVED: 'feedbackLoved',
+  CONFUSED: 'feedbackConfused',
+  TYPO: 'feedbackTypo',
+};
+const SPACING_LABELS: Record<string, StringKey> = {
+  '1.6': 'spacingCompact',
+  '1.85': 'spacingNormal',
+  '2.1': 'spacingRelaxed',
+};
+const BACKGROUND_LABELS: Record<ReaderBackground, StringKey> = {
+  paper: 'bgPaper',
+  cream: 'bgCream',
+  sepia: 'bgSepia',
+  grey: 'bgGrey',
+  night: 'bgNight',
+};
+const ALIGN_LABELS: Record<ReaderAlign, StringKey> = {
+  left: 'alignLeft',
+  justify: 'alignJustify',
+};
 
 export function Reader() {
   const { storyId = '', index = '1' } = useParams();
@@ -30,8 +65,10 @@ export function Reader() {
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
   const { t } = usePrefs();
+  const policy = useReaderPolicy();
   const ratingLabels = RATING_KEYS.map((key) => t(key));
-  const { settings, setTheme, setFontSize } = useReaderSettings();
+  const { settings, setTheme, setFontSize, setBackground, setLineHeight, setAlign } =
+    useReaderSettings();
 
   const [chapter, setChapter] = useState<ChapterContent | null>(null);
   const [offlineCopy, setOfflineCopy] = useState(false);
@@ -52,7 +89,19 @@ export function Reader() {
   const [giftOpen, setGiftOpen] = useState(false);
   const [adOpen, setAdOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [bookmarked, setBookmarked] = useState(false);
+  const [feedbackKind, setFeedbackKind] = useState<ChapterFeedbackKind | null>(null);
+  const [feedbackBody, setFeedbackBody] = useState('');
+  const [feedbackCounts, setFeedbackCounts] = useState<ChapterFeedbackCounts>({
+    LOVED: 0,
+    CONFUSED: 0,
+    TYPO: 0,
+  });
+  const [feedbackSaved, setFeedbackSaved] = useState(false);
+  const [resumePercent, setResumePercent] = useState(0);
   const reloadedFor = useRef<string | null>(null);
+  const restoredFor = useRef<string | null>(null);
   const progressSent = useRef<{ chapterId: string | null; percent: number }>({
     chapterId: null,
     percent: 0,
@@ -68,6 +117,11 @@ export function Reader() {
       setRating(0);
       setRatingSaved(false);
       setShowReviews(false);
+      setBookmarked(content.isBookmarked);
+      setFeedbackKind(content.myFeedback?.kind ?? null);
+      setFeedbackBody(content.myFeedback?.body ?? '');
+      setFeedbackCounts(content.feedbackCounts);
+      setFeedbackSaved(false);
       void api
         .comments(storyId)
         .then((page) => setReviews(page.items.slice(0, 3)))
@@ -100,6 +154,29 @@ export function Reader() {
     setChaptersRead((count) => count + 1);
   }, [chapterIndex]);
 
+  /**
+   * Resume: a reader who left mid-chapter lands back where they stopped, with a
+   * way out if they would rather start the chapter again.
+   */
+  useEffect(() => {
+    if (!chapter || chapter.locked) return;
+    const percent = chapter.progressPercent;
+    setResumePercent(percent >= 5 ? percent : 0);
+    if (percent < 5 || restoredFor.current === chapter.id) return;
+    restoredFor.current = chapter.id;
+    const frame = window.requestAnimationFrame(() => {
+      const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+      if (scrollable <= 0) return;
+      window.scrollTo({ top: (percent / 100) * scrollable, behavior: 'auto' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [chapter]);
+
+  function startOver() {
+    setResumePercent(0);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   /** Reading position, throttled: one request per 5% or per chapter change. */
   useEffect(() => {
     if (!chapter || chapter.locked) return;
@@ -125,7 +202,9 @@ export function Reader() {
       progressTimer.current = window.setTimeout(() => flush(percent), 2500);
     }
 
-    flush(1);
+    // A chapter with a resume point keeps its saved percentage until the reader
+    // scrolls; the opening write would otherwise reset it to the top.
+    if (chapter.progressPercent < 5) flush(1);
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       window.removeEventListener('scroll', onScroll);
@@ -303,6 +382,58 @@ export function Reader() {
     }
   }
 
+  async function toggleBookmark() {
+    if (!chapter) return;
+    if (!user) {
+      navigate('/login', { state: { next: `/read/${storyId}/${chapterIndex}` } });
+      return;
+    }
+    try {
+      const result = await api.toggleBookmark(chapter.id);
+      setBookmarked(result.bookmarked);
+      setNotice(result.bookmarked ? t('bookmarked') : t('bookmarkRemove'));
+    } catch (err) {
+      setNotice(errorMessage(err));
+    }
+  }
+
+  async function saveFeedback() {
+    if (!chapter || !feedbackKind) return;
+    if (!user) {
+      navigate('/login', { state: { next: `/read/${storyId}/${chapterIndex}` } });
+      return;
+    }
+    setBusy(true);
+    try {
+      const state = await api.sendChapterFeedback(chapter.id, {
+        kind: feedbackKind,
+        body: feedbackBody.trim() || undefined,
+      });
+      setFeedbackCounts(state.counts);
+      setFeedbackSaved(true);
+      setNotice(t('feedbackThanks'));
+    } catch (err) {
+      setNotice(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /**
+   * The policy caps how much text leaves the app in one go, so a copy takes the
+   * opening of the chapter rather than the whole body.
+   */
+  async function copyChapter() {
+    if (!chapter || !chapter.copyAllowed) return;
+    const text = chapter.body.slice(0, policy.copy.maxChars);
+    try {
+      await navigator.clipboard.writeText(text);
+      setNotice(t('copied'));
+    } catch {
+      setNotice(t('copyOff'));
+    }
+  }
+
   const shareUrl = chapter ? `${window.location.origin}/story/${chapter.storySlug}` : '';
   const coverStory = chapter
     ? {
@@ -318,7 +449,11 @@ export function Reader() {
     : null;
 
   return (
-    <div className="reader-shell grain" data-reader-theme={settings.theme}>
+    <div
+      className="reader-shell grain"
+      data-reader-bg={settings.background}
+      data-reader-mode={settings.theme}
+    >
       <div className="mx-auto max-w-prose px-5 pb-28 pt-5">
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <Link to={chapter ? `/story/${chapter.storySlug}` : '/'} className="text-sm opacity-80">
@@ -326,44 +461,139 @@ export function Reader() {
           </Link>
 
           <div className="flex items-center gap-2 text-xs">
-            <div
-              className="flex items-center gap-1 rounded-full border px-2 py-1"
+            <button
+              onClick={() => void toggleBookmark()}
+              aria-pressed={bookmarked}
+              aria-label={bookmarked ? t('bookmarkRemove') : t('bookmarkAdd')}
+              title={bookmarked ? t('bookmarkRemove') : t('bookmarkAdd')}
+              className={`flex h-8 items-center gap-1 rounded-full border px-2.5 transition ${
+                bookmarked ? 'border-saffron-500 bg-saffron-500/20 text-saffron-500' : 'opacity-80'
+              }`}
+              style={{ borderColor: bookmarked ? undefined : 'var(--reader-rule)' }}
+            >
+              <Icon name="bookmark" size={14} filled={bookmarked} />
+              {t('bookmark')}
+            </button>
+            <button
+              onClick={() => setSettingsOpen((open) => !open)}
+              aria-expanded={settingsOpen}
+              aria-label={t('readerSettings')}
+              className="flex h-8 items-center gap-1 rounded-full border px-3 font-semibold"
               style={{ borderColor: 'var(--reader-rule)' }}
             >
-              <button
-                className="px-1.5 text-base leading-none"
-                onClick={() => setFontSize(settings.fontSize - 1)}
-                aria-label={t('fontSmaller')}
-              >
-                A−
-              </button>
-              <span className="w-7 text-center tabular-nums">{settings.fontSize}</span>
-              <button
-                className="px-1.5 text-base leading-none"
-                onClick={() => setFontSize(settings.fontSize + 1)}
-                aria-label={t('fontBigger')}
-              >
-                A+
-              </button>
-            </div>
-            <div
-              className="flex items-center gap-1 rounded-full border p-0.5"
-              style={{ borderColor: 'var(--reader-rule)' }}
-            >
-              {THEME_VALUES.map((theme) => (
-                <button
-                  key={theme}
-                  onClick={() => setTheme(theme)}
-                  className={`rounded-full px-2.5 py-1 transition ${
-                    settings.theme === theme ? 'bg-saffron-500 text-night-950' : 'opacity-70'
-                  }`}
-                >
-                  {t(theme)}
-                </button>
-              ))}
-            </div>
+              Aa
+            </button>
           </div>
         </div>
+
+        {settingsOpen && (
+          <div
+            className="mb-6 space-y-4 rounded-2xl border p-4 text-sm"
+            style={{ borderColor: 'var(--reader-rule)' }}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <span style={{ color: 'var(--reader-muted)' }}>{t('readerFont')}</span>
+              <div className="flex items-center gap-1">
+                <button
+                  className="h-8 w-8 rounded-full border text-base leading-none"
+                  style={{ borderColor: 'var(--reader-rule)' }}
+                  onClick={() => setFontSize(settings.fontSize - READER.fontStep)}
+                  aria-label={t('fontSmaller')}
+                >
+                  A−
+                </button>
+                <span className="w-7 text-center tabular-nums">{settings.fontSize}</span>
+                <button
+                  className="h-8 w-8 rounded-full border text-base leading-none"
+                  style={{ borderColor: 'var(--reader-rule)' }}
+                  onClick={() => setFontSize(settings.fontSize + READER.fontStep)}
+                  aria-label={t('fontBigger')}
+                >
+                  A+
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <span style={{ color: 'var(--reader-muted)' }}>{t('readerBackground')}</span>
+              <div className="flex items-center gap-2">
+                {READER.backgrounds.map((background) => {
+                  const swatch = BACKGROUND_SWATCHES[background];
+                  const active = settings.background === background;
+                  return (
+                    <button
+                      key={background}
+                      onClick={() => setBackground(background)}
+                      aria-pressed={active}
+                      aria-label={t(BACKGROUND_LABELS[background])}
+                      title={t(BACKGROUND_LABELS[background])}
+                      className={`h-7 w-7 rounded-full border-2 ${
+                        active ? 'border-saffron-500' : 'border-transparent'
+                      }`}
+                      style={{ background: swatch.bg, boxShadow: 'inset 0 0 0 1px rgba(0,0,0,0.15)' }}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <span style={{ color: 'var(--reader-muted)' }}>{t('readerLineSpacing')}</span>
+              <div className="flex gap-1">
+                {READER.lineHeights.map((lineHeight) => (
+                  <button
+                    key={lineHeight}
+                    onClick={() => setLineHeight(lineHeight as ReaderLineHeight)}
+                    aria-pressed={settings.lineHeight === lineHeight}
+                    className={`rounded-full px-2.5 py-1 ${
+                      settings.lineHeight === lineHeight
+                        ? 'bg-saffron-500 text-night-950'
+                        : 'opacity-70'
+                    }`}
+                  >
+                    {t(SPACING_LABELS[String(lineHeight)]!)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <span style={{ color: 'var(--reader-muted)' }}>{t('readerAlign')}</span>
+              <div className="flex gap-1">
+                {READER.alignments.map((align) => (
+                  <button
+                    key={align}
+                    onClick={() => setAlign(align as ReaderAlign)}
+                    aria-pressed={settings.align === align}
+                    className={`rounded-full px-2.5 py-1 ${
+                      settings.align === align ? 'bg-saffron-500 text-night-950' : 'opacity-70'
+                    }`}
+                  >
+                    {t(ALIGN_LABELS[align as ReaderAlign])}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <span style={{ color: 'var(--reader-muted)' }}>{t('theme')}</span>
+              <div className="flex gap-1">
+                {THEME_VALUES.map((theme) => (
+                  <button
+                    key={theme}
+                    onClick={() => setTheme(theme)}
+                    aria-pressed={settings.theme === theme}
+                    className={`rounded-full px-2.5 py-1 ${
+                      settings.theme === theme ? 'bg-saffron-500 text-night-950' : 'opacity-70'
+                    }`}
+                  >
+                    {t(theme)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
 
         {error && <Alert>{error}</Alert>}
         {offlineCopy && (
@@ -372,6 +602,20 @@ export function Reader() {
           </Alert>
         )}
         {!chapter && !error && <Spinner />}
+
+        {chapter && resumePercent > 0 && (
+          <div
+            className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs"
+            style={{ borderColor: 'var(--reader-rule)' }}
+          >
+            <span>
+              {t('resumeHere')} · {resumePercent}%
+            </span>
+            <button onClick={startOver} className="font-semibold text-saffron-500">
+              {t('startOver')}
+            </button>
+          </div>
+        )}
 
         {chapter && (
           <article>
@@ -421,9 +665,38 @@ export function Reader() {
                 className="reader-body"
                 dir={isRtlLanguage(chapter.language) ? 'rtl' : 'ltr'}
                 lang={chapter.language}
-                style={{ ['--reader-font' as string]: `${settings.fontSize}px` }}
+                style={{
+                  ['--reader-font' as string]: `${settings.fontSize}px`,
+                  ['--reader-line' as string]: String(settings.lineHeight),
+                  ['--reader-align' as string]: settings.align,
+                  ['--reader-select' as string]: chapter.copyAllowed ? 'text' : 'none',
+                }}
               >
                 {chapter.body}
+              </div>
+            )}
+
+            {!chapter.locked && (
+              <div
+                className="mt-4 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                style={{ color: 'var(--reader-muted)' }}
+              >
+                <span>
+                  {chapter.copyAllowed
+                    ? t('copyHint', { n: policy.copy.maxChars })
+                    : t('copyOff')}
+                </span>
+                <span className="flex items-center gap-3">
+                  {chapter.offlineAllowed && <span>{t('offlineKept')}</span>}
+                  {chapter.copyAllowed && (
+                    <button
+                      onClick={() => void copyChapter()}
+                      className="font-semibold text-saffron-500"
+                    >
+                      {t('copyChapter')}
+                    </button>
+                  )}
+                </span>
               </div>
             )}
 
@@ -476,6 +749,57 @@ export function Reader() {
                     </Link>
                   </div>
                 )}
+
+                <div
+                  className="rounded-2xl border p-4"
+                  style={{ borderColor: 'var(--reader-rule)' }}
+                >
+                  <p className="text-sm font-semibold">{t('chapterFeedbackTitle')}</p>
+                  <p className="mt-1 text-[11px]" style={{ color: 'var(--reader-muted)' }}>
+                    {t('chapterFeedbackHint')}
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {CHAPTER_FEEDBACK_KINDS.map((kind) => {
+                      const active = feedbackKind === kind;
+                      return (
+                        <button
+                          key={kind}
+                          onClick={() => setFeedbackKind(kind)}
+                          aria-pressed={active}
+                          className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${
+                            active ? 'border-saffron-500 bg-saffron-500/20 text-saffron-500' : ''
+                          }`}
+                          style={{ borderColor: active ? undefined : 'var(--reader-rule)' }}
+                        >
+                          {t(FEEDBACK_LABELS[kind])}
+                          {feedbackCounts[kind] > 0 && (
+                            <span className="ml-1 opacity-70">{compactNumber(feedbackCounts[kind])}</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {feedbackKind && (
+                    <div className="mt-3 space-y-2">
+                      <textarea
+                        value={feedbackBody}
+                        onChange={(event) => setFeedbackBody(event.target.value)}
+                        placeholder={t('feedbackNotePlaceholder')}
+                        maxLength={500}
+                        rows={2}
+                        className="field !bg-black/20 resize-none"
+                      />
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px]" style={{ color: 'var(--reader-muted)' }}>
+                          {feedbackSaved ? t('feedbackSaved') : ''}
+                        </span>
+                        <button className="btn-primary" onClick={() => void saveFeedback()} disabled={busy}>
+                          {t('post')}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
 
                 <div id="review" className="rounded-2xl border p-4" style={{ borderColor: 'var(--reader-rule)' }}>
                   <p className="text-sm font-semibold">{t('rateQuestion')}</p>

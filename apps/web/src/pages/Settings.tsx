@@ -17,14 +17,16 @@ import { categoryLabel, useLabelLocale } from '../lib/format';
 import { useContentLanguages } from '../lib/languages';
 import { useShelves } from '../lib/categories';
 import { THEMES, usePrefs } from '../lib/prefs';
-import { useReaderSettings, type ReaderTheme } from '../lib/reader-settings';
+import { BACKGROUND_SWATCHES, useReaderSettings } from '../lib/reader-settings';
 
-/** Swatches match the `data-reader-theme` palettes in styles.css. */
-const READER_THEMES: Array<{ id: ReaderTheme; label: 'light' | 'sepia' | 'dark'; bg: string; fg: string }> = [
-  { id: 'light', label: 'light', bg: '#fdfbf7', fg: '#241c14' },
-  { id: 'sepia', label: 'sepia', bg: '#f3e7d0', fg: '#46331d' },
-  { id: 'dark', label: 'dark', bg: '#0a0b0d', fg: '#e6e9ee' },
-];
+/** Swatches match the `data-reader-bg` palettes in styles.css. */
+const READER_PAPERS = [
+  { id: 'paper', label: 'bgPaper' },
+  { id: 'cream', label: 'bgCream' },
+  { id: 'sepia', label: 'bgSepia' },
+  { id: 'grey', label: 'bgGrey' },
+  { id: 'night', label: 'bgNight' },
+] as const;
 
 const PREFS_KEY = 'qisso.prefs';
 
@@ -45,7 +47,7 @@ function readPrefs(): Prefs {
 
 export function Settings() {
   const { user, signOut, signOutEverywhere, refresh } = useAuth();
-  const { settings, setTheme } = useReaderSettings();
+  const { settings, setTheme, setBackground } = useReaderSettings();
   const { theme, setTheme: setAppTheme, locale, contentLocale, t } = usePrefs();
   const shelves = useShelves();
   const contentLanguages = useContentLanguages();
@@ -231,25 +233,45 @@ export function Settings() {
         <h2 className="text-sm font-semibold text-ink-900">{t('readingTheme')}</h2>
         <p className="text-[11px] text-ink-500">{t('readingThemeHint')}</p>
         <div className="mt-3 grid grid-cols-3 gap-2">
-          {READER_THEMES.map((option) => (
-            <button
-              key={option.id}
-              onClick={() => setTheme(option.id)}
-              className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
-                settings.theme === option.id
-                  ? 'border-saffron-500 bg-saffron-500/10'
-                  : 'border-ink-300 bg-ink-200/40 hover:border-saffron-400'
-              }`}
-              aria-pressed={settings.theme === option.id}
-            >
-              <span
-                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-ink-300 text-[10px] font-semibold"
-                style={{ background: option.bg, color: option.fg }}
+          {READER_PAPERS.map((option) => {
+            const swatch = BACKGROUND_SWATCHES[option.id];
+            const active = settings.background === option.id;
+            return (
+              <button
+                key={option.id}
+                onClick={() => setBackground(option.id)}
+                className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
+                  active
+                    ? 'border-saffron-500 bg-saffron-500/10'
+                    : 'border-ink-300 bg-ink-200/40 hover:border-saffron-400'
+                }`}
+                aria-pressed={active}
               >
-                A
-              </span>
-              <span className="min-w-0 flex-1 truncate text-sm text-ink-800">{t(option.label)}</span>
-              {settings.theme === option.id && <Icon name="check" size={14} className="text-saffron-600" />}
+                <span
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-ink-300 text-[10px] font-semibold"
+                  style={{ background: swatch.bg, color: swatch.fg }}
+                >
+                  A
+                </span>
+                <span className="min-w-0 flex-1 truncate text-sm text-ink-800">{t(option.label)}</span>
+                {active && <Icon name="check" size={14} className="text-saffron-600" />}
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          {(['light', 'dark'] as const).map((mode) => (
+            <button
+              key={mode}
+              onClick={() => setTheme(mode)}
+              className={`rounded-xl border px-3 py-2 text-sm font-semibold transition ${
+                settings.theme === mode
+                  ? 'border-saffron-500 bg-saffron-500/10 text-saffron-600'
+                  : 'border-ink-300 bg-ink-200/40 text-ink-800 hover:border-saffron-400'
+              }`}
+              aria-pressed={settings.theme === mode}
+            >
+              {t(mode)}
             </button>
           ))}
         </div>

@@ -1,6 +1,10 @@
 import type {
   AdConfig,
   BlockedUserView,
+  BookmarkView,
+  ChapterFeedbackState,
+  ReadingHistoryEntry,
+  ReaderPolicy,
   FollowRequestView,
   AdFormat,
   AdPlacement,
@@ -75,7 +79,12 @@ import type {
   SupportReply,
   WalletSnapshot,
 } from './types.js';
-import type { HomeSectionId, StorePlatform, UnlockMethod } from './constants.js';
+import type {
+  ChapterFeedbackKind,
+  HomeSectionId,
+  StorePlatform,
+  UnlockMethod,
+} from './constants.js';
 
 export class ApiError extends Error {
   constructor(
@@ -720,6 +729,32 @@ export class QissoClient {
 
   savedStories() {
     return this.request<StorySummary[]>('GET', '/me/saved');
+  }
+
+  /** Bookmark a chapter, or take the bookmark off. */
+  toggleBookmark(chapterId: string) {
+    return this.request<{ bookmarked: boolean }>('POST', `/chapters/${chapterId}/bookmark`);
+  }
+
+  bookmarks() {
+    return this.request<BookmarkView[]>('GET', '/me/bookmarks');
+  }
+
+  readingHistory(limit = 50) {
+    return this.request<ReadingHistoryEntry[]>('GET', '/me/history', undefined, { limit });
+  }
+
+  chapterFeedback(chapterId: string) {
+    return this.request<ChapterFeedbackState>('GET', `/chapters/${chapterId}/feedback`);
+  }
+
+  sendChapterFeedback(chapterId: string, input: { kind: ChapterFeedbackKind; body?: string }) {
+    return this.request<ChapterFeedbackState>('POST', `/chapters/${chapterId}/feedback`, input);
+  }
+
+  /** Offline and copy rules the reader must follow on this build. */
+  readerPolicy() {
+    return this.request<ReaderPolicy>('GET', '/reader/policy');
   }
 
   shareStory(storyIdOrSlug: string, channel?: string) {

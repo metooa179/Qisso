@@ -10,9 +10,13 @@ import { Button, Cover, Empty, ErrorNote, Loading } from '../src/ui';
 import { AdBanner } from '../src/ads';
 import { useAdRules } from '../src/adConfig';
 import { colors, radius, serif, space, type } from '../src/theme';
+import { offlineShelf } from '../src/offline';
 
 type LibraryItem = Awaited<ReturnType<typeof api.library>>[number];
 type SavedStory = Awaited<ReturnType<typeof api.savedStories>>[number];
+type Bookmark = Awaited<ReturnType<typeof api.bookmarks>>[number];
+type HistoryRow = Awaited<ReturnType<typeof api.readingHistory>>[number];
+type OfflineChapter = Awaited<ReturnType<typeof offlineShelf>>[number];
 
 export default function LibraryScreen() {
   const { user, loading: authLoading } = useAuth();
@@ -22,6 +26,9 @@ export default function LibraryScreen() {
   const router = useRouter();
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [saved, setSaved] = useState<SavedStory[]>([]);
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
+  const [history, setHistory] = useState<HistoryRow[]>([]);
+  const [offline, setOffline] = useState<OfflineChapter[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
 
@@ -31,9 +38,18 @@ export default function LibraryScreen() {
       return;
     }
     try {
-      const [progress, shelf] = await Promise.all([api.library(), api.savedStories()]);
+      const [progress, shelf, marks, recent, kept] = await Promise.all([
+        api.library(),
+        api.savedStories(),
+        api.bookmarks(),
+        api.readingHistory(20),
+        offlineShelf(),
+      ]);
       setItems(progress);
       setSaved(shelf);
+      setBookmarks(marks);
+      setHistory(recent);
+      setOffline(kept);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -96,6 +112,92 @@ export default function LibraryScreen() {
                 </View>
               </View>
             ) : null}
+
+            {bookmarks.length > 0 ? (
+              <View style={{ gap: space(2) }}>
+                <Text style={styles.sectionTitle}>{t('bookmarksTitle')}</Text>
+                {bookmarks.slice(0, 5).map((mark) => (
+                  <Link
+                    key={mark.chapterId}
+                    href={{
+                      pathname: '/read/[storyId]/[index]',
+                      params: { storyId: mark.storyId, index: String(mark.chapterIndex) },
+                    }}
+                    asChild
+                  >
+                    <Pressable style={styles.row}>
+                      <Text style={styles.markGlyph}>★</Text>
+                      <View style={{ flex: 1, flexBasis: 0 }}>
+                        <Text style={styles.title} numberOfLines={1}>
+                          {mark.storyTitle}
+                        </Text>
+                        <Text style={type.caption} numberOfLines={1}>
+                          {t('chapter')} {mark.chapterIndex} · {mark.chapterTitle}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  </Link>
+                ))}
+              </View>
+            ) : null}
+
+            {history.length > 0 ? (
+              <View style={{ gap: space(2) }}>
+                <Text style={styles.sectionTitle}>{t('readingHistory')}</Text>
+                {history.slice(0, 5).map((row) => (
+                  <Link
+                    key={row.chapterId}
+                    href={{
+                      pathname: '/read/[storyId]/[index]',
+                      params: { storyId: row.storyId, index: String(row.chapterIndex) },
+                    }}
+                    asChild
+                  >
+                    <Pressable style={styles.row}>
+                      <View style={{ flex: 1, flexBasis: 0 }}>
+                        <Text style={styles.title} numberOfLines={1}>
+                          {row.storyTitle}
+                        </Text>
+                        <Text style={type.caption} numberOfLines={1}>
+                          {t('chapter')} {row.chapterIndex} · {row.chapterTitle}
+                        </Text>
+                      </View>
+                      <Text style={styles.readMeta}>
+                        {relativeDate(row.readAt)} · {row.percent}%
+                      </Text>
+                    </Pressable>
+                  </Link>
+                ))}
+              </View>
+            ) : null}
+
+            {offline.length > 0 ? (
+              <View style={{ gap: space(2) }}>
+                <Text style={styles.sectionTitle}>{t('offlineShelf')}</Text>
+                {offline.slice(0, 5).map((entry) => (
+                  <Link
+                    key={`${entry.storyId}-${entry.index}`}
+                    href={{
+                      pathname: '/read/[storyId]/[index]',
+                      params: { storyId: entry.storyId, index: String(entry.index) },
+                    }}
+                    asChild
+                  >
+                    <Pressable style={styles.row}>
+                      <Text style={styles.markGlyph}>↓</Text>
+                      <View style={{ flex: 1, flexBasis: 0 }}>
+                        <Text style={styles.title} numberOfLines={1}>
+                          {entry.content.storyTitle}
+                        </Text>
+                        <Text style={type.caption} numberOfLines={1}>
+                          {t('chapter')} {entry.index}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  </Link>
+                ))}
+              </View>
+            ) : null}
           </View>
         }
         ListEmptyComponent={
@@ -155,6 +257,7 @@ const styles = StyleSheet.create({
   savedRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
   savedCard: { width: 84, gap: space(1) },
   savedTitle: { fontSize: 11, fontWeight: '600', color: colors.text },
+  markGlyph: { fontSize: 15, color: colors.accent },
   eyebrow: { fontSize: 10, fontWeight: '700', letterSpacing: 1.8, color: colors.accent, textTransform: 'uppercase' },
   headTitle: { fontFamily: serif, fontSize: 24, fontWeight: '700', color: colors.text, marginTop: space(1) },
   title: { fontSize: 15, fontWeight: '600', color: colors.text },

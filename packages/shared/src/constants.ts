@@ -597,3 +597,46 @@ export function isLanguageCode(value: string): value is LanguageCode {
 export function isCategorySlug(value: string): value is CategorySlug {
   return (CATEGORY_SLUGS as string[]).includes(value);
 }
+
+/**
+ * Reading surface (PRD §12). The reader owns its own type, spacing and paper;
+ * the app theme stays where it is, so a dark app does not force a dark page.
+ */
+export const READER = {
+  fontMin: 15,
+  fontMax: 30,
+  fontStep: 1,
+  /** Multipliers of the font size; three is enough to feel a difference. */
+  lineHeights: [1.6, 1.85, 2.1] as const,
+  alignments: ['left', 'justify'] as const,
+  backgrounds: ['paper', 'cream', 'sepia', 'grey', 'night'] as const,
+} as const;
+
+export type ReaderLineHeight = (typeof READER.lineHeights)[number];
+export type ReaderAlign = (typeof READER.alignments)[number];
+export type ReaderBackground = (typeof READER.backgrounds)[number];
+
+/**
+ * What a reader may take with them (PRD §12). Offline copies and text copying
+ * both follow this: a locked or premium chapter never leaves the app, and the
+ * copy limit keeps a whole chapter from being pasted elsewhere in one go.
+ */
+export const READER_POLICY = {
+  offline: {
+    enabled: true,
+    maxChapters: 30,
+    maxAgeDays: 30,
+    /** An unlocked premium chapter may be kept; a locked one never is. */
+    premiumAllowed: true,
+  },
+  copy: {
+    freeChapters: true,
+    premiumChapters: false,
+    /** Characters the reader may copy in one selection. */
+    maxChars: 600,
+  },
+} as const;
+
+/** One reader, one opinion per chapter, changeable at any time. */
+export const CHAPTER_FEEDBACK_KINDS = ['LOVED', 'CONFUSED', 'TYPO'] as const;
+export type ChapterFeedbackKind = (typeof CHAPTER_FEEDBACK_KINDS)[number];

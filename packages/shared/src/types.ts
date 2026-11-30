@@ -1,6 +1,7 @@
 import type {
   AdminCapability,
   CategorySlug,
+  ChapterFeedbackKind,
   ChapterStatus,
   HomeSectionId,
   LanguageCode,
@@ -293,6 +294,68 @@ export interface StoryDetail extends StorySummary {
   myReaction: 'LIKE' | null;
   /** True when the story sits on the viewer's shelf. */
   isSaved: boolean;
+  /** Where this reader stopped, so the details page can offer "continue". */
+  progress: StoryProgress | null;
+}
+
+export interface StoryProgress {
+  chapterId: string;
+  chapterIndex: number;
+  chapterTitle: string;
+  /** 0-100 within that chapter. */
+  percent: number;
+  updatedAt: string;
+}
+
+/** The reader's own place in one chapter, kept for the bookmark shelf. */
+export interface BookmarkView {
+  chapterId: string;
+  storyId: string;
+  storySlug: string;
+  storyTitle: string;
+  chapterIndex: number;
+  chapterTitle: string;
+  createdAt: string;
+}
+
+/** One row of the reading history: a chapter this reader opened, and when. */
+export interface ReadingHistoryEntry {
+  chapterId: string;
+  storyId: string;
+  storySlug: string;
+  storyTitle: string;
+  chapterIndex: number;
+  chapterTitle: string;
+  percent: number;
+  readAt: string;
+}
+
+export interface ChapterFeedbackView {
+  kind: ChapterFeedbackKind;
+  body: string | null;
+  updatedAt: string;
+}
+
+export type ChapterFeedbackCounts = Record<ChapterFeedbackKind, number>;
+
+export interface ChapterFeedbackState {
+  mine: ChapterFeedbackView | null;
+  counts: ChapterFeedbackCounts;
+}
+
+/** What this reader may do with the text: offline copies and copy/paste. */
+export interface ReaderPolicy {
+  offline: {
+    enabled: boolean;
+    maxChapters: number;
+    maxAgeDays: number;
+    premiumAllowed: boolean;
+  };
+  copy: {
+    freeChapters: boolean;
+    premiumChapters: boolean;
+    maxChars: number;
+  };
 }
 
 export interface ChapterContent {
@@ -329,6 +392,17 @@ export interface ChapterContent {
   author: Pick<PublicUser, 'id' | 'displayName' | 'avatarUrl' | 'verified'> & {
     writerBadge?: boolean;
   };
+  /** On this reader's bookmark shelf. */
+  isBookmarked: boolean;
+  /** Where this reader stopped in this chapter, 0 when they have not read it. */
+  progressPercent: number;
+  /** This reader's feedback on the chapter, if they left any. */
+  myFeedback: ChapterFeedbackView | null;
+  feedbackCounts: ChapterFeedbackCounts;
+  /** Text selection and copying, per the platform policy. */
+  copyAllowed: boolean;
+  /** Whether this chapter may be kept on the device for offline reading. */
+  offlineAllowed: boolean;
 }
 
 export interface WalletSnapshot {

@@ -13,6 +13,7 @@ import {
   STORY_WRITER_STATUS,
   STORE_PLATFORMS,
   TICK_TIERS,
+  CHAPTER_FEEDBACK_KINDS,
   USERNAME_PATTERN,
 } from './constants.js';
 
@@ -522,3 +523,16 @@ export const adminPayoutPatchSchema = z.object({
 
 export type SupportChatInput = z.infer<typeof supportChatSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
+/** Chapter feedback (PRD §12): one kind, plus a short note when it helps. */
+export const chapterFeedbackSchema = z.object({
+  kind: z.enum(CHAPTER_FEEDBACK_KINDS),
+  body: z.string().trim().max(500).optional(),
+});
+export type ChapterFeedbackInput = z.infer<typeof chapterFeedbackSchema>;
+
+/** Where the reader is in the chapter, sent as they scroll. */
+export const readingProgressSchema = z.object({
+  chapterId: z.string().min(1),
+  percent: z.number().min(0).max(100).optional(),
+});
