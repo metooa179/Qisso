@@ -5,6 +5,7 @@ import {
   notificationCategoryLabel,
   type NotificationCategory,
   type NotificationPreferenceView,
+  type PushDeviceView,
 } from '@qisso/shared';
 import { Spinner } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
@@ -16,6 +17,7 @@ import {
   webNotificationsSupported,
 } from '../lib/notifications';
 import { usePrefs } from '../lib/prefs';
+import { disableWebPush, enableWebPush, webPushActive, webPushSupported } from '../lib/web-push';
 
 type Switch = { inApp: boolean; push: boolean };
 
@@ -26,13 +28,50 @@ export function NotificationSettings() {
   const [saved, setSaved] = useState(false);
   const [browserOn, setBrowserOn] = useState(webNotificationsEnabled());
   const [permission, setPermission] = useState(webNotificationPermission());
+  const [pushOn, setPushOn] = useState(false);
+  const [pushDenied, setPushDenied] = useState(false);
+  const [devices, setDevices] = useState<PushDeviceView[]>([]);
 
   useEffect(() => {
     void api
       .notificationPreferences()
       .then(setPrefs)
       .catch((err: unknown) => setError(errorMessage(err)));
+    void api
+      .pushDevices()
+      .then(setDevices)
+      .catch(() => undefined);
+    if (webPushSupported()) {
+      void webPushActive().then(setPushOn).catch(() => undefined);
+    }
   }, []);
+
+  async function togglePush(on: boolean) {
+    setError('');
+    try {
+      if (on) {
+        const enabled = await enableWebPush();
+        setPushOn(enabled);
+        setPushDenied(!enabled && Notification.permission === 'denied');
+      } else {
+        await disableWebPush();
+        setPushOn(false);
+      }
+      setDevices(await api.pushDevices());
+    } catch (err) {
+      setPushOn(false);
+      setError(errorMessage(err));
+    }
+  }
+
+  async function forgetDevice(id: string) {
+    try {
+      await api.removePushDevice(id);
+      setDevices(await api.pushDevices());
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
 
   async function save(input: Parameters<typeof api.updateNotificationPreferences>[0]) {
     setSaved(false);
@@ -102,6 +141,19 @@ export function NotificationSettings() {
             onChange={(value) => void toggleBrowser(value)}
           />
         )}
+        {webPushSupported() && (
+          <Row
+            title={t('notifPrefsWebPush')}
+            hint={
+              pushDenied || permission === 'denied'
+                ? t('notifPrefsWebPushDenied')
+                : t('notifPrefsWebPushHint')
+            }
+            checked={pushOn}
+            disabled={pushDenied || permission === 'denied'}
+            onChange={(value) => void togglePush(value)}
+          />
+        )}
       </div>
 
       <div className="card overflow-hidden">
@@ -134,6 +186,33 @@ export function NotificationSettings() {
             </div>
           );
         })}
+      </div>
+
+      <div className="card overflow-hidden">
+        <div className="border-b border-ink-200 px-4 py-2.5">
+          <p className="text-sm font-medium text-ink-800">{t('notifPrefsPushDevices')}</p>
+          <p className="mt-0.5 text-xs text-ink-500">{t('notifPrefsPushDevicesHint')}</p>
+        </div>
+        {devices.length === 0 && (
+          <p className="px-4 py-3 text-sm text-ink-500">{t('notifPrefsPushDeviceNone')}</p>
+        )}
+        {devices.map((device) => (
+          <div
+            key={device.id}
+            className="flex items-center justify-between gap-3 border-b border-ink-200 px-4 py-2.5 last:border-0"
+          >
+            <span className="text-sm text-ink-800">
+              {device.provider} · {device.platform} · …{device.suffix}
+            </span>
+            <button
+              type="button"
+              className="text-xs text-coral-400 hover:underline"
+              onClick={() => void forgetDevice(device.id)}
+            >
+              {t('notifPrefsPushDeviceRemove')}
+            </button>
+          </div>
+        ))}
       </div>
 
       <Link to="/notifications" className="btn-quiet inline-flex px-3 py-1.5 text-xs">

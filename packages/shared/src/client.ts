@@ -106,6 +106,9 @@ import type {
   PaymentOrderView,
   PayoutView,
   PublicUser,
+  PushConfigView,
+  PushDeliveryView,
+  PushDeviceView,
   RevenueSettingView,
   RevenueShareView,
   StoryDetail,
@@ -461,7 +464,12 @@ export class QissoClient {
     );
   }
 
-  registerPushToken(input: { token: string; platform: 'android' | 'ios' | 'web' }) {
+  registerPushToken(input: {
+    token: string;
+    platform: 'android' | 'ios' | 'web';
+    p256dh?: string;
+    auth?: string;
+  }) {
     return this.request<{ registered: boolean; id: string; platform: string }>(
       'POST',
       '/notifications/push-token',
@@ -471,6 +479,32 @@ export class QissoClient {
 
   removePushToken(token: string) {
     return this.request<{ removed: boolean }>('DELETE', '/notifications/push-token', { token });
+  }
+
+  /** Which push rails this deployment has credentials for, plus the VAPID key. */
+  pushConfig() {
+    return this.request<PushConfigView>('GET', '/notifications/push/config');
+  }
+
+  pushDevices() {
+    return this.request<PushDeviceView[]>('GET', '/notifications/devices');
+  }
+
+  removePushDevice(id: string) {
+    return this.request<{ removed: boolean }>('DELETE', `/notifications/devices/${id}`);
+  }
+
+  /** Delivery receipts, newest first. Staff only. */
+  pushDeliveries(params: { status?: string; provider?: string; userId?: string; limit?: number } = {}) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== '') query.set(key, String(value));
+    }
+    const suffix = query.toString();
+    return this.request<{ deliveries: PushDeliveryView[]; summary: Record<string, number> }>(
+      'GET',
+      `/admin/push/deliveries${suffix ? `?${suffix}` : ''}`,
+    );
   }
 
   storyTranslations(storyId: string) {

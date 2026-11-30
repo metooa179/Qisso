@@ -661,8 +661,15 @@ export const readingListItemSchema = z.object({
 });
 
 export const pushTokenSchema = z.object({
-  token: z.string().trim().min(10).max(300),
+  /**
+   * FCM/APNs/Expo token, or — for `platform: 'web'` — the push service endpoint
+   * URL. Web Push endpoints carry a subscription id and run long.
+   */
+  token: z.string().trim().min(10).max(1000),
   platform: z.enum(['android', 'ios', 'web']).default('android'),
+  /** RFC 8291 subscription keys; required for web, ignored elsewhere. */
+  p256dh: z.string().trim().min(20).max(200).optional(),
+  auth: z.string().trim().min(4).max(100).optional(),
 });
 
 export const kycReviewSchema = z.object({

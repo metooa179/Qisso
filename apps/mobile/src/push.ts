@@ -18,8 +18,12 @@ Notifications.setNotificationHandler({
 });
 
 /**
- * Registers this device for push and hands the Expo token to the API. The server
- * prunes tokens Expo reports as unregistered, so a reinstall simply re-registers.
+ * Registers this device for push (PRD §42) and hands the token to the API.
+ *
+ * The native device token is preferred — on Android that is the FCM registration
+ * token, on iOS the APNs token — so the server talks to the platform rail
+ * directly. A build without its own FCM/APNs credentials still works through
+ * Expo, which is why the fallback stays.
  */
 export async function registerForPush(): Promise<string | null> {
   if (Platform.OS === 'web' || !Device.isDevice) return null;
@@ -32,11 +36,23 @@ export async function registerForPush(): Promise<string | null> {
         : (await Notifications.requestPermissionsAsync()).status;
     if (status !== 'granted') return null;
 
-    const token = (await Notifications.getExpoPushTokenAsync()).data;
-    await api.registerPushToken({
-      token,
-      platform: Platform.OS === 'ios' ? 'ios' : 'android',
-    });
+    const platform = Platform.OS === 'ios' ? 'ios' : 'android';
+    let token: string | null = null;
+
+    try {
+      const device = await Notifications.getDevicePushTokenAsync();
+      token = typeof device.data === 'string' ? device.data : null;
+    } catch {
+      token = null;
+    }
+
+    if (!token) {
+      const expo = await Notifications.getExpoPushTokenAsync().catch(() => null);
+      token = expo?.data ?? null;
+    }
+    if (!token) return null;
+
+    await api.registerPushToken({ token, platform });
     await AsyncStorage.setItem(STORAGE_KEY, token);
     return token;
   } catch {

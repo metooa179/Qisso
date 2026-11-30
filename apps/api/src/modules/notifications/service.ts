@@ -144,6 +144,7 @@ export async function announceToUsers(
     title: input.title,
     body: input.body,
     data: input.href ? { href: input.href } : {},
+    category: 'announcement',
   });
   return { delivered: inApp.length, pushed: push.sent };
 }
@@ -177,7 +178,13 @@ export async function notifyMany(inputs: NotifyInput[]): Promise<void> {
     }> = [];
     const pushByLocale = new Map<
       string,
-      { userIds: string[]; title: string; body: string; data: Record<string, unknown> }
+      {
+        userIds: string[];
+        title: string;
+        body: string;
+        data: Record<string, unknown>;
+        category: NotificationCategory;
+      }
     >();
 
     for (const input of inputs) {
@@ -212,6 +219,7 @@ export async function notifyMany(inputs: NotifyInput[]): Promise<void> {
           title: t(locale, input.titleKey, input.params),
           body: input.bodyKey ? t(locale, input.bodyKey, input.bodyParams) : (input.body ?? ''),
           data: input.href ? { href: input.href } : {},
+          category,
         };
         group.userIds.push(input.userId);
         pushByLocale.set(locale, group);
@@ -232,6 +240,7 @@ export async function notifyMany(inputs: NotifyInput[]): Promise<void> {
         title: group.title,
         body: group.body,
         data: group.data,
+        category: group.category,
       });
     }
   } catch {

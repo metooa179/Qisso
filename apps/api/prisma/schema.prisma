@@ -1161,14 +1161,38 @@ model EmailToken {
 model PushToken {
   id         String   @id @default(cuid())
   userId     String
+  /// FCM/APNs device token, Expo token, or the Web Push endpoint URL.
   token      String   @unique
   platform   String   @default("android") // android | ios | web
+  /// Web Push subscription keys (RFC 8291). Null for the token-based providers.
+  p256dh     String?
+  auth       String?
   lastSeenAt DateTime @default(now())
   createdAt  DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+/// One row per push attempt, so "did it reach the phone?" is answerable without
+/// a provider dashboard. PRD §42: delivery logs.
+model PushDelivery {
+  id             String   @id @default(cuid())
+  userId         String
+  tokenId        String?
+  provider       String // FCM | APNS | WEBPUSH | EXPO
+  platform       String
+  status         String // SENT | FAILED | PRUNED | SKIPPED
+  statusCode     Int?
+  error          String?
+  category       String?
+  notificationId String?
+  createdAt      DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([provider, status])
+  @@index([createdAt])
 }
 
 /// Machine translation of a story's copy (and optionally one chapter's text).

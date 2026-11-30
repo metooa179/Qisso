@@ -160,8 +160,34 @@ export const config = {
       enabled: flag('TDS_ENABLED', true),
     },
   },
+  /**
+   * PRD §42. Each platform has its own rail: FCM for Android, APNs for iOS, VAPID
+   * Web Push for browsers, and Expo as the relay for devices that registered an
+   * Expo token. A provider with no credentials is simply not offered, so a
+   * half-configured deployment fails closed instead of silently dropping pushes.
+   */
   push: {
     expoAccessToken: optional('EXPO_ACCESS_TOKEN'),
+    fcm: {
+      projectId: optional('FCM_PROJECT_ID'),
+      serviceAccountJson: optional('FCM_SERVICE_ACCOUNT_JSON'),
+      endpoint: optional('FCM_ENDPOINT') ?? 'https://fcm.googleapis.com',
+      tokenUrl: optional('FCM_TOKEN_URL') ?? 'https://oauth2.googleapis.com/token',
+    },
+    apns: {
+      keyId: optional('APNS_KEY_ID'),
+      teamId: optional('APNS_TEAM_ID'),
+      bundleId: optional('APNS_BUNDLE_ID'),
+      privateKey: optional('APNS_PRIVATE_KEY')?.replace(/\\n/g, '\n'),
+      endpoint: optional('APNS_ENDPOINT') ?? 'https://api.push.apple.com',
+    },
+    web: {
+      publicKey: optional('VAPID_PUBLIC_KEY'),
+      privateKey: optional('VAPID_PRIVATE_KEY'),
+      subject: optional('VAPID_SUBJECT') ?? 'mailto:support@qisso.app',
+      /** Seconds a browser may hold a message for an offline device. */
+      ttl: Number(process.env.WEB_PUSH_TTL ?? 3600),
+    },
   },
   /**
    * In-app purchases. Google Play and the App Store both require their own

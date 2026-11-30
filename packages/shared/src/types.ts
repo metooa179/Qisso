@@ -1690,6 +1690,37 @@ export interface NotificationView {
   createdAt: string;
 }
 
+/** Which rails this deployment can actually reach (PRD §42). */
+export interface PushConfigView {
+  providers: { FCM: boolean; APNS: boolean; WEBPUSH: boolean; EXPO: boolean };
+  /** Null when Web Push is not configured; the browser needs it to subscribe. */
+  webPushPublicKey: string | null;
+}
+
+/** One device a reader has signed in on. The token itself never comes back. */
+export interface PushDeviceView {
+  id: string;
+  platform: 'android' | 'ios' | 'web';
+  provider: 'FCM' | 'APNS' | 'WEBPUSH' | 'EXPO';
+  /** Last four characters, enough for a reader to tell two phones apart. */
+  suffix: string;
+  lastSeenAt: string;
+  createdAt: string;
+}
+
+export interface PushDeliveryView {
+  id: string;
+  userId: string;
+  provider: string;
+  platform: string;
+  status: 'SENT' | 'FAILED' | 'PRUNED' | 'SKIPPED';
+  statusCode: number | null;
+  error: string | null;
+  category: string | null;
+  notificationId: string | null;
+  createdAt: string;
+}
+
 /** One switch per category per channel, plus the two master switches. */
 export interface NotificationPreferenceView {
   categories: Record<NotificationCategory, { inApp: boolean; push: boolean }>;

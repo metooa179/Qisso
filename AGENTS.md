@@ -396,9 +396,15 @@ the payload shape.
   for display; attempts are rate-limited in `services/kyc.ts`. Never log either column.
 - Translation (`services/translate.ts`) refuses premium chapter bodies — only titles and free
   chapters are translated, so a paywall cannot be bypassed by switching language.
-- Push: `services/push.ts` prunes tokens Expo reports as unregistered and returns early when
-  `config.isTest`, because tests must never touch the network. Mobile registers in
-  `apps/mobile/src/push.ts` on sign-in and removes the token on sign-out.
+- Push (§42): `modules/notifications/push.ts` routes each `PushToken` row to FCM (android), APNs
+  (ios), Web Push (web) or Expo (any `ExponentPushToken[…]`); the senders live in
+  `pushProviders/` and each one is `configured()` only when its credentials exist. Every attempt
+  writes a `PushDelivery` row, invalid tokens are deleted after a `PRUNED` receipt, and
+  `sendPush` itself enforces `pushEnabled` + the category switch, so a direct caller cannot
+  bypass a mute. It returns early when `config.isTest` unless a test injected senders with
+  `setPushSendersForTests`. Mobile registers the **native** device token in
+  `apps/mobile/src/push.ts` (Expo token only as fallback); web subscribes in
+  `apps/web/src/lib/web-push.ts` against `public/push-sw.js`.
 - Offline reading caches only unlocked chapters (`apps/web/src/lib/offline.ts`,
   `apps/mobile/src/offline.ts`); the reader shows an explicit "offline copy" banner instead of
   pretending the text is live.

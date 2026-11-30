@@ -311,6 +311,23 @@ The ticket and the bearer token are deliberately not interchangeable, and that i
 both directions: a leaked socket URL (query strings land in proxy logs) cannot read the API, and a
 full session token cannot be parked in a URL.
 
+## Push notification infrastructure (§42)
+
+| PRD line | Where it lives |
+| --- | --- |
+| Android के लिए FCM | `modules/notifications/pushProviders/fcm.ts` — HTTP v1, OAuth2 from the service account, token cached until 30s before expiry |
+| iOS के लिए APNs | `pushProviders/apns.ts` — ES256 provider token (cached 50 min, Apple refuses churn), HTTP/2 stream per device |
+| Web Push जहाँ समर्थित हो | `pushProviders/webpush.ts` (VAPID + RFC 8291 `aes128gcm`), `apps/web/public/push-sw.js`, `apps/web/src/lib/web-push.ts`, toggle in `pages/NotificationSettings.tsx` |
+| Device token management | `PushToken` rows keyed by token; `POST /notifications/push-token` upserts, `GET /notifications/devices` lists with a 4-character suffix, `DELETE /notifications/devices/:id` cuts one device off |
+| Invalid tokens remove | `providerFor` + provider verdicts; a `PRUNED` receipt is written before the row is deleted |
+| Notification delivery logs | `PushDelivery` (`SENT`/`FAILED`/`PRUNED`/`SKIPPED`, status code, provider error); `GET /admin/push/deliveries`, `GET /admin/push/overview`, web `PushPanel` (tab `push`) |
+| Notification preferences | `sendPush` reads `pushEnabled` and the category's `push` switch itself; a suppressed send is logged as `SKIPPED / preferences_off` |
+
+The mobile app registers its **native** token (`getDevicePushTokenAsync`) so the server can talk to FCM
+and APNs directly, and falls back to an Expo token for builds without those credentials. Web Push is
+offered only when `GET /notifications/push/config` says the VAPID pair exists, because a browser cannot
+subscribe without the public key.
+
 ## Store billing (§4.1, §4.2)
 
 The native apps no longer send readers to Razorpay. `GET /payments/store` names the product id for
@@ -326,6 +343,7 @@ again. Web and desktop keep Razorpay, where both stores allow it.
 | --- | --- |
 | Real payout rail (bank/UPI disbursement) | Writers cannot be paid |
 | Store products in Play Console and App Store Connect | The server verifies receipts, but the products (`qisso.coins.*`, `qisso.membership.*`) must exist in both consoles before review; see `docs/PLATFORMS.md` §7 |
+| FCM service account, APNs `.p8` key and VAPID pair | The code sends through all three, but each needs its credentials in the deployment env before a real phone buzzes; `docs/API.md` §42 lists the variables |
 | Production AdMob app and unit ids | Currently test ids; `docs/PLATFORMS.md` §3 |
 | Privacy policy, terms, grievance officer (IT Rules 2021) | Required to publish in India |
 | Device testing on real phones | Nothing has been through a physical iOS/Android run yet |

@@ -50,7 +50,9 @@ npx eas submit -p android
 ```
 
 - Package `app.qisso.reader`, AdMob app id in `app.json` (`androidAppId`).
-- Push needs a development or store build; Expo Go hands out no device token.
+- Push needs a development or store build; Expo Go hands out no device token. The app asks for the
+  native FCM/APNs token first and only falls back to an Expo token when the build has no
+  `google-services.json` / APNs entitlement.
 - Coin packs and membership months are sold through Google Play Billing in this build; the server
   verifies each purchase before crediting. See "Store billing" below.
 
@@ -97,7 +99,7 @@ npm run build:desktop              # web build + electron-builder installers
 | Writer KYC and withdrawal requests | yes | yes | yes | yes |
 | Ads (banner, native, interstitial, rewarded, app-open) | AdSense / house | AdMob | AdMob | house |
 | Notifications: in-app inbox, per-category switches | yes | yes | yes | yes |
-| Push notifications | browser (Notification API) | yes | yes | dock badge + browser toast |
+| Push notifications | Web Push (VAPID, `public/push-sw.js`) + in-page Notification API | FCM | APNs | dock badge + browser toast |
 | Offline library and reading progress | localStorage | AsyncStorage + SecureStore | AsyncStorage + SecureStore | localStorage |
 
 House ads (`apps/mobile/src/ads.tsx`, `apps/web/src/components/AdSlot.tsx`) fill any placement that

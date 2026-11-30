@@ -183,8 +183,13 @@ stories cannot be added, and a list holds up to `READING_LIST_LIMITS.items` (200
 | DELETE | `/notifications/read` | user | Removes the rows already read, `{ removed }` |
 | GET | `/notifications/preferences` | user | `{ categories: { <category>: { inApp, push } }, pushEnabled, emailEnabled }` |
 | PATCH | `/notifications/preferences` | user | Partial: send one category and one channel, the rest keeps its value |
-| POST | `/notifications/push-token` | user | `{ token, platform }`, upserted per device |
+| POST | `/notifications/push-token` | user | `{ token, platform }`, upserted per device. `platform: "web"` also needs `p256dh` and `auth`, otherwise `400 web_push_keys_required` |
 | DELETE | `/notifications/push-token` | user | `{ token }`, called on sign-out |
+| GET | `/notifications/push/config` | user | `{ providers: { FCM, APNS, WEBPUSH, EXPO }, webPushPublicKey }` — only configured rails are true |
+| GET | `/notifications/devices` | user | The caller's devices as `{ id, platform, provider, suffix, lastSeenAt }`; the token itself never comes back |
+| DELETE | `/notifications/devices/:id` | user | Cuts one device off; another account's id answers `{ removed: false }` |
+| GET | `/admin/push/deliveries` | staff (SYSTEM) | `status`, `provider`, `userId`, `limit`; answers `{ deliveries, summary }` |
+| GET | `/admin/push/overview` | staff (SYSTEM) | Device counts per platform and attempt counts per rail |
 | GET | `/admin/broadcast/preview` | staff | `segment`, answers `{ segment, recipients }` before anything is sent |
 | GET | `/admin/broadcasts` | staff | Campaign history with `recipients` and `pushed` |
 
@@ -196,6 +201,31 @@ announcement is free text and keeps `title`/`body` instead of keys.
 A row is written only when the reader's `inApp` switch for that category is on, and push goes out
 only when both the category's `push` switch and `pushEnabled` are on. `announceToUsers` honours the
 `announcement` category, so staff cannot override a mute.
+
+## Push infrastructure (§42)
+
+One rail per platform, chosen from the row that registered the device:
+
+| Device row | Rail | Credentials |
+| --- | --- | --- |
+| `platform: android`, FCM token | FCM HTTP v1 | `FCM_PROJECT_ID` + `FCM_SERVICE_ACCOUNT_JSON` |
+| `platform: ios`, 64-hex token | APNs (token auth, ES256) | `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID`, `APNS_PRIVATE_KEY` |
+| `platform: web` | Web Push, VAPID + `aes128gcm` | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` |
+| any `ExponentPushToken[…]` | Expo relay | optional `EXPO_ACCESS_TOKEN` |
+
+A rail with no credentials reports `false` from `GET /notifications/push/config` and is skipped with a
+`SKIPPED / provider_not_configured` receipt rather than failing the batch. Every attempt writes one
+`PushDelivery` row — `SENT`, `FAILED`, `PRUNED` or `SKIPPED` — with the provider's own status code and
+message, so "the notification never arrived" has an answer that is not a guess.
+
+Invalid tokens are deleted on the spot: FCM `404`/`UNREGISTERED`, APNs `410`/`BadDeviceToken`, Web Push
+`404`/`410`, Expo `DeviceNotRegistered`. The `PRUNED` receipt survives the delete, so the pruning is
+visible in the log instead of looking like a device that never existed. The device re-registers itself
+the next time the app opens.
+
+Preferences are enforced before the phone buzzes: the master `pushEnabled` switch and the category's
+`push` switch are read inside `sendPush`, not only in the inbox path, so a direct caller cannot bypass
+a mute. Suppressed sends are logged as `SKIPPED / preferences_off`.
 
 ## Home dashboard
 
