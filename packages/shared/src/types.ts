@@ -3,6 +3,7 @@ import type {
   CategorySlug,
   ChapterFeedbackKind,
   ChapterStatus,
+  ChapterWriterStatus,
   HomeSectionId,
   LanguageCode,
   MessagePrivacy,
@@ -12,6 +13,7 @@ import type {
   TickTier,
   UnlockMethod,
 } from './constants.js';
+import type { RichDoc } from './richText.js';
 
 /** One row of the language catalogue the server owns. */
 export interface LanguageView {
@@ -241,6 +243,8 @@ export interface StorySummary {
   /** The first category is the story's shelf; all three stay searchable. */
   category: CategorySlug;
   categories: CategorySlug[];
+  /** The writer's own keywords (PRD §13), shown under the blurb. */
+  tags: string[];
   coverUrl: string | null;
   status: StoryStatus;
   chapterCount: number;
@@ -281,6 +285,16 @@ export interface ChapterSummary {
   adEligible: boolean;
   wordCount: number;
   publishedAt: string | null;
+  /** Optional blurb the writer adds above the chapter body. */
+  description: string | null;
+  /** Set while a draft waits for its release time. */
+  publishAt: string | null;
+}
+
+/** A story on the writer's own shelf: the public summary plus its review verdict. */
+export interface WriterStory extends StorySummary {
+  reviewStatus: 'APPROVED' | 'PENDING' | 'REJECTED';
+  reviewNote: string | null;
 }
 
 export interface StoryDetail extends StorySummary {
@@ -403,6 +417,62 @@ export interface ChapterContent {
   copyAllowed: boolean;
   /** Whether this chapter may be kept on the device for offline reading. */
   offlineAllowed: boolean;
+  /** The writer's blocks; absent on chapters written before the rich editor. */
+  doc: RichDoc | null;
+  description: string | null;
+}
+
+/** One row of the writer's chapter list (PRD §13.2). */
+export interface WriterChapter {
+  id: string;
+  index: number;
+  title: string;
+  description: string | null;
+  status: ChapterWriterStatus;
+  /** Paid chapters carry a price; the free window never does. */
+  isPremium: boolean;
+  coinPrice: number;
+  wordCount: number;
+  charCount: number;
+  adEligible: boolean;
+  publishedAt: string | null;
+  publishAt: string | null;
+  updatedAt: string;
+}
+
+/** What the chapter editor loads: the draft itself, not a reader's view of it. */
+export interface ChapterDraft {
+  id: string;
+  storyId: string;
+  storySlug: string;
+  storyTitle: string;
+  index: number;
+  title: string;
+  description: string | null;
+  doc: RichDoc;
+  wordCount: number;
+  charCount: number;
+  coinPrice: number;
+  status: ChapterWriterStatus;
+  publishAt: string | null;
+  publishedAt: string | null;
+  /** Free-tier chapters ignore the price, so the editor hides the field. */
+  isFreeTier: boolean;
+  updatedAt: string;
+}
+
+/** A saved draft snapshot, listed newest first. */
+export interface ChapterVersion {
+  id: string;
+  label: string | null;
+  wordCount: number;
+  createdAt: string;
+}
+
+export interface ChapterVersionDetail extends ChapterVersion {
+  title: string;
+  description: string | null;
+  doc: RichDoc;
 }
 
 export interface WalletSnapshot {

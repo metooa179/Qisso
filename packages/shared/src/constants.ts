@@ -220,6 +220,8 @@ export const CATEGORY_SLUGS = CATEGORIES.map((c) => c.slug) as CategorySlug[];
  * keeps the shelf filter meaningful — everything beyond it is a tag, not a home.
  */
 export const MAX_CATEGORIES_PER_STORY = 5;
+/** Tags are a writer's own keywords, shown on the story page and searchable. */
+export const MAX_TAGS_PER_STORY = 10;
 
 export const ROLES = [
   'READER',
@@ -638,5 +640,12 @@ export const READER_POLICY = {
 } as const;
 
 /** One reader, one opinion per chapter, changeable at any time. */
+/**
+ * What a writer may do to a chapter (PRD §13.2). SCHEDULED waits for its
+ * publishAt; staff-only states are not in this list.
+ */
+export const CHAPTER_WRITER_STATUS = ['DRAFT', 'SCHEDULED', 'PUBLISHED'] as const;
+export type ChapterWriterStatus = (typeof CHAPTER_WRITER_STATUS)[number];
+
 export const CHAPTER_FEEDBACK_KINDS = ['LOVED', 'CONFUSED', 'TYPO'] as const;
 export type ChapterFeedbackKind = (typeof CHAPTER_FEEDBACK_KINDS)[number];

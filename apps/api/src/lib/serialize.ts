@@ -77,6 +77,7 @@ export function toStorySummary(
     author: Pick<User, 'id' | 'displayName' | 'avatarUrl' | 'verified'>;
     authorWriterBadge?: boolean;
     categories?: { slug: string }[];
+    tags?: { tag: string }[];
   },
 ) {
   return {
@@ -90,6 +91,7 @@ export function toStorySummary(
     categories: story.categories?.length
       ? story.categories.map((row) => row.slug)
       : [story.category],
+    tags: (story.tags ?? []).map((row) => row.tag),
     coverUrl: story.coverUrl,
     status: story.status,
     chapterCount: story.chapterCount,
@@ -130,6 +132,8 @@ export function toChapterSummary(chapter: Chapter, isUnlocked: boolean) {
     adEligible: chapter.adEligible,
     wordCount: chapter.wordCount,
     publishedAt: chapter.publishedAt?.toISOString() ?? null,
+    description: chapter.description,
+    publishAt: chapter.publishAt?.toISOString() ?? null,
   };
 }
 

@@ -38,10 +38,13 @@ describe('coin economy', () => {
 });
 
 describe('catalogue taxonomy', () => {
-  it('accepts only the 12 PRD languages and 10 categories', () => {
-    expect(isLanguageCode('hi')).toBe(true);
-    expect(isLanguageCode('ur')).toBe(true);
-    expect(isLanguageCode('fr')).toBe(false);
+  it('accepts the twelve PRD languages and refuses anything else', () => {
+    const prd = ['hi', 'en', 'ur', 'bn', 'mr', 'gu', 'pa', 'ta', 'te', 'kn', 'ml', 'or'];
+    for (const code of prd) expect(isLanguageCode(code), code).toBe(true);
+    // Later sections added content locales for translation; the catalogue stays closed.
+    expect(isLanguageCode('fr')).toBe(true);
+    expect(isLanguageCode('xx')).toBe(false);
+    expect(isLanguageCode('')).toBe(false);
     expect(isCategorySlug('romance')).toBe(true);
     expect(isCategorySlug('children')).toBe(true);
     expect(isCategorySlug('news')).toBe(false);

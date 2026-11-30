@@ -5,3 +5,5 @@ export * from './client.js';
 export * from './i18n.js';
 export * from './errors.js';
 export * from './ranking.js';
+export * from './richText.js';
+export * from './richTextHtml.js';

@@ -128,6 +128,30 @@ describe('discovery', () => {
     expect(byAuthor.json().items).toHaveLength(3);
   });
 
+  it('finds a story by a writer tag', async () => {
+    const tagged = await createStory(app, writer, {
+      title: 'Tagged story',
+      language: 'en',
+      category: 'thriller',
+    });
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/stories/${tagged.id}`,
+      headers: writer.auth,
+      payload: { tags: ['night-train'] },
+    });
+    expect(response.statusCode).toBe(200);
+    await addChapter(app, writer, tagged.id, { publish: true });
+    await publishStory(app, writer, tagged.id);
+
+    const found = await app.inject({ method: 'GET', url: '/stories?q=night-train' });
+    const items = found.json().items as Array<{ id: string }>;
+    expect(items.map((item) => item.id)).toContain(tagged.id);
+
+    const missing = await app.inject({ method: 'GET', url: '/stories?q=day-bus' });
+    expect(missing.json().items).toHaveLength(0);
+  });
+
   it('paginates with an opaque cursor', async () => {
     const first = await app.inject({ method: 'GET', url: '/stories?limit=2' });
     const firstBody = first.json() as { items: unknown[]; nextCursor: string | null };

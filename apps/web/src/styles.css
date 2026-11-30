@@ -232,3 +232,50 @@
     linear-gradient(160deg, rgba(255, 255, 255, 0.14), transparent 55%),
     linear-gradient(200deg, #3b1d2c 0%, #6b2d3c 45%, #2a1520 100%);
 }
+
+/* The writer's chapter editor (PRD §13.1): the DOM mirrors the block document. */
+.rich-editor h2 {
+  font-family: var(--font-display, inherit);
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin: 0.6em 0 0.3em;
+}
+.rich-editor h3 {
+  font-size: 1.05rem;
+  font-weight: 600;
+  margin: 0.6em 0 0.3em;
+}
+.rich-editor p {
+  margin: 0 0 0.7em;
+}
+.rich-editor blockquote {
+  border-left: 3px solid rgba(255, 255, 255, 0.18);
+  margin: 0.6em 0;
+  padding-left: 0.9em;
+  font-style: italic;
+  opacity: 0.9;
+}
+.rich-editor figure {
+  margin: 0.8em 0;
+}
+.rich-editor img {
+  max-width: 100%;
+  border-radius: 0.6rem;
+}
+.rich-editor figcaption {
+  font-size: 0.75rem;
+  opacity: 0.6;
+  margin-top: 0.25em;
+}
+.rich-editor {
+  position: relative;
+}
+/* An empty block still holds a <br>, so the hint is drawn over the editor. */
+.rich-editor[data-empty='true']::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  inset-inline-start: 1rem;
+  top: 0.75rem;
+  opacity: 0.45;
+  pointer-events: none;
+}

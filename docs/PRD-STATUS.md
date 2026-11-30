@@ -32,6 +32,7 @@ that is what the PRD calls "असली फ़ोन पर जाँचना 
 | श्रेणी सूची (§9, §10): समूहों में बँटी श्रेणियाँ, एडमिन-प्रबंधित कैटलॉग, हर शेल्फ़ का अपना पेज | Code complete, tested | `apps/api/src/services/categories.ts`, `apps/api/src/routes/categories.ts`, `apps/web/src/pages/{Discover,Category}.tsx`, `apps/mobile/app/shelves.tsx`, `category-catalogue.test.ts` |
 | कहानी विवरण पेज (§11): स्थिति (जारी/पूर्ण/रुकी/बंद), कवर, शीर्षक, लेखक, सारांश, भाषा, श्रेणी, टैग, कुल पाठ, लाइक, रेटिंग, अध्याय, अंतिम अपडेट, लाइब्रेरी में जोड़ें, पढ़ना शुरू करें, साझा, फ़ॉलो, समीक्षा | Code complete, tested | `packages/shared/src/constants.ts` (`STORY_STATUS`), `apps/api/src/routes/{stories,analytics}.ts`, `apps/web/src/pages/StoryPage.tsx`, `apps/mobile/app/story/[slug].tsx`, `story-details.test.ts` |
 | पढ़ने की प्रणाली (§12): पाँच पेपर, अक्षर/पंक्ति/संरेखण, बुकमार्क, भाग प्रतिक्रिया, ऑफ़लाइन शेल्फ़, पढ़ने का इतिहास, वहीं से पढ़ें | Code complete, tested | `apps/api/src/routes/reading.ts`, `apps/api/src/routes/chapters.ts`, `packages/shared/src/{constants,types,schemas,client}.ts`, `apps/web/src/{pages/Reader.tsx,pages/History.tsx,pages/Library.tsx,lib/reader-settings.ts,lib/offline.ts}`, `apps/mobile/app/read/[storyId]/[index].tsx`, `apps/mobile/src/offline.ts`, `reader-system.test.ts` |
+| लेखक स्टूडियो (§13): कहानी विवरण में टैग, रिच एडिटर (बोल्ड/इटैलिक/अंडरलाइन, H2/H3, उद्धरण, संरेखण, तस्वीर), भाग सूची, भाग एडिटर, ऑटोसेभ, ड्राफ़्ट/प्रकाशन, प्रकाशन समय, कॉइन क़ीमत, संस्करण | Code complete on web and desktop; mobile writer still on the plain chapter form | `apps/api/src/services/writerStudio.ts`, `apps/api/src/routes/{stories,chapters}.ts`, `packages/shared/src/{richText,richTextHtml,types,schemas,client}.ts`, `apps/web/src/{pages/StoryEditor.tsx,pages/ChapterEditor.tsx,components/RichTextEditor.tsx,components/TagInput.tsx}`, `apps/mobile/app/write.tsx`, `writer-studio.test.ts` |
 | शिकायत, मॉडरेशन, कॉपीराइट हटाने की व्यवस्था | Reports and admin review done; takedown workflow still open | `apps/api/src/routes/moderation.ts`, `apps/web/src/pages/Admin.tsx` |
 
 ## Registration and sign-in (§6)
@@ -116,6 +117,7 @@ again. Web and desktop keep Razorpay, where both stores allow it.
 | Production AdMob app and unit ids | Currently test ids; `docs/PLATFORMS.md` §3 |
 | Privacy policy, terms, grievance officer (IT Rules 2021) | Required to publish in India |
 | Device testing on real phones | Nothing has been through a physical iOS/Android run yet |
+| Mobile writer studio (PRD §13) | The rich editor, tags, chapter list and per-chapter publishing are web/desktop only; `apps/mobile/app/write.tsx` still creates a chapter from a plain text box |
 | Content moderation staffing | Reports queue exists, people do not |
 | TURN server for calls | Without one, calls fail on symmetric NATs and most mobile data networks |
 | Call safety staffing | The admin log and force-end exist; nobody is watching them |

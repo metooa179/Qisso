@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   MAX_CATEGORIES_PER_STORY,
   CHAPTER_ACCESS,
-  ECONOMY,
   STORY_WRITER_STATUS,
   isStoryReadable,
   storyStatusLabel,
@@ -15,6 +14,7 @@ import { Alert, Button, Field, Spinner, TextArea } from '../components/UI';
 import { api, errorMessage } from '../lib/api';
 import { useContentLanguages } from '../lib/languages';
 import { CategoryPicker } from '../components/CategoryPicker';
+import { TagInput } from '../components/TagInput';
 import { useAuth } from '../lib/auth';
 import { usePrefs } from '../lib/prefs';
 
@@ -25,6 +25,8 @@ interface ChapterRow {
   coinPrice: number;
   adEligible: boolean;
   status: string;
+  wordCount: number;
+  publishAt: string | null;
 }
 
 export function StoryEditor() {
@@ -41,6 +43,7 @@ export function StoryEditor() {
     language: string;
     categories: string[];
     coverUrl: string;
+    tags: string[];
     status: StoryWriterStatus;
   }>({
     title: '',
@@ -49,9 +52,11 @@ export function StoryEditor() {
     language: contentLocale,
     categories: [],
     coverUrl: '',
+    tags: [],
     status: 'ONGOING',
   });
   const [story, setStory] = useState<StoryDetail | null>(null);
+  const [review, setReview] = useState<{ status: string; note: string | null } | null>(null);
   const statusLocked = Boolean(
     story && !(STORY_WRITER_STATUS as readonly string[]).includes(story.status),
   );
@@ -60,8 +65,6 @@ export function StoryEditor() {
     null,
   );
   const [adBusy, setAdBusy] = useState(false);
-  const [draft, setDraft] = useState({ title: '', body: '', coinPrice: '0' });
-  const nextChapterIndex = chapters.reduce((max, chapter) => Math.max(max, chapter.index), 0) + 1;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -102,26 +105,32 @@ export function StoryEditor() {
     const mine = await api.myStories();
     const found = mine.find((item) => item.id === storyId);
     if (!found) throw new Error(t('storyNotFoundEditor'));
-    const detail = await api.getStory(found.slug);
-    setStory(detail);
+    setReview({ status: found.reviewStatus, note: found.reviewNote });
+    // The writer's preview shows a draft story exactly as the studio will publish it.
+    const detail = await api.storyPreview(storyId).catch(() => api.getStory(found.slug));
+    setStory(detail as StoryDetail);
     setMeta({
       title: detail.title,
       description: detail.description,
       language: detail.language,
       categories: detail.categories,
       coverUrl: detail.coverUrl ?? '',
+      tags: detail.tags ?? [],
       status: (STORY_WRITER_STATUS as readonly string[]).includes(detail.status)
         ? (detail.status as StoryWriterStatus)
         : 'ONGOING',
     });
+    const rows = await api.storyChapters(storyId);
     setChapters(
-      detail.chapters.map((chapter) => ({
+      rows.map((chapter) => ({
         id: chapter.id,
         index: chapter.index,
         title: chapter.title,
         coinPrice: chapter.coinPrice,
         adEligible: chapter.adEligible,
-        status: chapter.publishedAt ? 'PUBLISHED' : 'DRAFT',
+        status: chapter.status,
+        wordCount: chapter.wordCount,
+        publishAt: chapter.publishAt,
       })),
     );
     setAdSettings({
@@ -198,26 +207,6 @@ export function StoryEditor() {
     }
   }
 
-  async function addChapter(event: React.FormEvent) {
-    event.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      await api.createChapter(storyId, {
-        title: draft.title,
-        body: draft.body,
-        coinPrice: Number(draft.coinPrice) || 0,
-      });
-      setDraft({ title: '', body: '', coinPrice: '0' });
-      setNotice(t('chapterAdded'));
-      await load();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function saveStoryAds(input: { adsEnabled?: boolean; rewardedAdsEnabled?: boolean }) {
     if (!story) return;
     setAdBusy(true);
@@ -245,10 +234,11 @@ export function StoryEditor() {
     }
   }
 
-  async function publishChapter(chapterId: string) {
+  async function publishStory() {
     setBusy(true);
     try {
-      await api.publishChapter(chapterId);
+      await api.publishStory(storyId);
+      setNotice(t('storyPublished'));
       await load();
     } catch (err) {
       setError(errorMessage(err));
@@ -257,12 +247,43 @@ export function StoryEditor() {
     }
   }
 
-  async function publishStory() {
+  async function unpublishStory() {
+    if (!window.confirm(t('studioUnpublishConfirm'))) return;
     setBusy(true);
     try {
-      await api.publishStory(storyId);
-      setNotice(t('storyPublished'));
+      await api.unpublishStory(storyId);
+      setNotice(t('studioUnpublished'));
       await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function moveChapter(chapterId: string, direction: -1 | 1) {
+    const ids = chapters.map((row) => row.id);
+    const from = ids.indexOf(chapterId);
+    const to = from + direction;
+    if (from < 0 || to < 0 || to >= ids.length) return;
+    const next = [...ids];
+    [next[from], next[to]] = [next[to]!, next[from]!];
+    setBusy(true);
+    try {
+      const result = await api.reorderChapters(storyId, next);
+      setChapters(
+        result.chapters.map((chapter) => ({
+          id: chapter.id,
+          index: chapter.index,
+          title: chapter.title,
+          coinPrice: chapter.coinPrice,
+          adEligible: chapter.adEligible,
+          status: chapter.status,
+          wordCount: chapter.wordCount,
+          publishAt: chapter.publishAt,
+        })),
+      );
+      setNotice(t('chapterOrderSaved'));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -311,6 +332,11 @@ export function StoryEditor() {
             value={meta.categories}
             onChange={(categories) => setMeta({ ...meta, categories })}
           />
+          <TagInput
+            value={meta.tags}
+            onChange={(tags) => setMeta({ ...meta, tags })}
+            disabled={busy}
+          />
           {error && <Alert>{error}</Alert>}
           <Button type="submit" className="w-full" disabled={busy}>
             {t('createStory')}
@@ -329,11 +355,16 @@ export function StoryEditor() {
           </Link>
           <h1 className="mt-1 text-2xl font-semibold">{meta.title || t('storyFallback')}</h1>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {story && (
             <Link to={`/story/${story.slug}`} className="btn-ghost">
-              {t('readAsReader')}
+              {t('studioPreview')}
             </Link>
+          )}
+          {story && isStoryReadable(story.status) && (
+            <Button variant="ghost" onClick={unpublishStory} disabled={busy}>
+              {t('studioUnpublish')}
+            </Button>
           )}
           {story && !isStoryReadable(story.status) && (
             <Button
@@ -354,6 +385,13 @@ export function StoryEditor() {
 
       {error && <Alert>{error}</Alert>}
       {notice && <Alert tone="info">{notice}</Alert>}
+      {review?.status === 'PENDING' && <Alert tone="info">{t('studioReviewPending')}</Alert>}
+      {review?.status === 'REJECTED' && (
+        <Alert>
+          {t('studioReviewRejected')}
+          {review.note ? ` — ${t('studioReviewNote')}: ${review.note}` : ''}
+        </Alert>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-[1fr_1.1fr]">
         <form className="card space-y-4 p-5" onSubmit={saveMeta}>
@@ -405,6 +443,11 @@ export function StoryEditor() {
           <CategoryPicker
             value={meta.categories}
             onChange={(categories) => setMeta({ ...meta, categories })}
+          />
+          <TagInput
+            value={meta.tags}
+            onChange={(tags) => setMeta({ ...meta, tags })}
+            disabled={busy}
           />
           <div>
             <span className="label">{t('coverPhoto')}</span>
@@ -515,14 +558,27 @@ export function StoryEditor() {
           )}
 
           <div className="card p-5">
-            <h2 className="font-display text-lg font-semibold">{t('chaptersHeading')}</h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-semibold">{t('studioChapters')}</h2>
+              <Link to={`/write/${storyId}/chapter/new`} className="btn-quiet px-3 py-1 text-xs">
+                {t('newChapter')}
+              </Link>
+            </div>
             <ul className="mt-3 divide-y divide-ink-100">
-              {chapters.map((chapter) => (
-                <li key={chapter.id} className="flex items-center gap-3 py-2.5 text-sm">
-                  <span className="grid h-7 w-7 place-items-center rounded-md bg-ink-100 text-xs">
+              {chapters.map((chapter, position) => (
+                <li key={chapter.id} className="flex items-center gap-2 py-2.5 text-sm">
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-ink-100 text-xs">
                     {chapter.index}
                   </span>
-                  <span className="min-w-0 flex-1 truncate">{chapter.title}</span>
+                  <Link
+                    to={`/write/${storyId}/chapter/${chapter.id}`}
+                    className="min-w-0 flex-1 truncate hover:text-saffron-700"
+                  >
+                    {chapter.title}
+                  </Link>
+                  <span className="hidden text-[10px] text-ink-400 sm:inline">
+                    {t('editorWordCount', { n: chapter.wordCount })}
+                  </span>
                   <span className="text-xs text-ink-400">
                     {chapter.coinPrice > 0 && chapter.index > CHAPTER_ACCESS.freeChapters
                       ? t('earningRowCoins', { count: chapter.coinPrice })
@@ -544,67 +600,45 @@ export function StoryEditor() {
                     <span className="rounded-full bg-leaf-400/20 px-2 py-0.5 text-[10px] text-leaf-600">
                       {t('chapterLive')}
                     </span>
+                  ) : chapter.status === 'SCHEDULED' ? (
+                    <span className="rounded-full bg-ink-200 px-2 py-0.5 text-[10px] text-ink-600">
+                      {t('chapterScheduledBadge')}
+                    </span>
                   ) : (
-                    <button
-                      className="btn-quiet text-xs"
-                      onClick={() => publishChapter(chapter.id)}
-                      disabled={busy}
-                    >
-                      {t('publishAction')}
-                    </button>
+                    <span className="rounded-full bg-ink-200 px-2 py-0.5 text-[10px] text-ink-500">
+                      {t('draft')}
+                    </span>
                   )}
+                  <span className="flex shrink-0">
+                    <button
+                      type="button"
+                      aria-label={t('chapterMoveUp')}
+                      title={t('chapterMoveUp')}
+                      disabled={busy || position === 0}
+                      onClick={() => void moveChapter(chapter.id, -1)}
+                      className="px-1 text-xs text-ink-400 disabled:opacity-30 hover:text-ink-800"
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={t('chapterMoveDown')}
+                      title={t('chapterMoveDown')}
+                      disabled={busy || position === chapters.length - 1}
+                      onClick={() => void moveChapter(chapter.id, 1)}
+                      className="px-1 text-xs text-ink-400 disabled:opacity-30 hover:text-ink-800"
+                    >
+                      ↓
+                    </button>
+                  </span>
                 </li>
               ))}
               {chapters.length === 0 && (
                 <li className="py-3 text-xs text-ink-400">{t('firstChapterEmpty')}</li>
               )}
             </ul>
+            <p className="mt-2 text-[11px] text-ink-500">{t('chapterOrderSaved')}</p>
           </div>
-
-          <form className="card space-y-3 p-5" onSubmit={addChapter}>
-            <h2 className="font-display text-lg font-semibold">{t('newChapter')}</h2>
-            <Field
-              label={t('chapterTitleLabel')}
-              value={draft.title}
-              onChange={(event) => setDraft({ ...draft, title: event.target.value })}
-              required
-              minLength={1}
-            />
-            <TextArea
-              label={t('bodyLabel')}
-              value={draft.body}
-              onChange={(event) => setDraft({ ...draft, body: event.target.value })}
-              placeholder={t('bodyPlaceholder')}
-              required
-              minLength={20}
-            />
-            {nextChapterIndex <= CHAPTER_ACCESS.freeChapters ? (
-              <p className="rounded-xl border border-ink-200 bg-ink-100 px-3 py-2 text-xs text-ink-500">
-                {t('freePartNote', {
-                  index: nextChapterIndex,
-                  free: CHAPTER_ACCESS.freeChapters,
-                  next: CHAPTER_ACCESS.freeChapters + 1,
-                })}
-              </p>
-            ) : (
-              <>
-                <Field
-                  label={t('priceLabel', { max: ECONOMY.maxChapterPrice })}
-                  type="number"
-                  min={0}
-                  max={ECONOMY.maxChapterPrice}
-                  value={draft.coinPrice}
-                  onChange={(event) => setDraft({ ...draft, coinPrice: event.target.value })}
-                />
-                <p className="text-xs text-ink-400">
-                  {t('premiumNote', { hours: CHAPTER_ACCESS.autoFreeAfterHours })}
-                </p>
-              </>
-            )}
-            <Button type="submit" className="w-full" disabled={busy}>
-              {t('addChapter')}
-            </Button>
-          </form>
         </div>
       </div>
     </div>

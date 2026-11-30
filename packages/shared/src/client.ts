@@ -54,6 +54,9 @@ import type {
   FollowListPage,
   PublicProfileView,
   ChapterContent,
+  ChapterDraft,
+  ChapterVersion,
+  ChapterVersionDetail,
   CoinPackView,
   CoinTransactionView,
   CommentView,
@@ -75,6 +78,8 @@ import type {
   StorePurchaseResult,
   StoryTranslationsView,
   SupporterView,
+  WriterChapter,
+  WriterStory,
   TdsSummary,
   SupportReply,
   WalletSnapshot,
@@ -519,7 +524,7 @@ export class QissoClient {
   }
 
   myStories() {
-    return this.request<StorySummary[]>('GET', '/me/stories');
+    return this.request<WriterStory[]>('GET', '/me/stories');
   }
 
   getChapter(storyId: string, index: number) {
@@ -535,7 +540,7 @@ export class QissoClient {
   }
 
   updateChapter(chapterId: string, input: Record<string, unknown>) {
-    return this.request<{ id: string; index: number }>('PATCH', `/chapters/${chapterId}`, input);
+    return this.request<WriterChapter>('PATCH', `/chapters/${chapterId}`, input);
   }
 
   publishChapter(chapterId: string) {
@@ -543,6 +548,85 @@ export class QissoClient {
       'POST',
       `/chapters/${chapterId}/publish`,
     );
+  }
+
+  /** The writer's own view of a chapter, published or not (PRD §13.2). */
+  chapterDraft(chapterId: string) {
+    return this.request<ChapterDraft>('GET', `/chapters/${chapterId}/draft`);
+  }
+
+  /** Scheduled release, or back to a plain draft when `publishAt` is null. */
+  scheduleChapter(chapterId: string, publishAt: string | null) {
+    return this.request<{ id: string; status: string; publishAt: string | null }>(
+      'POST',
+      `/chapters/${chapterId}/schedule`,
+      { publishAt },
+    );
+  }
+
+  /** Takes a live chapter down without deleting it. */
+  unpublishChapter(chapterId: string) {
+    return this.request<{ id: string; status: string }>(
+      'POST',
+      `/chapters/${chapterId}/unpublish`,
+    );
+  }
+
+  deleteChapter(chapterId: string) {
+    return this.request<{ deleted: boolean; chapters: WriterChapter[] }>(
+      'DELETE',
+      `/chapters/${chapterId}`,
+    );
+  }
+
+  /** Drag-to-reorder writes the whole order back at once. */
+  reorderChapters(storyId: string, ids: string[]) {
+    return this.request<{ chapters: WriterChapter[] }>('POST', `/stories/${storyId}/chapters/order`, {
+      ids,
+    });
+  }
+
+  chapterVersions(chapterId: string) {
+    return this.request<ChapterVersion[]>('GET', `/chapters/${chapterId}/versions`);
+  }
+
+  chapterVersion(chapterId: string, versionId: string) {
+    return this.request<ChapterVersionDetail>(
+      'GET',
+      `/chapters/${chapterId}/versions/${versionId}`,
+    );
+  }
+
+  /** Saves the current text as a snapshot the writer can return to. */
+  saveChapterVersion(chapterId: string, label?: string) {
+    return this.request<ChapterVersion>('POST', `/chapters/${chapterId}/versions`, { label });
+  }
+
+  restoreChapterVersion(chapterId: string, versionId: string) {
+    return this.request<ChapterDraft>(
+      'POST',
+      `/chapters/${chapterId}/versions/${versionId}/restore`,
+    );
+  }
+
+  /** A draft as the reader would see it, for the writer's preview screen. */
+  chapterPreview(chapterId: string) {
+    return this.request<ChapterContent>('GET', `/chapters/${chapterId}/preview`);
+  }
+
+  /** Takes a live story back to draft (PRD §13). */
+  unpublishStory(id: string) {
+    return this.request<StorySummary>('POST', `/stories/${id}/unpublish`);
+  }
+
+  /** The story page as the writer sees it while it is still a draft. */
+  storyPreview(id: string) {
+    return this.request<StoryDetail>('GET', `/stories/${id}/preview`);
+  }
+
+  /** Every chapter of a story in writer order, drafts included. */
+  storyChapters(storyId: string) {
+    return this.request<WriterChapter[]>('GET', `/stories/${storyId}/chapters`);
   }
 
   unlockChapter(chapterId: string) {

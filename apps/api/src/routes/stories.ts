@@ -26,6 +26,7 @@ import {
   findStoryBySlugForViewer,
   findStoryOrThrow,
   storyInclude,
+  tagRows,
   uniqueSlug,
 } from '../services/stories.js';
 
@@ -200,6 +201,7 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
         categories: {
           create: input.categories.map((slug, rank) => ({ slug, rank })),
         },
+        tags: { create: tagRows(input.tags) },
       },
       include: storyInclude,
     });
@@ -260,6 +262,9 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
             }
           : {}),
         ...(input.coverUrl !== undefined ? { coverUrl: input.coverUrl } : {}),
+        ...(input.tags
+          ? { tags: { deleteMany: {}, create: tagRows(input.tags) } }
+          : {}),
         ...(input.status
           ? {
               status: input.status,
@@ -313,6 +318,51 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
     return toStorySummary(updated);
   });
 
+  /** Takes a live story back to drafts (PRD §13); its chapters are untouched. */
+  app.post('/stories/:id/unpublish', async (req) => {
+    const auth = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    const story = await findStoryOrThrow(id);
+    if (story.authorId !== auth.id && !hasRole(auth.role, ['ADMIN'])) throw forbidden();
+
+    const updated = await prisma.story.update({
+      where: { id },
+      // Approval stays: the writer asked to hide the story, not staff to review it again.
+      data: { status: 'DRAFT', publishAt: null },
+      include: storyInclude,
+    });
+    return toStorySummary(updated);
+  });
+
+  /** The story page as the writer sees it while it is still a draft. */
+  app.get('/stories/:id/preview', async (req) => {
+    const auth = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    const story = await findStoryOrThrow(id);
+    if (story.authorId !== auth.id && !hasRole(auth.role, ['ADMIN'])) throw forbidden();
+
+    const chapters = await prisma.chapter.findMany({
+      where: { storyId: id },
+      orderBy: { index: 'asc' },
+    });
+    const writerBadge = (await writerBadgesFor([story.authorId])).get(story.authorId) ?? false;
+    return {
+      ...toStorySummary({ ...story, authorWriterBadge: writerBadge }),
+      chapters: chapters.map((chapter) => toChapterSummary(chapter, true)),
+      adsEnabled: story.adsEnabled,
+      rewardedAdsEnabled: story.rewardedAdsEnabled,
+      isFollowingAuthor: false,
+      myRating: null,
+      myReviewed: false,
+      myReaction: null,
+      isSaved: false,
+      progress: null,
+      draft: true,
+      reviewStatus: story.reviewStatus,
+      reviewNote: story.reviewNote,
+    };
+  });
+
   app.get('/me/stories', async (req) => {
     const auth = await app.authenticate(req);
     const query = req.query as { limit?: string; cursor?: string };
@@ -325,7 +375,12 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
       take: limit,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
     });
-    return stories.map(toStorySummary);
+    // The writer's own shelf also carries the review verdict, which readers never see.
+    return stories.map((story) => ({
+      ...toStorySummary(story),
+      reviewStatus: story.reviewStatus,
+      reviewNote: story.reviewNote,
+    }));
   });
 
   app.get('/writers/:id', async (req) => {

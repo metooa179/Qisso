@@ -572,6 +572,23 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   split and reward eligibility. `resetDb()` also clears the `Ad*` tables, otherwise one test's admin
   write leaks into the next.
 
+## Writer studio (PRD §13)
+- A chapter body is a **block document** (`RichDoc` in `packages/shared/src/richText.ts`), never
+  HTML. `richTextHtml.ts` renders it to reader HTML and converts pasted/edited DOM back to blocks.
+  Anything that needs HTML (`/chapters/:id/preview`, the reader) derives it on the server, so the
+  stored copy and the rendered copy can never disagree.
+- `RichTextEditor` keeps the DOM as the live copy and writes back on every input; the parent's
+  `value` only rewrites the DOM when it differs from what was just read (`renderedRef`), otherwise
+  the caret jumps mid-typing. Bump `resetKey` after a load or a version restore.
+- `ChapterEditor` autosaves on a fingerprint of title, description and doc, so a no-op edit never
+  hits the API. Editing a live chapter keeps it live — publishing is a separate button.
+- Publishing a chapter does **not** publish the story. `ChapterEditor` reads
+  `GET /stories/:id/preview` after publishing and says so when the story is still a draft.
+- Writer tags (`StoryTag`) are searchable: `discoverStories` matches them alongside title,
+  description and writer name, and the story page renders them as chips that open `/?q=<tag>`.
+- Versions and the coin price only exist off the free tier (`isFreeTier`); the editor skips the
+  version list for free writers instead of showing an empty panel.
+
 ## Platform builds (web, Android, iOS, desktop)
 - `docs/PLATFORMS.md` is the release guide; `docs/PRD-STATUS.md` maps the PRD to code.
 - `npm run build:all` = shared + API + web + `expo export -p web`. CI runs the same three builds plus

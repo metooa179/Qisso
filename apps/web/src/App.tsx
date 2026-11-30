@@ -38,6 +38,9 @@ const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m
 const StoryEditor = lazy(() =>
   import('./pages/StoryEditor').then((m) => ({ default: m.StoryEditor })),
 );
+const ChapterEditor = lazy(() =>
+  import('./pages/ChapterEditor').then((m) => ({ default: m.ChapterEditor })),
+);
 const StoryPage = lazy(() => import('./pages/StoryPage').then((m) => ({ default: m.StoryPage })));
 const Wallet = lazy(() => import('./pages/Wallet').then((m) => ({ default: m.Wallet })));
 const WriterDashboard = lazy(() =>
@@ -89,6 +92,7 @@ export function App() {
         <Route path="/write" element={<WriterDashboard />} />
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/write/:storyId" element={<StoryEditor />} />
+        <Route path="/write/:storyId/chapter/:chapterId" element={<ChapterEditor />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/profile/edit" element={<EditProfile />} />
         <Route path="/settings" element={<Settings />} />

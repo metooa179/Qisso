@@ -60,9 +60,21 @@ validate against it — an unknown or switched-off code is `400 unknown_language
 | PATCH | `/stories/:id` | owner | Update title, description, language, category, cover |
 | POST | `/stories/:id/publish` | owner | Publishes the story and its published chapters |
 | GET | `/me/stories` | writer | All of the caller's stories, drafts included |
+| GET | `/stories/:id/preview` | owner | The story page as the writer sees it while it is a draft |
 | POST | `/stories/:storyId/chapters` | owner | `{ title, body, coinPrice }` |
-| PATCH | `/chapters/:id` | owner | Edit a chapter |
+| GET | `/stories/:storyId/chapters` | owner | Every chapter in writer order, drafts included |
+| POST | `/stories/:storyId/chapters/order` | owner | `{ ids }` sets the reading order (PRD §13.2) |
+| PATCH | `/chapters/:id` | owner | Edit a chapter; accepts `doc` (blocks), `title`, `description`, `coinPrice`, `status` |
+| GET | `/chapters/:id/draft` | owner | The writer's copy of a chapter, published or not |
+| GET | `/chapters/:id/preview` | owner | Reader rendering with `html` for the preview pane |
 | POST | `/chapters/:id/publish` | owner | Make a chapter visible |
+| POST | `/chapters/:id/unpublish` | owner | Back to draft |
+| POST | `/chapters/:id/schedule` | owner | `{ publishAt }`; the sweep publishes it on time |
+| DELETE | `/chapters/:id` | owner | Removes a chapter and renumbers the rest |
+| GET | `/chapters/:id/versions` | owner | Saved versions, newest first |
+| GET | `/chapters/:id/versions/:versionId` | owner | One version's blocks |
+| POST | `/chapters/:id/versions` | owner | Snapshot the current draft |
+| POST | `/chapters/:id/versions/:versionId/restore` | owner | Restore a version into the draft |
 | GET | `/stories/:storyId/chapters/:index` | optional | `locked: true` when a premium chapter is not unlocked |
 | POST | `/chapters/:id/unlock` | user | Spends coins, returns `{ unlocked, wallet }` |
 | GET | `/writers/:id` | optional | Author profile with story count and follower count |

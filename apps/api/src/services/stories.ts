@@ -11,7 +11,22 @@ export const storyInclude = {
   author: { select: authorSelect },
   // The writer's order is the shelf order: rank 0 is the story's primary category.
   categories: { orderBy: { rank: 'asc' } },
+  tags: { orderBy: { tag: 'asc' } },
 } as const;
+
+/** Tags are written whole: the writer's list replaces whatever was there. */
+export function tagRows(tags: string[]) {
+  const seen = new Set<string>();
+  const rows: { tag: string }[] = [];
+  for (const raw of tags) {
+    const tag = raw.trim().replace(/\s+/g, ' ');
+    const key = tag.toLowerCase();
+    if (!tag || seen.has(key)) continue;
+    seen.add(key);
+    rows.push({ tag });
+  }
+  return rows;
+}
 
 export function slugify(title: string): string {
   const base = title
@@ -81,6 +96,8 @@ export async function discoverStories(params: {
       { title: { contains: params.q } },
       { description: { contains: params.q } },
       { author: { displayName: { contains: params.q } } },
+      // Writer keywords (PRD §13) are searchable, so a tag chip leads somewhere.
+      { tags: { some: { tag: { contains: params.q } } } },
     ];
   }
 

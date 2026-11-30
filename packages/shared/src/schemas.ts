@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   MAX_CATEGORIES_PER_STORY,
+  MAX_TAGS_PER_STORY,
   CATEGORY_GROUP_SLUGS,
   BOT_LOCALES,
   SYSTEM_LOCALES,
@@ -14,8 +15,10 @@ import {
   STORE_PLATFORMS,
   TICK_TIERS,
   CHAPTER_FEEDBACK_KINDS,
+  CHAPTER_WRITER_STATUS,
   USERNAME_PATTERN,
 } from './constants.js';
+import { RICH_ALIGNS, RICH_BLOCK_TYPES, RICH_LIMITS, RICH_MARKS } from './richText.js';
 
 /**
  * A language code, not a fixed enum: the catalogue lives in the database so an
@@ -109,11 +112,25 @@ export const updateProfileSchema = z.object({
   gender: z.enum(['FEMALE', 'MALE', 'OTHER']).nullable().optional(),
 });
 
+export const storyTag = z
+  .string()
+  .trim()
+  .min(1)
+  .max(24)
+  // \p{M} carries Devanagari vowel signs and the virama, which are marks, not letters.
+  .regex(
+    /^[\p{L}\p{N}][\p{L}\p{N}\p{M} _-]*$/u,
+    'tags are letters, numbers, spaces and hyphens',
+  );
+
+export const storyTags = z.array(storyTag).max(MAX_TAGS_PER_STORY);
+
 export const createStorySchema = z.object({
   title: z.string().trim().min(2).max(140),
   description: z.string().trim().min(10).max(2000),
   language,
   categories: storyCategories,
+  tags: storyTags.default([]),
   coverUrl: z.string().url().max(500).nullable().optional(),
 });
 
@@ -122,9 +139,31 @@ export const updateStorySchema = createStorySchema.partial().extend({
   status: z.enum(STORY_WRITER_STATUS).optional(),
 });
 
+const richRun = z.object({
+  text: z.string().max(RICH_LIMITS.runText),
+  marks: z.array(z.enum(RICH_MARKS)).max(RICH_MARKS.length).default([]),
+});
+
+const richBlock = z.object({
+  type: z.enum(RICH_BLOCK_TYPES),
+  align: z.enum(RICH_ALIGNS),
+  runs: z.array(richRun).max(2000).default([]),
+  image: z
+    .object({
+      url: z.string().trim().url().max(RICH_LIMITS.imageUrl),
+      alt: z.string().trim().max(RICH_LIMITS.imageAlt).default(''),
+    })
+    .optional(),
+});
+
+/** The writer's document; the API stores it as JSON and never renders it. */
+export const richDocSchema = z.array(richBlock).max(RICH_LIMITS.blocks);
+
 export const createChapterSchema = z.object({
   title: z.string().trim().min(1).max(140),
-  body: z.string().trim().min(20).max(200_000),
+  description: z.string().trim().max(500).optional(),
+  body: z.string().trim().min(20).max(200_000).optional(),
+  doc: richDocSchema.optional(),
   coinPrice: z
     .number()
     .int()
@@ -132,9 +171,29 @@ export const createChapterSchema = z.object({
     .max(ECONOMY.maxChapterPrice)
     .default(0),
   publish: z.boolean().default(false),
+  /** Scheduled release; the sweeper publishes the chapter when it comes due. */
+  publishAt: z.string().datetime().nullable().optional(),
 });
 
-export const updateChapterSchema = createChapterSchema.partial().omit({ publish: true });
+export const updateChapterSchema = createChapterSchema.partial().omit({ publish: true }).extend({
+  /** DRAFT keeps it private, PUBLISHED releases it, SCHEDULED waits for publishAt. */
+  status: z.enum(CHAPTER_WRITER_STATUS).optional(),
+});
+
+/** New order for a story's chapters; every id must belong to that story. */
+export const chapterOrderSchema = z.object({
+  ids: z.array(z.string().trim().min(1)).min(1).max(500),
+});
+
+export const chapterVersionSchema = z.object({
+  /** Optional label so a writer can find "before the rewrite" later. */
+  label: z.string().trim().max(80).optional(),
+});
+
+/** A chapter's release time; null clears it. */
+export const scheduleChapterSchema = z.object({
+  publishAt: z.string().datetime().nullable(),
+});
 
 export const discoverQuerySchema = z.object({
   q: z.string().trim().max(120).optional(),

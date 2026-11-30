@@ -440,6 +440,16 @@ export function StoryPage() {
         </button>
 
         <div className="mt-3 flex flex-wrap gap-2">
+          {(story.tags ?? []).map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              onClick={() => navigate(`/?q=${encodeURIComponent(tag)}`)}
+              className="rounded-full border border-ink-200 bg-ink-100 px-3 py-1 text-[11px] text-ink-700 transition hover:border-saffron-500/60 hover:text-saffron-700"
+            >
+              #{tag}
+            </button>
+          ))}
           {tags.map((tag) => (
             <span
               key={tag}

@@ -1,6 +1,16 @@
-import type { FastifyInstance } from 'fastify';
-import { createChapterSchema, hasRole, updateChapterSchema } from '@qisso/shared';
-import { decrypt, encrypt } from '../lib/crypto.js';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import {
+  RICH_LIMITS,
+  chapterOrderSchema,
+  chapterVersionSchema,
+  createChapterSchema,
+  docWordCount,
+  hasRole,
+  scheduleChapterSchema,
+  updateChapterSchema,
+  type ChapterWriterStatus,
+  type RichDoc,
+} from '@qisso/shared';
 import { loadUserFromRequest } from '../lib/auth.js';
 import { prisma } from '../lib/db.js';
 import {
@@ -12,15 +22,41 @@ import {
   tooManyRequests,
 } from '../lib/errors.js';
 import { isTransientDbError, withDbRetry } from '../lib/retry.js';
-import { parse, wordCount } from '../lib/http.js';
+import { parse } from '../lib/http.js';
 import { refreshStoryCounters } from '../services/stories.js';
 import { recordAuthorEarning } from '../services/coins.js';
 import { isFreeTierChapter, resolveChapterAccess } from '../services/chapterAccess.js';
 import { hasWriterBatch } from '../services/writerBadge.js';
 import { loadAdSettings } from '../services/ads.js';
+import {
+  chapterDraftView,
+  chapterList,
+  reindexChapters,
+  shouldSnapshot,
+  snapshotChapter,
+  storeChapterContent,
+  storedContent,
+  writerChapterRow,
+} from '../services/writerStudio.js';
 import { copyAllowedFor, feedbackCountsFor, offlineAllowedFor } from './reading.js';
 
+/** The shortest body a chapter may be saved with, matching the schema's floor. */
+const CHAPTER_MIN_CHARS = 20;
+
 export async function chapterRoutes(app: FastifyInstance): Promise<void> {
+  /** The writer's chapter list: drafts, scheduled and live parts in order. */
+  app.get('/stories/:storyId/chapters', async (req) => {
+    const auth = await app.authenticate(req);
+    const { storyId } = req.params as { storyId: string };
+    const story = await prisma.story.findUnique({
+      where: { id: storyId },
+      select: { authorId: true },
+    });
+    if (!story) throw notFound('Story not found');
+    if (story.authorId !== auth.id && !hasRole(auth.role, ['ADMIN'])) throw forbidden();
+    return chapterList(storyId);
+  });
+
   app.post('/stories/:storyId/chapters', async (req, reply) => {
     const auth = await app.authenticate(req);
     const { storyId } = req.params as { storyId: string };
@@ -38,26 +74,37 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
     // Chapters inside the free window stay free even if a price was typed in.
     const index = (last?.index ?? 0) + 1;
     const isPremium = !isFreeTierChapter(index) && input.coinPrice > 0;
+    const content = storeChapterContent({ doc: input.doc, body: input.body, isPremium });
+    if (content.plain.trim().length < CHAPTER_MIN_CHARS) {
+      throw conflict('chapter_too_short', `A chapter needs at least ${CHAPTER_MIN_CHARS} characters`);
+    }
+
     const now = new Date();
+    const publishAt = input.publishAt ? new Date(input.publishAt) : null;
+    const scheduled = Boolean(publishAt && !input.publish);
+    const status = input.publish ? 'PUBLISHED' : scheduled ? 'SCHEDULED' : 'DRAFT';
 
     const chapter = await prisma.chapter.create({
       data: {
         storyId,
         index,
         title: input.title,
-        body: isPremium ? null : input.body,
+        description: input.description ?? null,
+        ...content.columns,
+        wordCount: content.wordCount,
+        charCount: content.charCount,
         isPremium,
         coinPrice: isPremium ? input.coinPrice : 0,
-        wordCount: wordCount(input.body),
-        status: input.publish ? 'PUBLISHED' : 'DRAFT',
+        status,
         publishedAt: input.publish ? now : null,
-        ...(isPremium
-          ? { premiumBody: { create: encrypt(input.body) } }
+        publishAt: scheduled ? publishAt : null,
+        ...(isPremium && content.premiumPayload
+          ? { premiumBody: { create: content.premiumPayload } }
           : {}),
       },
     });
 
-    if (input.publish) {
+    if (status === 'PUBLISHED') {
       await refreshStoryCounters(storyId);
       if (!story.publishedAt) {
         await prisma.story.update({ where: { id: storyId }, data: { publishedAt: now } });
@@ -71,6 +118,9 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
       isPremium: chapter.isPremium,
       coinPrice: chapter.coinPrice,
       status: chapter.status,
+      wordCount: chapter.wordCount,
+      charCount: chapter.charCount,
+      publishAt: chapter.publishAt?.toISOString() ?? null,
     };
   });
 
@@ -88,53 +138,359 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
 
     const nextPrice = input.coinPrice ?? chapter.coinPrice;
     const isPremium = !isFreeTierChapter(chapter.index) && nextPrice > 0;
-    const bodyChanged = input.body !== undefined;
-    const encrypted = bodyChanged && isPremium ? encrypt(input.body!) : null;
+    const contentChanged = input.doc !== undefined || input.body !== undefined;
+    const content = contentChanged
+      ? storeChapterContent({ doc: input.doc, body: input.body, isPremium })
+      : null;
+    if (content && content.plain.trim().length < CHAPTER_MIN_CHARS) {
+      throw conflict('chapter_too_short', `A chapter needs at least ${CHAPTER_MIN_CHARS} characters`);
+    }
+    // A rewrite is worth keeping: the text about to be replaced becomes a snapshot.
+    const snapshot = Boolean(contentChanged) && (await shouldSnapshot(id));
 
     const updated = await prisma.$transaction(async (tx) => {
+      if (snapshot) await snapshotChapter(tx, chapter);
       const result = await tx.chapter.update({
         where: { id },
         data: {
           ...(input.title ? { title: input.title } : {}),
+          ...(input.description !== undefined ? { description: input.description || null } : {}),
           coinPrice: isPremium ? nextPrice : 0,
           isPremium,
-          ...(bodyChanged
+          ...(content
             ? {
-                body: isPremium ? null : input.body,
-                wordCount: wordCount(input.body!),
-                ...(encrypted
-                  ? { premiumBody: { upsert: { create: encrypted, update: encrypted } } }
+                ...content.columns,
+                wordCount: content.wordCount,
+                charCount: content.charCount,
+                ...(content.premiumPayload
+                  ? {
+                      premiumBody: {
+                        upsert: { create: content.premiumPayload, update: content.premiumPayload },
+                      },
+                    }
                   : {}),
               }
             : {}),
+          ...(input.status && input.status !== chapter.status
+            ? writerStatusPatch(input.status, chapter, input.publishAt)
+            : {}),
         },
       });
-      if (bodyChanged && !isPremium) {
+      if (content && !isPremium) {
         await tx.premiumBody.deleteMany({ where: { chapterId: id } });
       }
       return result;
     });
 
-    if (chapter.status === 'PUBLISHED') await refreshStoryCounters(chapter.storyId);
-    return { id: updated.id, index: updated.index, isPremium: updated.isPremium, coinPrice: updated.coinPrice };
+    if (chapter.status === 'PUBLISHED' || updated.status === 'PUBLISHED') {
+      await refreshStoryCounters(chapter.storyId);
+    }
+    return writerChapterRow(updated);
   });
 
   app.post('/chapters/:id/publish', async (req) => {
+    const { id } = req.params as { id: string };
+    const chapter = await requireOwnedChapter(app, req, id);
+    const updated = await prisma.chapter.update({
+      where: { id },
+      data: { status: 'PUBLISHED', publishedAt: chapter.publishedAt ?? new Date(), publishAt: null },
+    });
+    await refreshStoryCounters(chapter.storyId);
+    return { id: updated.id, status: updated.status };
+  });
+
+  /** Takes a live chapter back to drafts; the text and its unlocks stay put. */
+  app.post('/chapters/:id/unpublish', async (req) => {
+    const { id } = req.params as { id: string };
+    const chapter = await requireOwnedChapter(app, req, id);
+    const updated = await prisma.chapter.update({
+      where: { id },
+      data: { status: 'DRAFT', publishAt: null },
+    });
+    await refreshStoryCounters(chapter.storyId);
+    return { id: updated.id, status: updated.status };
+  });
+
+  /** Scheduled release (PRD §13.2). A null time simply clears the schedule. */
+  app.post('/chapters/:id/schedule', async (req) => {
+    const { id } = req.params as { id: string };
+    const input = parse(scheduleChapterSchema, req.body ?? {});
+    const chapter = await requireOwnedChapter(app, req, id);
+
+    if (!input.publishAt) {
+      const cleared = await prisma.chapter.update({
+        where: { id },
+        data: {
+          publishAt: null,
+          status: chapter.status === 'SCHEDULED' ? 'DRAFT' : chapter.status,
+        },
+      });
+      return {
+        id: cleared.id,
+        status: cleared.status,
+        publishAt: cleared.publishAt?.toISOString() ?? null,
+      };
+    }
+
+    const when = new Date(input.publishAt);
+    // A time in the past is a publish request, not a schedule.
+    if (when.getTime() <= Date.now()) {
+      const published = await prisma.chapter.update({
+        where: { id },
+        data: {
+          status: 'PUBLISHED',
+          publishedAt: chapter.publishedAt ?? new Date(),
+          publishAt: null,
+        },
+      });
+      await refreshStoryCounters(chapter.storyId);
+      return { id: published.id, status: published.status, publishAt: null };
+    }
+
+    const scheduled = await prisma.chapter.update({
+      where: { id },
+      data: { status: 'SCHEDULED', publishAt: when },
+    });
+    return {
+      id: scheduled.id,
+      status: scheduled.status,
+      publishAt: scheduled.publishAt?.toISOString() ?? null,
+    };
+  });
+
+  /** Deletes a chapter and closes the gap in the numbering. */
+  app.delete('/chapters/:id', async (req) => {
+    const { id } = req.params as { id: string };
+    const chapter = await requireOwnedChapter(app, req, id);
+    await prisma.chapter.delete({ where: { id } });
+    await prisma.$transaction((tx) => reindexChapters(tx, chapter.storyId));
+    await refreshStoryCounters(chapter.storyId);
+    return { deleted: true, chapters: await chapterList(chapter.storyId) };
+  });
+
+  /** The writer's own copy of a chapter, published or not. */
+  app.get('/chapters/:id/draft', async (req) => {
     const auth = await app.authenticate(req);
     const { id } = req.params as { id: string };
     const chapter = await prisma.chapter.findUnique({
       where: { id },
-      include: { story: { select: { authorId: true } } },
+      include: {
+        story: { select: { id: true, slug: true, title: true, authorId: true } },
+        premiumBody: true,
+      },
     });
     if (!chapter) throw notFound('Chapter not found');
     if (chapter.story.authorId !== auth.id && !hasRole(auth.role, ['ADMIN'])) throw forbidden();
 
-    const updated = await prisma.chapter.update({
+    const content = storedContent(chapter, chapter.premiumBody);
+    return {
+      ...chapterDraftView(chapter, chapter.story),
+      doc: content.doc,
+      wordCount: chapter.wordCount || docWordCount(content.doc),
+      charCount: chapter.charCount || content.body.length,
+    };
+  });
+
+  /** A draft exactly as the reader would meet it (PRD §13.2 preview). */
+  app.get('/chapters/:id/preview', async (req) => {
+    const auth = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    const chapter = await prisma.chapter.findUnique({
       where: { id },
-      data: { status: 'PUBLISHED', publishedAt: chapter.publishedAt ?? new Date() },
+      include: {
+        story: {
+          select: {
+            id: true,
+            slug: true,
+            title: true,
+            language: true,
+            authorId: true,
+            author: {
+              select: {
+                id: true,
+                displayName: true,
+                avatarUrl: true,
+                verified: true,
+                verifiedTier: true,
+              },
+            },
+          },
+        },
+        premiumBody: true,
+      },
     });
-    await refreshStoryCounters(chapter.storyId);
-    return { id: updated.id, status: updated.status };
+    if (!chapter) throw notFound('Chapter not found');
+    if (chapter.story.authorId !== auth.id && !hasRole(auth.role, ['ADMIN'])) throw forbidden();
+
+    const content = storedContent(chapter, chapter.premiumBody);
+    const authorWriterBadge = await hasWriterBatch(chapter.story.authorId);
+    const neighbours = await prisma.chapter.findMany({
+      where: { storyId: chapter.storyId, status: 'PUBLISHED' },
+      orderBy: { index: 'asc' },
+      select: { index: true },
+    });
+    const position = neighbours.findIndex((row) => row.index === chapter.index);
+
+    return {
+      id: chapter.id,
+      storyId: chapter.storyId,
+      index: chapter.index,
+      title: chapter.title,
+      description: chapter.description,
+      body: content.body,
+      doc: content.doc,
+      isPremium: chapter.isPremium,
+      coinPrice: chapter.coinPrice,
+      // The owner always sees the whole chapter, whatever the paywall says.
+      isUnlocked: true,
+      locked: false,
+      isFreeTier: isFreeTierChapter(chapter.index),
+      unlockedWith: null,
+      unlockMethods: [],
+      freeAt: null,
+      nextChapterIndex: neighbours[position + 1]?.index ?? null,
+      previousChapterIndex: neighbours[position - 1]?.index ?? null,
+      storySlug: chapter.story.slug,
+      storyTitle: chapter.story.title,
+      language: chapter.story.language,
+      author: { ...chapter.story.author, writerBadge: authorWriterBadge },
+      isBookmarked: false,
+      progressPercent: 0,
+      myFeedback: null,
+      feedbackCounts: { LOVED: 0, CONFUSED: 0, TYPO: 0 },
+      copyAllowed: false,
+      offlineAllowed: false,
+      draft: true,
+    };
+  });
+
+  /** Draft history: the snapshots autosave leaves behind (PRD §13.1). */
+  app.get('/chapters/:id/versions', async (req) => {
+    const { id } = req.params as { id: string };
+    await requireOwnedChapter(app, req, id);
+    const rows = await prisma.chapterVersion.findMany({
+      where: { chapterId: id },
+      orderBy: { createdAt: 'desc' },
+      take: RICH_LIMITS.versions,
+      select: { id: true, label: true, wordCount: true, createdAt: true },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      label: row.label,
+      wordCount: row.wordCount,
+      createdAt: row.createdAt.toISOString(),
+    }));
+  });
+
+  app.get('/chapters/:id/versions/:versionId', async (req) => {
+    const { id, versionId } = req.params as { id: string; versionId: string };
+    await requireOwnedChapter(app, req, id);
+    const version = await prisma.chapterVersion.findFirst({
+      where: { id: versionId, chapterId: id },
+    });
+    if (!version) throw notFound('Version not found');
+    return {
+      id: version.id,
+      label: version.label,
+      title: version.title,
+      description: version.description,
+      wordCount: version.wordCount,
+      createdAt: version.createdAt.toISOString(),
+      doc: JSON.parse(version.doc) as RichDoc,
+    };
+  });
+
+  app.post('/chapters/:id/versions', async (req) => {
+    const { id } = req.params as { id: string };
+    const input = parse(chapterVersionSchema, req.body ?? {});
+    const chapter = await requireOwnedChapter(app, req, id);
+    const saved = await prisma.$transaction(async (tx) => {
+      await snapshotChapter(tx, chapter, input.label ?? null);
+      return tx.chapterVersion.findFirst({ where: { chapterId: id }, orderBy: { createdAt: 'desc' } });
+    });
+    if (!saved) throw conflict('empty_chapter', 'Write something before saving a snapshot');
+    return {
+      id: saved.id,
+      label: saved.label,
+      wordCount: saved.wordCount,
+      createdAt: saved.createdAt.toISOString(),
+    };
+  });
+
+  app.post('/chapters/:id/versions/:versionId/restore', async (req) => {
+    const { id, versionId } = req.params as { id: string; versionId: string };
+    const chapter = await requireOwnedChapter(app, req, id);
+    const version = await prisma.chapterVersion.findFirst({
+      where: { id: versionId, chapterId: id },
+    });
+    if (!version) throw notFound('Version not found');
+
+    const content = storeChapterContent({
+      doc: JSON.parse(version.doc) as RichDoc,
+      isPremium: chapter.isPremium,
+    });
+    const restored = await prisma.$transaction(async (tx) => {
+      // Keep the text being replaced, so a restore is itself undoable.
+      await snapshotChapter(tx, chapter, 'Before restore');
+      return tx.chapter.update({
+        where: { id },
+        data: {
+          title: version.title,
+          description: version.description,
+          ...content.columns,
+          wordCount: content.wordCount,
+          charCount: content.charCount,
+          ...(content.premiumPayload
+            ? {
+                premiumBody: {
+                  upsert: { create: content.premiumPayload, update: content.premiumPayload },
+                },
+              }
+            : {}),
+        },
+      });
+    });
+    return chapterDraftView(restored, chapter.story);
+  });
+
+  /** Chapter order is the writer's call (PRD §13.2). */
+  app.post('/stories/:storyId/chapters/order', async (req) => {
+    const auth = await app.authenticate(req);
+    const { storyId } = req.params as { storyId: string };
+    const input = parse(chapterOrderSchema, req.body);
+    const story = await prisma.story.findUnique({
+      where: { id: storyId },
+      select: { authorId: true },
+    });
+    if (!story) throw notFound('Story not found');
+    if (story.authorId !== auth.id && !hasRole(auth.role, ['ADMIN'])) throw forbidden();
+
+    const existing = await prisma.chapter.findMany({
+      where: { storyId },
+      select: { id: true },
+      orderBy: { index: 'asc' },
+    });
+    const known = new Set(existing.map((row) => row.id));
+    const sent = new Set(input.ids);
+    if (
+      sent.size !== input.ids.length ||
+      sent.size !== known.size ||
+      input.ids.some((id) => !known.has(id))
+    ) {
+      throw conflict('bad_order', 'Send every chapter of this story exactly once');
+    }
+
+    await prisma.$transaction(async (tx) => {
+      // Park the rows in a negative range so the unique index never collides.
+      for (const [position, id] of input.ids.entries()) {
+        await tx.chapter.update({ where: { id }, data: { index: -(position + 1) } });
+      }
+      for (const [position, id] of input.ids.entries()) {
+        await tx.chapter.update({ where: { id }, data: { index: position + 1 } });
+      }
+    });
+    await refreshStoryCounters(storyId);
+    return { chapters: await chapterList(storyId) };
   });
 
   app.get('/stories/:storyId/chapters/:index', async (req) => {
@@ -212,16 +568,19 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
         : Promise.resolve(null),
     ]);
 
-    const body = unlocked
-      ? (chapter.isPremium && chapter.premiumBody ? decrypt(chapter.premiumBody) : (chapter.body ?? ''))
-      : '';
+    // Decrypted once: premium text is expensive to open and must not be left around.
+    const content = unlocked
+      ? storedContent(chapter, chapter.premiumBody)
+      : { doc: null, body: '' };
 
     return {
       id: chapter.id,
       storyId,
       index: chapter.index,
       title: chapter.title,
-      body,
+      description: chapter.description,
+      body: content.body,
+      doc: content.doc,
       isPremium: chapter.isPremium,
       coinPrice: chapter.coinPrice,
       isUnlocked: unlocked,
@@ -467,6 +826,36 @@ function walletView(wallet: {
     lifetimeEarned: wallet.lifetimeEarned,
     pendingPayoutCoins: 0,
   };
+}
+
+/** A chapter only its author (or staff) may touch. */
+async function requireOwnedChapter(app: FastifyInstance, req: FastifyRequest, id: string) {
+  const auth = await app.authenticate(req);
+  const chapter = await prisma.chapter.findUnique({
+    where: { id },
+    include: { story: { select: { id: true, slug: true, title: true, authorId: true } } },
+  });
+  if (!chapter) throw notFound('Chapter not found');
+  if (chapter.story.authorId !== auth.id && !hasRole(auth.role, ['ADMIN'])) throw forbidden();
+  return chapter;
+}
+
+/** Status changes carry their own dates: scheduling needs one, publishing clears it. */
+function writerStatusPatch(
+  status: ChapterWriterStatus,
+  chapter: { publishedAt: Date | null },
+  publishAt: string | null | undefined,
+) {
+  if (status === 'PUBLISHED') {
+    return { status, publishAt: null, publishedAt: chapter.publishedAt ?? new Date() };
+  }
+  if (status === 'SCHEDULED') {
+    if (!publishAt) {
+      throw conflict('schedule_needs_time', 'A scheduled chapter needs a release time');
+    }
+    return { status, publishAt: new Date(publishAt) };
+  }
+  return { status, publishAt: null };
 }
 
 export function isUniqueViolation(error: unknown): boolean {

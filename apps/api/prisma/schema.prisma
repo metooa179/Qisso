@@ -213,6 +213,7 @@ model Story {
 
   author       User               @relation(fields: [authorId], references: [id], onDelete: Cascade)
   chapters     Chapter[]
+  tags         StoryTag[]
   likes        Like[]
   ratings      Rating[]
   comments     Comment[]
@@ -265,21 +266,41 @@ model StoryCategory {
   @@index([slug, storyId])
 }
 
+/// A writer's own keyword for a story (PRD §13). Kept as rows so search and the
+/// story page can read them without parsing a JSON column.
+model StoryTag {
+  storyId String
+  tag     String
+
+  story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@id([storyId, tag])
+  @@index([tag])
+}
+
 model Chapter {
   id          String    @id @default(cuid())
   storyId     String
   index       Int
   title       String
+  /// Optional blurb shown above the body (PRD §13.2).
+  description String?
   body        String? // plaintext for free chapters only
   isPremium   Boolean   @default(false)
   coinPrice   Int       @default(0)
   wordCount   Int       @default(0)
-  status      String    @default("DRAFT") // DRAFT | PUBLISHED
+  /// DRAFT | SCHEDULED | PUBLISHED. SCHEDULED waits for `publishAt`.
+  status      String    @default("DRAFT")
+  /// The writer's blocks as JSON (PRD §13.1). Null on chapters written as plain text.
+  doc         String?
+  charCount   Int       @default(0)
   /// Writer-level switch: a chapter can opt out of ads on its own (PRD 19.6).
   adEligible  Boolean   @default(true)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   publishedAt DateTime?
+  /// Scheduled release; the sweeper publishes the chapter once this passes.
+  publishAt   DateTime?
 
   story        Story                @relation(fields: [storyId], references: [id], onDelete: Cascade)
   premiumBody  PremiumBody?
@@ -290,9 +311,27 @@ model Chapter {
   bookmarks    ChapterBookmark[]
   feedback     ChapterFeedback[]
   history      ReadingHistory[]
+  versions     ChapterVersion[]
 
   @@unique([storyId, index])
   @@index([storyId, status])
+}
+
+/// Draft history (PRD §13.1): the last few snapshots of a chapter, so a writer can
+/// step back after a bad rewrite. Bodies are capped by the service that writes them.
+model ChapterVersion {
+  id          String   @id @default(cuid())
+  chapterId   String
+  label       String?
+  title       String
+  description String?
+  doc         String
+  wordCount   Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@index([chapterId, createdAt])
 }
 
 // Premium chapter text lives in its own table, encrypted, and is only read after

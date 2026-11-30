@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { ADS, type StorySummary } from '@qisso/shared';
 import { AdSlot } from '../components/AdSlot';
 import { HomeDashboard } from '../components/HomeDashboard';
@@ -48,6 +48,15 @@ export function Discover() {
       .then(setFeatured)
       .catch(() => setFeatured([]));
   }, [language]);
+
+  const [params] = useSearchParams();
+  const queryParam = params.get('q') ?? '';
+
+  useEffect(() => {
+    if (!queryParam) return;
+    setQuery(queryParam);
+    setTab('categories');
+  }, [queryParam]);
 
   useEffect(() => {
     const state = location.state as { focusSearch?: boolean } | null;
