@@ -1,7 +1,40 @@
 # API reference
 
-Base URL: `http://localhost:4000` in development. All responses are JSON. Authenticated routes
-expect `Authorization: Bearer <token>`.
+Base URL: `http://localhost:4000/api/v1` in development. All responses are JSON. Authenticated
+routes expect `Authorization: Bearer <token>`.
+
+This file is the hand-written guide. The generated contract — every mounted route, with its
+method, tag and whether it needs a token — is always current at two places:
+
+| Where | What |
+| --- | --- |
+| `GET /docs` | Browser page, grouped by module. No CDN, so it works on a plane and inside the desktop build |
+| `GET /openapi.json` | The same document as OpenAPI 3.1, for Postman, Insomnia, codegen or a gateway |
+
+Both are generated at boot from the route table (`src/lib/openapi.ts`), so they cannot drift from
+the running server. `test/api-contract.test.ts` fails if a mounted route is missing from the
+document, if a documented route is not mounted, or if a route outside `PUBLIC_ROUTES` answers an
+anonymous caller with anything other than `401`/`403`.
+
+## Versioning
+
+`/api/v1` is the canonical prefix. `/v1` is kept as an alias and the bare path still answers, with
+`Deprecation: true`, `Link: </api/v1/…>; rel="successor-version"` and `X-API-Version: 1` so an old
+client can discover the versioned surface. `/health`, `/metrics` and `/uploads/*` are
+infrastructure and carry no deprecation marker.
+
+## Who may call what
+
+Two answers, and the difference matters:
+
+- `401 unauthorized` — no usable token. Returned **before** the body is parsed, so an anonymous
+  caller learns nothing about a payload's shape.
+- `403 forbidden` — a valid token without the role, or a chapter the account has not unlocked.
+  Paywalled reads answer `403` even to an anonymous caller: a `401` would confirm that the chapter
+  exists.
+
+Everything outside `PUBLIC_ROUTES` in `src/lib/openapi.ts` needs a token. That list is the only
+place a route becomes public, and the contract test rejects entries that no longer exist.
 
 Errors always look like:
 
@@ -254,9 +287,25 @@ only when both the category's `push` switch and `pushEnabled` are on. `announceT
 | GET | `/chat/rooms/:id/messages` | member | `403 not_a_member`, `membership_required` or a private-thread refusal |
 | POST | `/chat/rooms/:id/messages` | member | `{ body, mediaUrl?, mediaType?: IMAGE\|VIDEO }`; `403 group_suspended` or `muted` |
 | DELETE | `/chat/messages/:messageId` | author/admin | Leaves a tombstone; group admins moderate their own room |
+| POST | `/chat/rooms/:id/typing` | member | `{ typing?: boolean }`; pushes `chat.typing` to the other members, `403` for a muted member |
+| POST | `/chat/rooms/:id/read` | member | Stamps `lastReadAt` and pushes `chat.read` so the sender's tick fills in |
 | POST | `/chat/direct` | user | Opens or reuses a one-to-one thread |
 | GET | `/admin/groups?status=` | admin (MODERATION) | Groups with member count, message count, owner and open reports |
 | POST | `/admin/groups/:id/action` | admin (MODERATION) | `{ action: SUSPEND\|REINSTATE, note? }`; suspending stops new messages and keeps the history |
+
+## Real-time (§41)
+
+The socket is push-only; every write still goes through REST.
+
+| Method | Path | Who | Notes |
+| --- | --- | --- | --- |
+| POST | `/realtime/ticket` | user | `{ ticket, expiresAt, url }`. A 60-second JWT scoped `realtime`; it cannot be used as a bearer token |
+| GET | `/realtime?ticket=…` | user | WebSocket upgrade. No ticket, expired ticket, revoked session, suspended account → close `4401`; more than 30 frames in 10s → `4429` |
+| GET | `/realtime/online?ids=a,b` | user | Presence for the ids asked about, limited to people the caller already has a direct thread with |
+
+Server → client frames: `ready` (`userId`, `serverTime`), `pong`, `presence`, `message.new`,
+`chat.typing`, `chat.delivered`, `chat.read`, `notification.new`, `call.signal`, `call.ended`,
+`group.added|removed|muted|unmuted|role|suspended|reinstated`, and `admin.report` for staff.
 
 ## Status codes
 

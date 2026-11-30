@@ -1,41 +1,28 @@
-import Fastify, { type FastifyError, type FastifyInstance, type FastifyRequest } from 'fastify';
+import Fastify, {
+  type FastifyBaseLogger,
+  type FastifyError,
+  type FastifyInstance,
+  type FastifyRequest,
+} from 'fastify';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import { config } from './config.js';
+import {
+  buildOpenApiDocument,
+  collectRoutes,
+  docsHtml,
+  type OpenApiDocument,
+} from './lib/openapi.js';
+import { modules } from './modules/registry.js';
 import { registerAuth } from './lib/auth.js';
 import { AppError } from './lib/errors.js';
 import { prisma } from './lib/db.js';
 import { captureError } from './lib/observability.js';
+import { increment, observe, render as renderMetrics } from './lib/metrics.js';
+import { CANONICAL_PREFIX, markVersion, stripVersion, versionOf } from './lib/versioning.js';
+import { buildLogger } from './lib/logger.js';
+import { realtime } from './lib/realtime.js';
 import { isTransientDbError } from './lib/retry.js';
-import { authRoutes } from './routes/auth.js';
-import { storyRoutes } from './routes/stories.js';
-import { categoryRoutes } from './routes/categories.js';
-import { profileRoutes } from './routes/profiles.js';
-import { chapterRoutes } from './routes/chapters.js';
-import { readingListRoutes } from './routes/readingLists.js';
-import { readingRoutes } from './routes/reading.js';
-import { engagementRoutes } from './routes/engagement.js';
-import { commerceRoutes } from './routes/commerce.js';
-import { authorRoutes } from './routes/authors.js';
-import { moderationRoutes } from './routes/moderation.js';
-import { supportRoutes } from './routes/support.js';
-import { adminRoutes } from './routes/admin.js';
-import { adminSupportRoutes } from './routes/adminSupport.js';
-import { adminWalletRoutes } from './routes/adminWallet.js';
-import { adminFinanceRoutes } from './routes/adminFinance.js';
-import { adminContentRoutes } from './routes/adminContent.js';
-import { analyticsRoutes } from './routes/analytics.js';
-import { adRoutes } from './routes/ads.js';
-import { postRoutes } from './routes/posts.js';
-import { homeRoutes } from './routes/home.js';
-import { chatRoutes } from './routes/chat.js';
-import { callRoutes } from './routes/calls.js';
-import { realtimeRoutes } from './routes/realtime.js';
-import { notificationRoutes } from './routes/notifications.js';
-import { membershipRoutes } from './routes/membership.js';
-import { languageRoutes } from './routes/languages.js';
-import { storeBillingRoutes } from './routes/storeBilling.js';
-import { uploadRoutes } from './routes/uploads.js';
 
 export interface BuildOptions {
   logger?: boolean;
@@ -43,15 +30,35 @@ export interface BuildOptions {
   rateLimitMax?: number;
 }
 
+const SERVICE_VERSION = '0.1.0';
+
 export async function buildApp(options: BuildOptions = {}): Promise<FastifyInstance> {
+  // PRD §37.4: stdout plus an optional collector, built once in lib/logger.
+  const loggingOff = options.logger === false || config.logLevel === 'silent';
   const app = Fastify({
-    logger:
-      options.logger === false || config.logLevel === 'silent'
-        ? false
-        : { level: config.logLevel },
+    // Fastify refuses both keys at once, so exactly one is passed.
+    ...(loggingOff
+      ? { logger: false as const }
+      : { loggerInstance: buildLogger() as unknown as FastifyBaseLogger }),
     trustProxy: true,
     bodyLimit: 2 * 1024 * 1024,
+    /**
+     * PRD §37.2 API versioning. `/v1/stories` and `/stories` reach the same route:
+     * the rewrite keeps one handler per endpoint while giving clients a stable
+     * prefix to pin, so a future `/v2` can diverge without breaking shipped apps.
+     */
+    rewriteUrl: (req) => {
+      const stripped = stripVersion(req.url ?? '/');
+      if (stripped === null) return req.url ?? '/';
+      markVersion(req);
+      return stripped;
+    },
   });
+
+  // Captured before the first route is declared: the document, the docs page and
+  // the contract test all read this list instead of a hand-kept copy.
+  const apiRoutes = collectRoutes(app);
+  app.decorate('apiRoutes', apiRoutes);
 
   app.setErrorHandler((error: FastifyError, req, reply) => {
     if (error instanceof AppError) {
@@ -100,6 +107,59 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
     reply.code(404).send({
       error: { code: 'not_found', message: `No route for ${req.method} ${req.url}` },
     });
+  });
+
+  /**
+   * PRD §37.4 monitoring. Latency is recorded per route pattern, not per URL, so a
+   * popular story does not create one metric series per id.
+   */
+  app.addHook('onResponse', async (req, reply) => {
+    const route = req.routeOptions?.url ?? 'unmatched';
+    const labels = { method: req.method, route, status: reply.statusCode };
+    increment('qisso_http_requests_total', labels);
+    observe('qisso_http_request_duration_seconds', reply.elapsedTime / 1000, {
+      method: req.method,
+      route,
+    });
+    if (reply.statusCode >= 500) increment('qisso_http_server_errors_total', { route });
+  });
+
+  /**
+   * Legacy unversioned paths keep working, but they answer with the headers a
+   * client needs to discover that a versioned surface exists.
+   */
+  app.addHook('onSend', async (req, reply, payload) => {
+    const infrastructural =
+      req.url === '/health' || req.url.startsWith('/metrics') || req.url.startsWith('/uploads/');
+    if (!versionOf(req) && !infrastructural) {
+      reply.header('Deprecation', 'true');
+      reply.header('Link', `<${CANONICAL_PREFIX}${req.url}>; rel="successor-version"`);
+      reply.header('X-API-Version', '1');
+    }
+    return payload;
+  });
+
+  /** PRD §37.4: Prometheus text, scraped by whatever the deployment already runs. */
+  app.get('/metrics', async (req, reply) => {
+    const token = config.observability.metricsToken;
+    if (token && req.headers.authorization !== `Bearer ${token}`) {
+      throw new AppError(401, 'unauthorized', 'Metrics require a bearer token');
+    }
+    const [pending, running, failed] = await Promise.all([
+      prisma.job.count({ where: { status: 'PENDING' } }),
+      prisma.job.count({ where: { status: 'RUNNING' } }),
+      prisma.job.count({ where: { status: 'FAILED' } }),
+    ]);
+    const gauges = [
+      `qisso_jobs_pending ${pending}`,
+      `qisso_jobs_running ${running}`,
+      `qisso_jobs_failed ${failed}`,
+      `qisso_realtime_connections ${realtime.connectionCount}`,
+      `qisso_process_resident_memory_bytes ${process.memoryUsage().rss}`,
+      `qisso_process_uptime_seconds ${Math.round(process.uptime())}`,
+    ].join('\n');
+    reply.type('text/plain; version=0.0.4; charset=utf-8');
+    return `${renderMetrics()}${gauges}\n`;
   });
 
 
@@ -152,41 +212,22 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
     return {
       status: database === 'ok' ? 'ok' : 'degraded',
       service: 'qisso-api',
-      version: '0.1.0',
+      version: SERVICE_VERSION,
       database,
       integrations,
     };
   });
 
-  await app.register(authRoutes);
-  await app.register(storyRoutes);
-  await app.register(categoryRoutes);
-  await app.register(profileRoutes);
-  await app.register(chapterRoutes);
-  await app.register(readingRoutes);
-  await app.register(readingListRoutes);
-  await app.register(engagementRoutes);
-  await app.register(commerceRoutes);
-  await app.register(authorRoutes);
-  await app.register(moderationRoutes);
-  await app.register(supportRoutes);
-  await app.register(postRoutes);
-  await app.register(homeRoutes);
-  await app.register(chatRoutes);
-  await app.register(realtimeRoutes);
-  await app.register(callRoutes);
-  await app.register(notificationRoutes);
-  await app.register(membershipRoutes);
-  await app.register(storeBillingRoutes);
-  await app.register(languageRoutes);
-  await app.register(uploadRoutes);
-  await app.register(analyticsRoutes);
-  await app.register(adRoutes);
-  await app.register(adminRoutes);
-  await app.register(adminSupportRoutes);
-  await app.register(adminWalletRoutes);
-  await app.register(adminFinanceRoutes);
-  await app.register(adminContentRoutes);
+  for (const entry of modules) await app.register(entry.plugin);
+
+  /** PRD §40: the spec is generated from the table above, so it cannot go stale. */
+  const spec = { current: null as OpenApiDocument | null };
+  app.get('/openapi.json', async (_req, reply) => {
+    reply.header('Cache-Control', 'public, max-age=300');
+    spec.current ??= buildOpenApiDocument(apiRoutes, SERVICE_VERSION);
+    return spec.current;
+  });
+  app.get('/docs', async (_req, reply) => reply.type('text/html; charset=utf-8').send(docsHtml()));
 
   return app;
 }

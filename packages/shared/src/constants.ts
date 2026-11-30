@@ -255,15 +255,100 @@ export const ADMIN_ROLES = ['MODERATOR', 'FINANCE', 'SUPPORT', 'ADMIN', 'SUPER_A
  */
 export const ADMIN_CAPABILITIES = {
   MODERATION: ['MODERATOR', 'ADMIN', 'SUPER_ADMIN'],
+  /** Reading an account: the user list, the profile and its reports. */
+  USERS: ['SUPPORT', 'MODERATOR', 'ADMIN', 'SUPER_ADMIN'],
+  /**
+   * Personal data — email, phone, PAN — is a separate capability from reading an
+   * account, because support needs the ticket and does not need the identity.
+   */
+  PII: ['ADMIN', 'SUPER_ADMIN'],
   CONTENT: ['MODERATOR', 'ADMIN', 'SUPER_ADMIN'],
   FINANCE: ['FINANCE', 'ADMIN', 'SUPER_ADMIN'],
   SUPPORT: ['SUPPORT', 'MODERATOR', 'FINANCE', 'ADMIN', 'SUPER_ADMIN'],
+  /**
+   * The platform board (§36) is a numbers view: revenue is in it, so finance
+   * needs it, and content and reader counts are harmless for a moderator.
+   */
+  ANALYTICS: ['FINANCE', 'MODERATOR', 'ADMIN', 'SUPER_ADMIN'],
   AUDIT: ['MODERATOR', 'FINANCE', 'ADMIN', 'SUPER_ADMIN'],
   SYSTEM: ['ADMIN', 'SUPER_ADMIN'],
   /** Handing out roles and changing platform configuration. */
   ROLES: ['SUPER_ADMIN'],
 } as const;
 export type AdminCapability = keyof typeof ADMIN_CAPABILITIES;
+
+/* --------------------------------------------------- reports and complaints §34 */
+
+/** Everything a reader can flag. Each one has its own preview and takedown rule. */
+export const REPORT_TARGETS = ['STORY', 'CHAPTER', 'COMMENT', 'POST', 'USER', 'GROUP', 'MESSAGE'] as const;
+export type ReportTarget = (typeof REPORT_TARGETS)[number];
+
+/**
+ * Report categories are a fixed vocabulary, not free text: the queue is sorted and
+ * counted by them, and a typo in a category would silently create a new bucket.
+ */
+export const REPORT_REASONS = [
+  'COPYRIGHT',
+  'PLAGIARISM',
+  'ABUSE',
+  'HARASSMENT',
+  'HATE_SPEECH',
+  'SPAM',
+  'ADULT',
+  'SELF_HARM',
+  'MISINFORMATION',
+  'IMPERSONATION',
+  'OTHER',
+] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+/**
+ * Not every category fits every surface: a copyright claim against a chat message
+ * is not a thing, and impersonation only means something on a profile.
+ */
+export const REPORT_REASONS_BY_TARGET: Record<ReportTarget, readonly ReportReason[]> = {
+  STORY: ['COPYRIGHT', 'PLAGIARISM', 'ABUSE', 'HATE_SPEECH', 'ADULT', 'SPAM', 'MISINFORMATION', 'OTHER'],
+  CHAPTER: ['COPYRIGHT', 'PLAGIARISM', 'ABUSE', 'HATE_SPEECH', 'ADULT', 'SPAM', 'MISINFORMATION', 'OTHER'],
+  COMMENT: ['ABUSE', 'HARASSMENT', 'HATE_SPEECH', 'SPAM', 'ADULT', 'SELF_HARM', 'OTHER'],
+  POST: ['ABUSE', 'HARASSMENT', 'HATE_SPEECH', 'SPAM', 'ADULT', 'SELF_HARM', 'MISINFORMATION', 'OTHER'],
+  USER: ['ABUSE', 'HARASSMENT', 'HATE_SPEECH', 'SPAM', 'IMPERSONATION', 'OTHER'],
+  GROUP: ['ABUSE', 'HATE_SPEECH', 'SPAM', 'ADULT', 'OTHER'],
+  MESSAGE: ['ABUSE', 'HARASSMENT', 'HATE_SPEECH', 'SPAM', 'ADULT', 'SELF_HARM', 'OTHER'],
+};
+
+/** A closed report keeps its row: resolved and rejected are both records, not deletions. */
+export const REPORT_STATUSES = ['OPEN', 'IN_REVIEW', 'RESOLVED', 'REJECTED'] as const;
+export type ReportStatus = (typeof REPORT_STATUSES)[number];
+
+/** The two statuses that mean "no longer in the queue". */
+export const REPORT_CLOSED_STATUSES: readonly ReportStatus[] = ['RESOLVED', 'REJECTED'];
+
+export const REPORT_LIMITS = {
+  detailsMax: 2000,
+  /** One reader can hold this many open reports; beyond it they wait for a review. */
+  openReportsPerUser: 20,
+  /** A burst guard: the same reader cannot file more than this in an hour. */
+  reportsPerHour: 30,
+} as const;
+
+/**
+ * Suspension and ban share one column pair: a dated block lifts itself, an
+ * undated one has to be lifted by hand. Expiry is checked on read so no sweep job
+ * is needed for the status to be honest.
+ */
+export type AdminUserStatus = 'ACTIVE' | 'SUSPENDED' | 'BANNED' | 'DELETED';
+
+export function userStatus(user: {
+  banned: boolean;
+  bannedUntil?: Date | string | null;
+  deletedAt?: Date | string | null;
+}): AdminUserStatus {
+  if (user.deletedAt) return 'DELETED';
+  if (!user.banned) return 'ACTIVE';
+  if (!user.bannedUntil) return 'BANNED';
+  const until = typeof user.bannedUntil === 'string' ? new Date(user.bannedUntil) : user.bannedUntil;
+  return until.getTime() > Date.now() ? 'SUSPENDED' : 'ACTIVE';
+}
 
 export function isSuperAdmin(role: string | null | undefined): boolean {
   return role === 'SUPER_ADMIN';
@@ -834,3 +919,128 @@ export function notificationCategory(type: string): NotificationCategory {
 
 /** Channels a reader can switch off per category, plus the master switches. */
 export type NotificationChannel = 'inApp' | 'push';
+
+/** The five collections a global search can answer from (PRD §28). */
+export const SEARCH_TYPES = ['story', 'writer', 'user', 'category', 'tag'] as const;
+export type SearchType = (typeof SEARCH_TYPES)[number];
+
+/**
+ * One ranking weight per signal. Admins tune these from the panel; the values
+ * below are the starting point a fresh install boots with.
+ */
+export const DEFAULT_SEARCH_RANKING = {
+  title: 100,
+  description: 15,
+  tags: 30,
+  author: 20,
+  popularity: 12,
+  recency: 8,
+  completion: 4,
+} as const;
+
+export type SearchRankingWeights = { [K in keyof typeof DEFAULT_SEARCH_RANKING]: number };
+
+export const SEARCH_LIMITS = {
+  /** A longer query is a paste, not a search. */
+  queryChars: 120,
+  /** Per-group rows in the global search response. */
+  groupSize: 5,
+  /** Per-type page size on a typed search. */
+  pageSize: 20,
+  suggestions: 8,
+  history: 20,
+  /** Synonyms per term; a runaway expansion would slow every search down. */
+  expansionTerms: 8,
+  synonyms: 500,
+  /** Trending looks back this far and drops terms that never returned a result. */
+  trendingDays: 7,
+  trendingTerms: 10,
+} as const;
+
+/** Windows the trending endpoint accepts, in days. */
+export const SEARCH_TRENDING_WINDOWS = { day: 1, week: 7, month: 30 } as const;
+export type SearchTrendingWindow = keyof typeof SEARCH_TRENDING_WINDOWS;
+
+/**
+ * PRD §29 recommendation rails, in the order the screen draws them. The id is
+ * what the admin rule row stores, so a rail switched off disappears server-side
+ * rather than being hidden by each client.
+ */
+export const RECOMMENDATION_RAILS = [
+  'forYou',
+  'fromHistory',
+  'favoriteCategories',
+  'preferredLanguages',
+  'trending',
+  'newWriters',
+] as const;
+
+export type RecommendationRailId = (typeof RECOMMENDATION_RAILS)[number];
+
+/** Why a story was recommended. The client turns each into one short line. */
+export const RECOMMENDATION_REASONS = [
+  'HISTORY',
+  'CATEGORY',
+  'LANGUAGE',
+  'TRENDING',
+  'NEW_WRITER',
+  'POPULAR',
+] as const;
+
+export type RecommendationReason = (typeof RECOMMENDATION_REASONS)[number];
+
+/**
+ * What the admin can tune (PRD §29). Weights are 0-100 so a moderator can reason
+ * about them without knowing the internal score scale; 0 switches a signal off.
+ */
+export const DEFAULT_RECOMMENDATION_RULES = {
+  historyWeight: 30,
+  categoryWeight: 25,
+  languageWeight: 15,
+  trendingWeight: 20,
+  newWriterBoost: 25,
+  /** A writer stays "new" for this many days after their first publication. */
+  newWriterDays: 30,
+  /** Share of each rail reserved for low-exposure stories, so discovery is not starved. */
+  explorationPercent: 20,
+  /** Hard cap per author per rail; the shelf stays a shelf, not a bibliography. */
+  maxPerAuthor: 2,
+  /** 0-100: how hard a repeated shelf is discounted inside one rail. */
+  diversityPercent: 50,
+  /** Reads inside this window are what "trending" means here. */
+  trendingWindowDays: 14,
+} as const;
+
+export type RecommendationRuleValues = {
+  -readonly [K in keyof typeof DEFAULT_RECOMMENDATION_RULES]: number;
+};
+
+export const RECOMMENDATION_LIMITS = {
+  railSize: 10,
+  /** Pool loaded before ranking; bigger only costs a slower response. */
+  candidates: 240,
+  /** How many recent reads shape the taste profile. */
+  historyWindow: 60,
+  insightsDays: 30,
+} as const;
+
+/* ------------------------------------------------------- platform analytics §36 */
+
+/**
+ * The board opens on a range, not a single number: 30 days is the default because
+ * a week hides the weekly rhythm and a quarter makes the chart unreadable.
+ */
+export const ANALYTICS_RANGE_PRESETS = [7, 30, 90, 365] as const;
+export type AnalyticsRangePreset = (typeof ANALYTICS_RANGE_PRESETS)[number];
+
+export const ANALYTICS_LIMITS = {
+  defaultDays: 30,
+  /** Two years: past that the daily series is too long to draw in one card. */
+  maxDays: 730,
+  /** Rows kept in the "popular" tables; the rest is long tail. */
+  topCategories: 10,
+  topLanguages: 12,
+  topLocales: 6,
+  /** A single heartbeat can claim at most this many seconds of reading. */
+  maxSecondsPerBeat: 600,
+} as const;

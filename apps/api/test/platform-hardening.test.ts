@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { prisma } from '../src/lib/db.js';
 import { makeApp, registerUser, resetDb } from './helpers.js';
-import { decideTds, financialYear } from '../src/services/tds.js';
+import { decideTds, financialYear } from '../src/modules/earnings/tds.js';
 
 
 let app: FastifyInstance;

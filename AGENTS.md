@@ -7,7 +7,7 @@ Repository notes for future sessions on the Qisso monorepo.
 ```bash
 npm install
 npm run build -w @qisso/shared   # required before typechecking any client
-npm test                         # API suite, 449 tests, real Fastify + SQLite
+npm test                         # API suite, 622 tests, real Fastify + SQLite
 npm run typecheck                # all workspaces
 npm run lint                     # ESLint flat config at the repo root
 npm run db:push && npm run db:seed
@@ -20,14 +20,32 @@ npm run dev:web                  # :5173
 Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins) and
 `admin@qisso.app` (admin panel), password `qisso12345`.
 
+## API layout
+
+`apps/api/src/modules/<domain>/` holds one folder per domain: `controller.ts` (HTTP), `service.ts`
+(business rules, the only writer through Prisma) and whatever the domain owns — sweeps, handlers,
+access rules. `apps/api/src/modules/registry.ts` is the single list `app.ts` mounts; add a module
+there or its routes never reach the product, and `test/modules.test.ts` fails if a folder with a
+controller is missing from it. `src/routes/` and `src/services/` no longer exist.
+
+## API contract
+
+`/api/v1` is the canonical prefix (`/v1` and the bare path still answer, with `Deprecation` +
+`Link` headers). `src/lib/openapi.ts` collects every route through Fastify's `onRoute` hook at boot;
+`GET /openapi.json` and `GET /docs` are generated from that list, so a new module documents itself
+the moment it is in the registry. A route is public only if it is in `PUBLIC_ROUTES` there — and
+`test/api-contract.test.ts` probes every route without a token, so a handler that forgets to
+authenticate fails the suite. Authenticate before `parse()`: a `400` to an anonymous caller leaks
+the payload shape.
+
 ## Conventions
 
 - Views returned to clients must match `packages/shared/src/types.ts`. Add the type there first, then
   the service, then the client method in `QissoClient`.
-- Money only moves through `apps/api/src/services/coins.ts` (`postCoins` and the intents built on
+- Money only moves through `apps/api/src/modules/coins/service.ts` (`postCoins` and the intents built on
   it), always inside a `prisma.$transaction`, so every balance change carries its `CoinTransaction`
-  row. No route writes `Wallet.coinBalance` itself. `commerce.ts` decides prices and orders, the
-  ledger moves the coins.
+  row. No route writes `Wallet.coinBalance` itself. `modules/coins/controller.ts` decides prices and orders,
+  the ledger moves the coins.
 - Every ledger entry carries a unique `idempotencyKey`; a replay returns the original row and moves
   nothing. Callers that write a second row beside the movement (a gift, an author earning) must check
   the returned `applied` flag first, or a retried tap duplicates the side effect.
@@ -70,16 +88,16 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 
 ## Social layer
 
-- Feed: `apps/api/src/routes/posts.ts` (posts, likes, comments) — web `pages/Feed.tsx`, mobile
+- Feed: `apps/api/src/modules/social/postController.ts` (posts, likes, comments) — web `pages/Feed.tsx`, mobile
   `app/feed.tsx`. Payloads reuse `PublicUser.verifiedTier` so every surface can draw the same tick.
-- Chat: `apps/api/src/routes/chat.ts` (rooms, members, messages) — DM, `SUPERFAN`, creator-owned
+- Chat: `apps/api/src/modules/chatrooms/controller.ts` (rooms, members, messages) — DM, `SUPERFAN`, creator-owned
   community rooms and club rooms,
   `messagePrivacy` on the user gates new DMs. Web `pages/Chat.tsx` serves both the `/chat/:roomId`
   room and the messages tab.
-- Membership + ticks: `apps/api/src/routes/membership.ts` sells `SILVER` / `GOLD` / `DIAMOND` (tick,
+- Membership + ticks: `apps/api/src/modules/subscriptions/controller.ts` sells `SILVER` / `GOLD` / `DIAMOND` (tick,
   ad-free, coins included); ad suppression reads `adFree` from the session user, premium chapters
   read `unlockedChapterIds`.
-- Notifications (§26): `apps/api/src/routes/notifications.ts` plus `services/notify.ts`; every social
+- Notifications (§26): `apps/api/src/modules/notifications/controller.ts` plus `services/notify.ts`; every social
   write fans out through it, so new endpoints should call `notify()` rather than writing rows by hand.
   A notification is `{ type, category, titleKey, bodyKey, params, href }`: `NOTIFICATION_TYPE_CATEGORY`
   decides which of the thirteen reader switches gates it, and the row is dropped entirely when that
@@ -98,7 +116,7 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   never 403, so ids are not confirmed. Web: `pages/{Library,History,ReadingListDetail}.tsx` and the
   "add to list" sheet on `StoryPage`; mobile: `app/library.tsx` and `app/reading-list/[id].tsx`;
   desktop adds a `qisso:open-library` menu event that `Layout.tsx` turns into a route.
-- Meera (help bot) is rule-based in `apps/api/src/services/support.ts`; each reply carries
+- Meera (help bot) is rule-based in `apps/api/src/modules/meera-ai/service.ts`; each reply carries
   `actions` (deep links) and `suggestions` (next questions). The UI renders the sponsored card after
   two answers — keep the API contract stable when adding topics.
 
@@ -117,7 +135,7 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 
 ## Profile screen
 
-- `GET /me/profile` (`apps/api/src/routes/authors.ts`) returns everything the profile page needs in
+- `GET /me/profile` (`apps/api/src/modules/earnings/controller.ts`) returns everything the profile page needs in
   one round trip: `MyProfileView` (counters, coins, `supportCoins`, membership, week reads).
   `GET /me/supporters` backs the प्रोत्साहकों modal and `GET /posts?authorId=` the पोस्ट tab.
 - The hero in `apps/web/src/pages/Profile.tsx` paints its own dark teal (`#07191d` base + accent
@@ -189,7 +207,7 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   `updateMany` on `User.totpLastStep`, so the same six digits and anything from the drift window
   before them fail with 401 `totp_replayed`. Use `totpMatchedStep()` from `lib/totp.ts` when you
   need the step; `verifyTotp()` is only for the password-guarded disable/verify paths.
-- Refunds are claim-first: `apps/api/src/routes/adminFinance.ts` flips the order PAID → REFUNDING
+- Refunds are claim-first: `apps/api/src/modules/admin/financeController.ts` flips the order PAID → REFUNDING
   with one conditional `updateMany` *before* calling the rail, and the rail call carries
   `X-Razorpay-Idempotency-Key`. A stale REFUNDING claim (10 min) may be retried; failures release
   the claim back to PAID. Never move the status write after the rail call — that is the double
@@ -224,7 +242,7 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   fall back to English on every string.
 - The writing catalogue is **data, not a release**. `Language` rows are seeded from
   `CONTENT_LANGUAGES` (the PRD's eighteen: hi, en, ur, bn, mr, gu, pa, ta, te, kn, ml, or, as, ne,
-  es, fr, ar, pt) by `ensureLanguages()` in `apps/api/src/services/languages.ts`, and
+  es, fr, ar, pt) by `ensureLanguages()` in `apps/api/src/modules/settings/languages.ts`, and
   `GET /languages` returns `{ system, content }` with only the enabled rows. Every picker, the
   Discover/mobile language chips and the Meera bot read that endpoint through
   `apps/web/src/lib/languages.ts` / `apps/mobile/src/languages.ts`, so an admin-added language shows
@@ -245,7 +263,7 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   Settings both call `openLanguageSheet()`, which fires `qisso:language-open`; `Layout` owns the only
   instance. Keep the two section styles distinct — they are different questions.
 - Meera speaks every writing language (all eighteen). `BOT_SCRIPTS` in
-  `apps/api/src/services/supportCopy.ts` holds one block per locale (greeting, fallback, question chips, replies, action labels); `/support/chat`
+  `apps/api/src/modules/meera-ai/supportCopy.ts` holds one block per locale (greeting, fallback, question chips, replies, action labels); `/support/chat`
   takes `locale`, `/support/faq?locale=` serves localized topics. Replies carry `{packs}`,
   `{maxPrice}`, `{share}` placeholders so prices come from `ECONOMY`, and the bot test asserts the
   membership tiers still quote `MEMBERSHIP_PLANS`. Add a locale by adding a block — the request
@@ -324,14 +342,14 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   is reserved for errors, likes and destructive actions.
 - The "For you" feed is X's open-source home-mixer pipeline ported to stories: pure math lives in
   `packages/shared/src/ranking.ts` (light rank → heavy rank → `OON_SCALE` 0.75 → author diversity
-  discount 0.5/0.25 → author cap), DB plumbing in `apps/api/src/services/ranking.ts`, route
+  discount 0.5/0.25 → author cap), DB plumbing in `apps/api/src/modules/recommendations/ranking.ts`, route
   `GET /feed/for-you`. The heavy ranker weights and the two post-processing factors are the real
   values from `twitter/the-algorithm`; the engagement "predictions" are Bayesian-smoothed rates over
   reads because Qisso has no model service. Keep tuning knobs in the exported config objects, never
   inline, and keep the pipeline pure so `apps/api/test/ranking.test.ts` can drive it without a DB.
   A catalogue with fewer than three authors drops the two-per-author cap, otherwise a thin seed DB
   returns two stories.
-- Chapter access is one rule in one place: `apps/api/src/services/chapterAccess.ts` reads
+- Chapter access is one rule in one place: `apps/api/src/modules/chapters/chapterAccess.ts` reads
   `CHAPTER_ACCESS` from `@qisso/shared` (chapters 1-10 always free). A chapter is premium only when
   `index > freeChapters` **and** `coinPrice > 0`; every read, list, counter and badge goes through
   that service, so never compare an index to a literal. Locked reads return the paywall payload
@@ -343,7 +361,7 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   `coinRupees()` in `apps/web/src/lib/format.ts`. Never derive a ₹ figure from a pack price — the
   wallet once multiplied the balance by 0.825 (the 120-pack rate) while the profile row used ₹1, so
   the same balance showed two values. Pack prices stay pack-local (`₹0.82/coin` on the card only).
-- The लेखक batch is computed, never stored: `apps/api/src/services/writerBadge.ts` counts
+- The लेखक batch is computed, never stored: `apps/api/src/modules/writer-studio/writerBadge.ts` counts
   `Follow` rows and sums `Story.readCount` against `WRITER_BADGE` (250 followers, 2,000 reads).
   Every surface that hides ads — chapter paywall, chapter-end slot, story sidebar, reader
   interstitial — reads `author.writerBadge` or the derived `unlockMethods`, so a badged writer's
@@ -451,7 +469,7 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 ## Category catalogue (§9: server-managed shelves, `MAX_CATEGORIES_PER_STORY = 5`)
 - The shelf list is data, not code: the `Category` model (slug PK, label, english, group, sortOrder,
   active) is seeded once from `CATEGORY_SEED` in `packages/shared/src/constants.ts` on first boot
-  (`ensureCategories()` in `apps/api/src/services/categories.ts`). Adding, renaming, regrouping or
+  (`ensureCategories()` in `apps/api/src/modules/stories/categories.ts`). Adding, renaming, regrouping or
   retiring a shelf is an admin action, not a release.
 - Five groups (`romance-relationships`, `thriller-crime`, `horror-fantasy`, `action-drama`, `formats`)
   carry 46 shelves. Both clients render the catalogue grouped; nothing hardcodes a slug list, and the
@@ -595,7 +613,7 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 - One taxonomy for every client: `AD_PLACEMENTS` in `packages/shared/src/constants.ts`
   (`home-feed`, `explore`, `category`, `story-details`, `chapter-end`, `rewarded`, `app-open`) and
   `AD_FORMATS` (`banner`, `native`, `interstitial`, `rewarded`, `app-open`). Adding a placement means
-  touching that array, `AD_PLACEMENT_META` in `apps/api/src/services/ads.ts` (formats + default
+  touching that array, `AD_PLACEMENT_META` in `apps/api/src/modules/ads/service.ts` (formats + default
   cadence), and the i18n `placement*` keys; nothing else enumerates placements by hand.
 - `GET /ads/config` is public and returns settings, networks, placements and enabled units. Clients
   read it through `useAdConfig()` (`apps/web/src/lib/adConfig.ts`, `apps/mobile/src/adConfig.ts`) and
@@ -647,8 +665,8 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   packs and membership months through `react-native-iap` and the server verifies the receipt.
 - `GET /payments/store?platform=` is the single source of product ids (`storeProductId()` in
   `packages/shared/src/constants.ts`); the app never invents an id.
-- `POST /payments/store/verify` (`apps/api/src/routes/storeBilling.ts`) verifies against
-  `apps/api/src/services/storeBilling.ts` — Play's `androidpublisher` purchase lookup with a service
+- `POST /payments/store/verify` (`apps/api/src/modules/payments/storeBillingController.ts`) verifies against
+  `apps/api/src/modules/payments/storeBilling.ts` — Play's `androidpublisher` purchase lookup with a service
   account, or the App Store Server API with an ES256 JWT. Then it creates a `PaymentOrder` whose
   `providerOrderId` is the store transaction id and credits through `fulfillPaymentOrder`, the same
   path Razorpay uses. The unique `providerOrderId` is what makes a replay a no-op.
@@ -660,7 +678,7 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   Expo Go or on the web, so `index.web.ts` is a stub and the screens fall back to Razorpay.
 
 ## Realtime (WebSocket) and calls (WebRTC)
-- Two layers, one rule: **the server never carries audio or video.** `apps/api/src/routes/calls.ts`
+- Two layers, one rule: **the server never carries audio or video.** `apps/api/src/modules/calling/controller.ts`
   only introduces the two browsers, relays SDP/ICE (`POST /calls/:id/signal`) and stores a
   `CallSession` row (who rang whom, kind, status, duration, `endReason`, `adminNote`).
 - `apps/api/src/lib/realtime.ts` is the hub: online presence, `message.new`, `call.ring`,
@@ -690,8 +708,8 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 
 ## Home dashboard (§8)
 
-- One endpoint feeds the whole dashboard: `GET /home` in `apps/api/src/routes/home.ts` →
-  `buildHomeFeed()` in `apps/api/src/services/home.ts`. Every rail is built there, so a new rail
+- One endpoint feeds the whole dashboard: `GET /home` in `apps/api/src/modules/recommendations/homeController.ts` →
+  `buildHomeFeed()` in `apps/api/src/modules/recommendations/home.ts`. Every rail is built there, so a new rail
   means: add the id to `HOME_SECTIONS` (`packages/shared/src/constants.ts`), add the field to
   `HomeFeedView`, fill it in `buildHomeFeed`, then render it on web (`HomeDashboard.tsx`) and mobile
   (`src/HomeSections.tsx`).
@@ -761,3 +779,180 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   `app/chat/join/[code].tsx`. Group creation lives in the messages tab of both feeds.
 - Tests: `apps/api/test/group-chat.test.ts` (18). `resetDb()` already clears `chatRoom`,
   `chatMember`, `chatMessage` and `report`.
+
+## Global search (§28)
+
+- One call, five collections: `GET /search` returns stories, writers, users, categories and tags
+  (`searchAll` in `services/search/index.ts`). Narrowed variants are `/search/stories` (cursor
+  paged), `/search/people?kind=writer|user`, `/search/categories`, `/search/tags`.
+- Ranking lives in `services/search/rank.ts` and reads `SearchRanking` (one row, `id = 'default'`)
+  for the signal weights; `DEFAULT_SEARCH_RANKING` in `@qisso/shared` is the fallback and the
+  admin "reset" target. Scores are normalised to 0–100 per hit.
+- Matching is `services/search/text.ts`: `normalizeQuery` lowercases and trims, and every regex
+  there must keep `\p{M}` — Devanagari vowel signs are combining marks, so dropping them turns
+  "भी" into "भ" and matches half the catalogue. `stemVariants()` trims a trailing matra so
+  "दीया" finds "दीये की रात"; stems shorter than three characters are skipped on purpose.
+- Synonyms are comma separated expansions per term (`SearchSynonym`), capped by
+  `SEARCH_LIMITS.expansionTerms`; `matchedVia` on a hit tells the reader which term matched.
+- Every signed-in search writes `SearchQueryLog`; anonymous searches are counted but never stored,
+  and only logged queries with at least one hit feed `/search/trending`.
+- `SearchHistory` is per reader: `GET/DELETE /me/search-history`, newest first, de-duplicated by
+  query. The web and mobile screens also merge nothing else — the server row is the record.
+- `OPENSEARCH_URL` switches the engine (`config.search.opensearch`); without it the SQL ranker in
+  `services/search/rank.ts` answers. `SearchInsights.engine` reports which one ran.
+- Client surfaces: web `pages/Search.tsx` at `/search` (debounced query in the URL, type and
+  language chips, suggestions, trending, history), mobile `app/search.tsx`, the header search
+  button on both, and the desktop menu item `CmdOrCtrl+F` that dispatches `qisso:open-search`.
+- Admin: `SearchPanel` in `components/AdminPanels.tsx` (tab `search`, `CONTENT` capability) edits
+  the weights, manages synonyms and reads the insights; every write is audited as
+  `search.*`.
+- Tests: `apps/api/test/search.test.ts` (19). `resetDb()` clears `searchHistory`,
+  `searchQueryLog`, `searchRanking` and `searchSynonym`.
+
+## Recommendations (§29)
+
+- One call, every rail: `GET /recommendations?limit=&rails=` returns
+  `{ personalised, rails, disabledRails, generatedAt }` (`recommendations()` in
+  `services/recommendations.ts`). Rails are `forYou`, `fromHistory`, `favoriteCategories`,
+  `preferredLanguages`, `trending`, `newWriters` (`RECOMMENDATION_RAILS`).
+- The taste bundle is `loadSignals()`: reading history (`ReadProgress`, newest
+  `RECOMMENDATION_LIMITS.historyWindow` rows), followed shelves (`CategoryFollow`), accepted
+  follows, and languages from `HomePreference.languages` falling back to `User.contentLocale`.
+  `categoryAffinity` is a share of reads per shelf, so one shelf cannot outvote the rest by volume.
+- Scoring (`scoreStory`) is the weighted sum of the admin weights in `RecommendationRule` plus a
+  small popularity and recency tie-break. Each item carries the reason the reader sees
+  (`HISTORY`, `CATEGORY`, `LANGUAGE`, `TRENDING`, `NEW_WRITER`, `POPULAR`) and a 0–100 score
+  relative to the rail's best item.
+- Candidates come from two pools, half most-read and half newest. A single popularity pool would
+  keep new writers out of every shelf for months, which is the discovery §29 asks for.
+- Trending counts `ReadingHistory` rows inside `trendingWindowDays` over the *whole* candidate pool,
+  not just what the viewer has left: otherwise the story everyone is reading drops out of
+  "trending" for the one reader who already read it. With no reads recorded at all the rail falls
+  back to popularity order instead of going blank.
+- A writer is "new" while their *first* publication is inside `newWriterDays`
+  (`groupBy` + `_min(publishedAt)`), so a second story does not reset the clock.
+- Fairness in `composeRail`, in this order: `maxPerAuthor` cap (relaxed when the catalogue has
+  only one or two writers), shelf diversity cap derived from `diversityPercent`, and an
+  exploration quota that reserves evenly spaced slots for low-exposure work so new writers are
+  mixed through the rail instead of parked at the bottom.
+- Readers never see their own stories, blocked writers, or stories already in their history
+  ("what to read next"; re-reading lives in continue-reading).
+- `RecommendationImpression` logs what each signed-in reader was shown, per rail. It feeds
+  `GET /admin/recommendations/insights?days=` (impressions, readers, authors, new-writer share,
+  diversity = distinct authors / distinct stories, plus per-rail rows). Anonymous readers get no
+  rows written.
+- Admin: `GET/PATCH /admin/recommendations/rules` (`CONTENT` capability) edits weights, the
+  new-writer window and boost, exploration, author cap, diversity and trending window, and toggles
+  rails; every write is audited as `recommendation.rules.update`. An empty `enabledRails` is
+  rejected by `recommendationRulesSchema` and reads back as "all on" if a row ever holds an empty
+  CSV. `DEFAULT_RECOMMENDATION_RULES` in `@qisso/shared` is the fallback and the reset target.
+- Client surfaces: web `pages/ForYou.tsx` at `/for-you` plus a nav entry, mobile `app/for-you.tsx`
+  reached from a card at the top of the home "for you" segment, and the desktop wrapper picks the
+  web route up with no change.
+- Admin UI: `RecommendationsPanel` in `components/AdminPanels.tsx` (tab `recommendations`,
+  `CONTENT` capability) edits the rules and reads the fairness report.
+- Tests: `apps/api/test/recommendations.test.ts` (10). `resetDb()` clears
+  `recommendationImpression` and `recommendationRule`.
+
+## Reports and the moderation queue (§34)
+
+- One write path: `POST /reports` (`reportSchema`) lands in `services/reports.ts` → `createReport`.
+  Every surface funnels through it: `ReportTarget` is `STORY | CHAPTER | COMMENT | POST | USER |
+  GROUP | MESSAGE`, and `resolveTarget` loads the row, its author and a `title`/`excerpt` preview.
+- Allowed categories live in `REPORT_REASONS_BY_TARGET` (`@qisso/shared`), so a client never offers
+  "plagiarism" on a chat message. `reportSchema` rejects a reason outside the target's set, and
+  `REPORT_LIMITS` caps open reports per reader (20) and bursts per hour (30).
+- Reporting your own content, a duplicate open report on the same target, and a group/message
+  outside your membership fail with `cannot_report_own` / `already_reported` / `not_a_member`
+  rather than a 500. Reports are never deleted: `RESOLVED` and `REJECTED` are records too.
+- Statuses are `OPEN → IN_REVIEW → RESOLVED | REJECTED`. `reviewedBy`/`reviewedAt` are written on
+  every decision, and each action is audited (`report.resolve`, `report.reject`, takedowns).
+- `PATCH /admin/reports/:id` (`adminReportActionSchema`) resolves or rejects. A takedown is a
+  separate decision: `POST`/`MESSAGE`/`GROUP` hide or delete through the same route, and the
+  reporter gets a notification whose copy comes from keys, never a finished sentence.
+- Clients: web `components/ReportDialog.tsx` (`ReportDialog` for a form, `ReportButton` for a row
+  action) is used by Reader (story/chapter/comment), Feed (post), Chat (group + message) and
+  AuthorProfile (user); the outcome is visible in Settings → "My reports". Mobile uses
+  `src/report.ts` (`askReportReason`) because a native alert is the whole form there.
+- Admin UI: `ReportsPanel` in `components/AdminPanels.tsx` (tab `reports`, `MODERATION`) with
+  status tabs, target preview, claim, resolve and reject.
+- Tests: `apps/api/test/reports.test.ts` (14).
+
+## Platform analytics (§36)
+
+- One endpoint: `GET /admin/analytics` → `services/analytics.ts` → `platformAnalytics()`. It answers
+  the whole board in one response because every card must be counted over the same window; a set of
+  per-card endpoints would drift apart within a day.
+- Window: `?days=7|30|90|365` (default 30) or `?from=YYYY-MM-DD&to=YYYY-MM-DD`. Both ends are
+  inclusive UTC days, so `to` is pushed to the next midnight internally. `ANALYTICS_LIMITS.maxDays`
+  (730) caps a range; a backwards or too-long range is a `400`, not an empty board.
+- Capability `ANALYTICS` (`FINANCE`, `MODERATOR`, `ADMIN`, `SUPER_ADMIN`). The board carries revenue,
+  so finance needs it; reader and content counts are harmless for a moderator. Support and readers
+  get `403`.
+- "Active" means the account did something: read a chapter, sent a message, posted, commented, paid
+  or called (`activeUserIds`). Sign-ins alone would miss a reader who stays logged in for weeks.
+  `dau` is the last day of the window, `mau` the last 30 days of it, `stickiness` is `mau / total`.
+- Reading time is measured, not estimated. `POST /stories/:id/progress` takes an optional `seconds`
+  (the time since that reader's previous beat) which accumulates into `ReadingHistory.seconds`,
+  capped at `ANALYTICS_LIMITS.maxSecondsPerBeat` (600) per beat so a hidden tab cannot claim a night.
+  Web `Reader.tsx` and mobile `read/[storyId]/[index].tsx` both send it.
+- `reading.reads` is one row per reader per chapter: `ReadingHistory` is unique on
+  `(userId, chapterId)`, so a re-open counts once. All-time opens are `reading.lifetimeReads`
+  (the `Story.readCount` counters), which is what "Total Reads" means in the PRD.
+- Completion is per reader, not per chapter: `completionRate` is the share of in-range
+  `ReadProgress` rows at or above 90%.
+- Revenue is three streams plus their sum: coin packs (`PaymentOrder` `PAID` by `paidAt`),
+  subscriptions (`Membership` started in range, split by tier), advertising (`AdRevenueDay`
+  provider totals, falling back to `AdImpression` rows when no statement is imported). Premium
+  chapter money is reported in coins (`Unlock.coinsSpent`), because that is how it is charged.
+- AI usage is machine translation only — `StoryTranslation` + `ChapterTranslation` are the only
+  external AI calls in the product. The card reports volume, success rate, provider and locale mix.
+- Payouts read `PayoutRequest` in range (gross, TDS, net, by status) plus everything still owed
+  (`REQUESTED` + `PROCESSING`). Calls and messages read `CallSession` and `ChatMessage`; `DIRECT`
+  rooms are counted as DMs and every other room as a group.
+- Web UI: `components/AnalyticsPanel.tsx` (tab `analytics`, capability `ANALYTICS`) with preset
+  range chips, a custom date picker, KPI tiles, a daily chart that switches between reads, actives,
+  coin sales and messages, and the popular/revenue/payout/AI/call/message cards.
+- Tests: `apps/api/test/analytics-admin.test.ts` (15).
+
+## Platform architecture (§37: versioning, queue, cache, storage, observability)
+
+§37 asked for a hybrid backend that can be split later, without splitting it now. The result is
+still one Fastify process, but every seam has a second implementation behind an env var.
+
+- **Versioning** — `lib/versioning.ts` + `rewriteUrl` in `app.ts`. Every route answers on `/v1/…`
+  and on its bare path; the bare path adds `Deprecation: true`,
+  `Link: </v1/…>; rel="successor-version"` and `X-API-Version: 1`. Do not register a plugin twice
+  to get both prefixes: `@fastify/websocket` throws `FST_ERR_DUPLICATED_PLUGIN_NAME` and the
+  server dies at boot. `markVersion` writes on `req.raw` because `rewriteUrl` runs before the
+  request wrapper exists. `QissoClient` (shared) already prefixes `/v1`.
+- **Queue** — `Job` rows (`PENDING → RUNNING → DONE/FAILED`, `runAt`, `attempts`, `maxAttempts`,
+  `dedupeKey`). `services/jobs.ts` claims with a compare-and-set, so two workers never run one row;
+  failures back off `15s × 2ⁿ` (cap 1h); a dead worker's `RUNNING` row is reclaimed after
+  `JOBS_LEASE_MS`. Kinds live in `services/jobHandlers.ts` (`content.sweep`, `payouts.settle`).
+  `JOBS_INLINE=true` (default) runs the worker inside the API; `npm run worker` runs it alone.
+  `GET/POST /admin/jobs*` (capability `SYSTEM`) plus the web `JobsPanel` (tab `jobs`).
+- **Cache** — `lib/cache.ts`. `REDIS_URL` set → Redis; unset → process Map. `cacheRemember(key,
+  ttl, load)`. Admin analytics caches for 60s with `?refresh=1` as the bypass.
+- **Storage** — `lib/storage.ts`. `STORAGE_DRIVER=disk` (default) writes to `UPLOADS_DIR`;
+  `s3` uses `@aws-sdk/client-s3` with path style for MinIO/R2 and answers with `S3_PUBLIC_URL`.
+  `GET /uploads/:file` redirects to the object when the driver has a public URL.
+- **Realtime fan-out** — `lib/realtimeBus.ts` publishes socket events over Redis so a reader on
+  node A hears a message sent to node B. `realtime.send` goes through the bus; local delivery
+  still happens directly. The socket is **push-only**: writes (send, typing, read, join, mute)
+  stay on REST so permissions, rate limits and audit live in one place. A socket ticket is a
+  60-second `realtime`-scoped JWT from `POST /realtime/ticket`, never interchangeable with a
+  bearer token — `userFromToken(token, use)` enforces both directions, and `realtime.test.ts`
+  covers it. Unauthorized upgrade → close `4401`; frame flood (30/10s) → `4429`. New client-facing
+  events go through `realtime.broadcast`/`send` and must also be added to `docs/API.md`; staff
+  events use `broadcastToStaff(event, capability)` from `lib/admin.ts`.
+- **Observability** — `lib/metrics.ts` (Prometheus text on `/metrics`, `METRICS_TOKEN` optional),
+  `lib/logger.ts` (pino to stdout, optional NDJSON shipping to `LOG_SHIP_URL`). Counters and
+  histograms are labelled by route **pattern** (`/stories/:slug`), never by id.
+- **Release** — `.github/workflows/release.yml` on `v*` tags: build/push GHCR images, SSH deploy,
+  health check. Rollback is `IMAGE_TAG=<previous>` with `docker compose up -d`.
+- **DR** — `scripts/backup.sh` / `restore.sh`, `docs/DISASTER-RECOVERY.md` (RPO 24h, RTO 1h,
+  playbooks, quarterly drill checklist).
+- Tests: `apps/api/test/architecture.test.ts` (versioning, metrics, queue claim/retry/lease/dedupe)
+  and `platform-services.test.ts` (cache drivers, disk + S3 storage against a local HTTP server,
+  log shipper, upload route writing to the bucket).

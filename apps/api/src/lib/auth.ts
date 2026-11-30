@@ -29,13 +29,21 @@ export function isSuspended(user: { banned: boolean; bannedUntil?: Date | null }
   return !user.bannedUntil || user.bannedUntil.getTime() > Date.now();
 }
 
+/** What a token was minted for. A socket ticket is not a bearer token and vice versa. */
+export type TokenUse = 'access' | 'realtime';
+
 /**
  * Resolve a raw token to a live account. Shared by the HTTP bearer path and the
  * WebSocket ticket path, so revocation rules can never drift apart.
+ *
+ * The scope check is what keeps the two apart: a 60-second ticket travels in a
+ * query string, so it must not open the REST API, and a full session token must
+ * not be pasted into a URL where proxies keep it in their logs.
  */
-export async function userFromToken(token: string): Promise<AuthUser | null> {
+export async function userFromToken(token: string, use: TokenUse = 'access'): Promise<AuthUser | null> {
   const payload = verifyToken(token);
   if (!payload) return null;
+  if (use === 'realtime' ? payload.scope !== 'realtime' : payload.scope !== undefined) return null;
 
   // A token minted for a session dies with that session, so "sign out this
   // device" is immediate instead of waiting for the JWT to expire. One query

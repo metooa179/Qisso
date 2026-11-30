@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { config } from '../src/config.js';
 import { encrypt } from '../src/lib/crypto.js';
 import { prisma } from '../src/lib/db.js';
-import { executePayout, markPayoutPaid } from '../src/services/payouts.js';
+import { executePayout, markPayoutPaid } from '../src/modules/payouts/service.js';
 import { makeApp, registerUser, resetDb, type TestUser } from './helpers.js';
 
 /**

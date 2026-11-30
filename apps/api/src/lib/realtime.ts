@@ -1,4 +1,5 @@
 import type { WebSocket } from 'ws';
+import { publishRealtime } from './realtimeBus.js';
 
 export interface RealtimeEvent {
   type: string;
@@ -44,8 +45,18 @@ class RealtimeHub {
     return result;
   }
 
-  /** Returns how many sockets the event reached, so callers can tell "no app open". */
+  /**
+   * Returns how many sockets this node reached, so callers can tell "no app open".
+   * With Redis configured the event is also published for the other nodes.
+   */
   send(userId: string, event: RealtimeEvent): number {
+    const delivered = this.sendLocal(userId, event);
+    publishRealtime(userId, event);
+    return delivered;
+  }
+
+  /** Fan-out on this process only; the bus calls this for events from other nodes. */
+  sendLocal(userId: string, event: RealtimeEvent): number {
     const set = this.byUser.get(userId);
     if (!set) return 0;
     const payload = JSON.stringify(event);

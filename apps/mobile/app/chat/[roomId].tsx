@@ -1,10 +1,21 @@
-import { useCallback, useEffect, useState } from 'react';
-import { FlatList, Image, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Alert,
+  FlatList,
+  Image,
+  Pressable,
+  Share,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { ResizeMode, Video } from 'expo-av';
 import type { ChatMessageView, ChatRoomView } from '@qisso/shared';
 import { api, errorMessage } from '../../src/api';
+import { askReportReason } from '../../src/report';
 import { useCall } from '../../src/call';
 import { usePrefs } from '../../src/prefs';
 import { useRealtime, type RealtimeEvent } from '../../src/realtime';
@@ -21,6 +32,11 @@ export default function ChatScreen() {
   const [room, setRoom] = useState<ChatRoomView | null>(null);
   const [messages, setMessages] = useState<ChatMessageView[]>([]);
   const [draft, setDraft] = useState('');
+  /** userId → name of whoever is typing; each entry clears itself after a pause. */
+  const [typingPeers, setTypingPeers] = useState<Record<string, string>>({});
+  const [peerReadAt, setPeerReadAt] = useState<string | null>(null);
+  const typingSentAt = useRef(0);
+  const typingClear = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -54,6 +70,57 @@ export default function ChatScreen() {
     });
     return off;
   }, [on, roomId]);
+
+  // PRD §41 typing indicator, read receipts and a refetch after a reconnect.
+  useEffect(() => {
+    const timers = new Map<string, ReturnType<typeof setTimeout>>();
+    const clearPeer = (userId: string) => {
+      setTypingPeers((current) => {
+        if (!(userId in current)) return current;
+        const next = { ...current };
+        delete next[userId];
+        return next;
+      });
+      const timer = timers.get(userId);
+      if (timer) clearTimeout(timer);
+      timers.delete(userId);
+    };
+
+    const offs = [
+      on('chat.typing', (event) => {
+        if (event.roomId !== roomId || typeof event.userId !== 'string') return;
+        const userId = event.userId;
+        if (event.typing === false) {
+          clearPeer(userId);
+          return;
+        }
+        setTypingPeers((current) => ({
+          ...current,
+          [userId]: typeof event.name === 'string' ? event.name : '',
+        }));
+        const existing = timers.get(userId);
+        if (existing) clearTimeout(existing);
+        timers.set(userId, setTimeout(() => clearPeer(userId), 6_000));
+      }),
+      on('chat.read', (event) => {
+        if (event.roomId === roomId && typeof event.readAt === 'string') setPeerReadAt(event.readAt);
+      }),
+      on('ready', () => {
+        setPeerReadAt(null);
+        void load();
+      }),
+    ];
+    return () => {
+      offs.forEach((off) => off());
+      timers.forEach((timer) => clearTimeout(timer));
+    };
+  }, [on, roomId, load]);
+
+  // Opening the room, or a message landing while it is open, is what "read" means.
+  useEffect(() => {
+    if (!room?.isMember) return;
+    void api.markRoomRead(roomId).catch(() => undefined);
+  }, [room?.isMember, roomId, messages.length]);
 
   // Moderation and suspension arrive live so a muted member stops typing.
   useEffect(() => {
@@ -90,6 +157,22 @@ export default function ChatScreen() {
   const muted = Boolean(room?.mutedUntil);
   const suspended = room?.status === 'SUSPENDED';
 
+  /** One frame every four seconds while typing; a pause clears the bubble. */
+  function announceTyping(value: string) {
+    setDraft(value);
+    if (suspended || muted) return;
+    const now = Date.now();
+    if (value.trim() && now - typingSentAt.current > 4_000) {
+      typingSentAt.current = now;
+      void api.setTyping(roomId, true).catch(() => undefined);
+    }
+    if (typingClear.current) clearTimeout(typingClear.current);
+    typingClear.current = setTimeout(() => {
+      typingSentAt.current = 0;
+      void api.setTyping(roomId, false).catch(() => undefined);
+    }, 3_000);
+  }
+
   async function send(media?: { url: string; type: 'IMAGE' | 'VIDEO' }) {
     const body = draft.trim();
     if (!body && !media) return;
@@ -125,6 +208,15 @@ export default function ChatScreen() {
     } finally {
       setUploading(false);
     }
+  }
+
+  function reportMessage(messageId: string) {
+    askReportReason('MESSAGE', t, (reason) => {
+      void api
+        .reportMessage(messageId, reason)
+        .then(() => Alert.alert(t('reportSent')))
+        .catch((err) => setError(errorMessage(err)));
+    });
   }
 
   async function remove(messageId: string) {
@@ -271,9 +363,24 @@ export default function ChatScreen() {
                   </View>
                 ) : null}
                 <Pressable
-                  onLongPress={() =>
-                    (item.mine || room.isAdmin) && !item.deleted ? void remove(item.id) : undefined
-                  }
+                  onLongPress={() => {
+                    if (item.deleted) return;
+                    if (item.mine || room.isAdmin) {
+                      Alert.alert(t('messageActions'), item.body || t('messageMedia'), [
+                        { text: t('cancel'), style: 'cancel' },
+                        {
+                          text: t('deleteMessageAria'),
+                          style: 'destructive',
+                          onPress: () => void remove(item.id),
+                        },
+                        ...(item.mine
+                          ? []
+                          : [{ text: t('reportTitle'), onPress: () => reportMessage(item.id) }]),
+                      ]);
+                      return;
+                    }
+                    reportMessage(item.id);
+                  }}
                   style={[
                     styles.bubble,
                     item.deleted ? styles.deleted : item.mine ? styles.mine : styles.theirs,
@@ -303,6 +410,11 @@ export default function ChatScreen() {
                     </>
                   )}
                 </Pressable>
+                {item.mine && !item.deleted ? (
+                  <Text style={styles.receipt}>
+                    {peerReadAt && peerReadAt >= item.createdAt ? '✓✓' : '✓'}
+                  </Text>
+                ) : null}
               </View>
             </View>
           )}
@@ -335,7 +447,7 @@ export default function ChatScreen() {
           ) : null}
           <TextInput
             value={draft}
-            onChangeText={setDraft}
+            onChangeText={announceTyping}
             placeholder={
               suspended
                 ? t('groupSuspended')
@@ -356,12 +468,16 @@ export default function ChatScreen() {
       ) : isGroup ? (
         <Button label={t('groupJoin')} onPress={() => void join()} />
       ) : null}
+      {Object.keys(typingPeers).length > 0 ? (
+        <Text style={[type.caption, styles.footnote]}>{t('typingIndicator')}</Text>
+      ) : null}
       <Text style={[type.caption, styles.footnote]}>🔒 {t('chatFootnote')}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  receipt: { fontSize: 10, textAlign: 'right', marginTop: 2, color: '#8a8f98' },
   screen: { flex: 1, backgroundColor: colors.paper, padding: space(4) },
   head: { gap: space(1), paddingBottom: space(3), borderBottomWidth: 1, borderBottomColor: colors.line },
   headRow: { flexDirection: 'row', alignItems: 'center', gap: space(2) },

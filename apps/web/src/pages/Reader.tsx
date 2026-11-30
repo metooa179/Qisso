@@ -17,6 +17,7 @@ import { AdSlot, InterstitialAd, RewardedAdModal } from '../components/AdSlot';
 import { Cover } from '../components/Cover';
 import { GiftSheet } from '../components/GiftSheet';
 import { Icon } from '../components/Icon';
+import { ReportButton } from '../components/ReportDialog';
 import { Alert, Avatar, Spinner } from '../components/UI';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { api, errorMessage } from '../lib/api';
@@ -189,12 +190,17 @@ export function Reader() {
       const last = progressSent.current;
       if (last.chapterId === chapterId && Math.abs(percent - last.percent) < 5) return;
       progressSent.current = { chapterId, percent };
-      void api.saveProgress(storyId, { chapterId, percent }).catch(() => {
+      // Time on page since the previous beat, so §36 can report real reading
+      // time. The server caps a single beat, so a hidden tab cannot inflate it.
+      const seconds = Math.max(0, Math.min(600, Math.round((Date.now() - lastBeatAt) / 1000)));
+      lastBeatAt = Date.now();
+      void api.saveProgress(storyId, { chapterId, percent, seconds }).catch(() => {
         // Offline: the next scroll retries; the local cache still has the text.
       });
     }
 
     let attachedAt = Date.now();
+    let lastBeatAt = Date.now();
 
     function onScroll() {
       if (Date.now() - attachedAt < 400) return;
@@ -491,6 +497,11 @@ export function Reader() {
               <Icon name="bookmark" size={14} filled={bookmarked} />
               {t('bookmark')}
             </button>
+            <ReportButton
+              targetType={chapter ? 'CHAPTER' : 'STORY'}
+              targetId={chapter ? chapter.id : storyId}
+              className="flex h-8 items-center rounded-full border px-2.5 opacity-80"
+            />
             <button
               onClick={() => setSettingsOpen((open) => !open)}
               aria-expanded={settingsOpen}
@@ -873,7 +884,7 @@ export function Reader() {
                           <Link to={`/author/${review.author.id}`}>
                             <Avatar name={review.author.displayName} size={26} />
                           </Link>
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <Link
                               to={`/author/${review.author.id}`}
                               className="text-[11px] font-semibold"
@@ -884,6 +895,13 @@ export function Reader() {
                               {review.body}
                             </p>
                           </div>
+                          {review.author.id !== user?.id && (
+                            <ReportButton
+                              targetType="COMMENT"
+                              targetId={review.id}
+                              className="self-start opacity-60 hover:opacity-100"
+                            />
+                          )}
                         </div>
                       ))}
                       <form onSubmit={postReview} className="flex gap-2">

@@ -184,6 +184,16 @@ export default function HomeScreen() {
 
         {tab === 'for-you' ? (
           <View style={{ gap: space(6) }}>
+            <Pressable onPress={() => router.push('/for-you')} style={styles.railsLink}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.railsKicker}>{t('forYouRailForYou')}</Text>
+                <Text style={styles.railsHint} numberOfLines={2}>
+                  {t('forYouHint')}
+                </Text>
+              </View>
+              <Text style={styles.railsAction}>{t('seeAll')}</Text>
+            </Pressable>
+
             <Pressable onPress={() => router.push('/wallet')} style={styles.award}>
               <View style={{ maxWidth: '72%', gap: space(1.5) }}>
                 <Eyebrow color={colors.gold}>{t('awardKicker')}</Eyebrow>
@@ -380,6 +390,20 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
+  railsLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space(2.5),
+    borderWidth: 1,
+    borderColor: colors.accent,
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.md,
+    paddingHorizontal: space(3),
+    paddingVertical: space(2.5),
+  },
+  railsKicker: { fontSize: 13, fontWeight: '600', color: colors.text },
+  railsHint: { marginTop: 2, fontSize: 11, color: colors.dim },
+  railsAction: { fontSize: 12, fontWeight: '600', color: colors.accent },
   resume: {
     flexDirection: 'row',
     alignItems: 'center',

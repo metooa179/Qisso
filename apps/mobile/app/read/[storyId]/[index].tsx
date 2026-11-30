@@ -107,6 +107,8 @@ export default function ReaderScreen() {
   const viewport = useRef({ height: 0, content: 0 });
   const restoredFor = useRef<string | null>(null);
   const savedPercent = useRef(1);
+  // When the previous beat was sent, so the server can report real reading time (§36).
+  const lastBeatAt = useRef(Date.now());
 
   const paper = PAPERS[background];
 
@@ -223,7 +225,9 @@ export default function ReaderScreen() {
     const percent = Math.min(100, Math.max(1, Math.round((contentOffset.y / scrollable) * 100)));
     if (Math.abs(percent - savedPercent.current) < 5) return;
     savedPercent.current = percent;
-    void api.saveProgress(String(storyId), { chapterId: chapter.id, percent }).catch(() => {
+    const seconds = Math.max(0, Math.min(600, Math.round((Date.now() - lastBeatAt.current) / 1000)));
+    lastBeatAt.current = Date.now();
+    void api.saveProgress(String(storyId), { chapterId: chapter.id, percent, seconds }).catch(() => {
       // Offline: the local shelf still has the text, and the server will catch up.
     });
   }

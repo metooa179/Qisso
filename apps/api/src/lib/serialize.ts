@@ -1,6 +1,6 @@
 import type { Chapter, CoinTransaction, Membership, Story, User } from '@prisma/client';
 import { COIN_EXPIRY_POLICY, type CoinTransactionView, type CoinTxType } from '@qisso/shared';
-import { isFreeTierChapter } from '../services/chapterAccess.js';
+import { isFreeTierChapter } from '../modules/chapters/chapterAccess.js';
 
 export interface PublicUserView {
   id: string;

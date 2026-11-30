@@ -7,17 +7,42 @@ import {
   type AuthSessionView,
   type BlockedUserView,
   type FollowRequestView,
+  type MyReportRow,
+  type ReportReason,
+  type ReportStatus,
+  type StringKey,
 } from '@qisso/shared';
 import { openLanguageSheet } from '../components/LanguageSheet';
 import { Icon, type IconName } from '../components/Icon';
 import { Avatar, EmptyState } from '../components/UI';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { categoryLabel, useLabelLocale } from '../lib/format';
+import { categoryLabel, relativeDate, useLabelLocale } from '../lib/format';
 import { useContentLanguages } from '../lib/languages';
 import { useShelves } from '../lib/categories';
 import { THEMES, usePrefs } from '../lib/prefs';
 import { BACKGROUND_SWATCHES, useReaderSettings } from '../lib/reader-settings';
+
+const REPORT_STATUS_LABEL: Record<ReportStatus, StringKey> = {
+  OPEN: 'reportStatusOpen',
+  IN_REVIEW: 'reportStatusInReview',
+  RESOLVED: 'reportStatusResolved',
+  REJECTED: 'reportStatusRejected',
+};
+
+const REASON_LABEL: Record<ReportReason, StringKey> = {
+  COPYRIGHT: 'reportReasonCopyright',
+  PLAGIARISM: 'reportReasonPlagiarism',
+  ABUSE: 'reportReasonAbuse',
+  HARASSMENT: 'reportReasonHarassment',
+  HATE_SPEECH: 'reportReasonHate',
+  SPAM: 'reportReasonSpam',
+  ADULT: 'reportReasonAdult',
+  SELF_HARM: 'reportReasonSelfHarm',
+  MISINFORMATION: 'reportReasonMisinformation',
+  IMPERSONATION: 'reportReasonImpersonation',
+  OTHER: 'reportReasonOther',
+};
 
 /** Swatches match the `data-reader-bg` palettes in styles.css. */
 const READER_PAPERS = [
@@ -58,6 +83,7 @@ export function Settings() {
   const [devices, setDevices] = useState<AuthSessionView[]>([]);
   const [requests, setRequests] = useState<FollowRequestView[]>([]);
   const [blocked, setBlocked] = useState<BlockedUserView[]>([]);
+  const [reports, setReports] = useState<MyReportRow[]>([]);
   const [deactivatePassword, setDeactivatePassword] = useState('');
   const [confirmDeactivate, setConfirmDeactivate] = useState(false);
 
@@ -71,12 +97,14 @@ export function Settings() {
 
   const loadSocial = useCallback(async () => {
     // Both lists belong to the signed-in owner only; a failure leaves them empty.
-    const [asked, banned] = await Promise.all([
+    const [asked, banned, mine] = await Promise.all([
       api.followRequests().catch(() => ({ items: [] as FollowRequestView[] })),
       api.blockedUsers().catch(() => ({ items: [] as BlockedUserView[] })),
+      api.myReports().catch(() => [] as MyReportRow[]),
     ]);
     setRequests(asked.items);
     setBlocked(banned.items);
+    setReports(mine);
   }, []);
 
   useEffect(() => {
@@ -447,6 +475,34 @@ export function Settings() {
                 >
                   {t('unblock')}
                 </button>
+              </div>
+            ))
+          )}
+        </div>
+      </section>
+
+      <section id="reports" className="card mt-4 scroll-mt-32 p-4">
+        <h2 className="text-sm font-semibold text-ink-900">{t('myReportsTitle')}</h2>
+        <p className="text-[11px] text-ink-500">{t('myReportsHint')}</p>
+        <div className="mt-3 divide-y divide-ink-200">
+          {reports.length === 0 ? (
+            <p className="py-2 text-xs text-ink-500">{t('myReportsEmpty')}</p>
+          ) : (
+            reports.map((report) => (
+              <div key={report.id} className="flex items-start gap-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-ink-900">
+                    {report.targetPreview.kind === 'MISSING'
+                      ? t('reportTargetMissing')
+                      : report.targetPreview.title}
+                  </p>
+                  <p className="text-[11px] text-ink-500">
+                    {t(REASON_LABEL[report.reason])} · {relativeDate(report.createdAt)}
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-full bg-ink-200 px-2 py-0.5 text-[10px] font-semibold text-ink-600">
+                  {t(REPORT_STATUS_LABEL[report.status])}
+                </span>
               </div>
             ))
           )}

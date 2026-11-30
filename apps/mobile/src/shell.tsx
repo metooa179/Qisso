@@ -165,7 +165,7 @@ export function AppHeader({ unread = 0 }: { unread?: number }) {
             ) : null}
           </Pressable>
           <Pressable
-            onPress={() => router.push('/')}
+            onPress={() => router.push('/search')}
             style={[round(phone ? 30 : 34), { backgroundColor: colors.surfaceAlt }]}
             hitSlop={4}
           >

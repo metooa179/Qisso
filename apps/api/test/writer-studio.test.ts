@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { prisma } from '../src/lib/db.js';
-import { publishScheduledChapters } from '../src/services/chapterSweep.js';
+import { publishScheduledChapters } from '../src/modules/chapters/chapterSweep.js';
 import { addChapter, createStory, makeApp, publishStory, registerUser, resetDb } from './helpers.js';
 
 let app: FastifyInstance;

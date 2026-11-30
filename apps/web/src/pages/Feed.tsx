@@ -4,6 +4,7 @@ import { hasRole } from '@qisso/shared';
 import type { ChatRoomView, PostView, StorySummary, StringKey } from '@qisso/shared';
 import { AdSlot } from '../components/AdSlot';
 import { Icon } from '../components/Icon';
+import { ReportButton } from '../components/ReportDialog';
 import { Avatar, EmptyState, Modal, Spinner, TextArea } from '../components/UI';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { api, errorMessage } from '../lib/api';
@@ -484,7 +485,7 @@ export function Feed() {
                         <p className="text-[11px] text-ink-400">{formatWhen(post.createdAt)}</p>
                       </div>
                     </Link>
-                    {post.author.id === user?.id && (
+                    {post.author.id === user?.id ? (
                       <button
                         className="text-xs text-ink-400 hover:text-coral-400"
                         onClick={async () => {
@@ -495,6 +496,8 @@ export function Feed() {
                       >
                         ✕
                       </button>
+                    ) : (
+                      <ReportButton targetType="POST" targetId={post.id} />
                     )}
                   </header>
 

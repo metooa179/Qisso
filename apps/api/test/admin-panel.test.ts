@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { prisma } from '../src/lib/db.js';
 import { totpCode } from '../src/lib/totp.js';
-import { publishScheduledStories } from '../src/services/publishSweep.js';
+import { publishScheduledStories } from '../src/modules/stories/publishSweep.js';
 import {
   addChapter,
   createStory,

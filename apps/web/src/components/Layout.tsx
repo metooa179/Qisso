@@ -20,6 +20,7 @@ interface NavItem {
 
 const NAV: NavItem[] = [
   { to: '/', label: 'home', icon: 'home', end: true },
+  { to: '/for-you', label: 'forYou', icon: 'spark' },
   { to: '/library', label: 'library', icon: 'book' },
   { to: '/write', label: 'write', icon: 'pen' },
   { to: '/feed', label: 'updates', icon: 'bell' },
@@ -53,11 +54,16 @@ export function Layout() {
     function openLibrary() {
       navigate('/library');
     }
+    function openSearch() {
+      navigate('/search');
+    }
     window.addEventListener('qisso:open-notifications', openInbox);
     window.addEventListener('qisso:open-library', openLibrary);
+    window.addEventListener('qisso:open-search', openSearch);
     return () => {
       window.removeEventListener('qisso:open-notifications', openInbox);
       window.removeEventListener('qisso:open-library', openLibrary);
+      window.removeEventListener('qisso:open-search', openSearch);
     };
   }, [navigate]);
 
@@ -144,10 +150,9 @@ export function Layout() {
             </Link>
 
             <Link
-              to="/"
-              state={{ focusSearch: true }}
+              to="/search"
               className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-ink-200 text-ink-700 transition hover:bg-ink-300/70 sm:h-9 sm:w-9"
-              aria-label={t('searchPlaceholder')}
+              aria-label={t('searchTitle')}
             >
               <Icon name="search" size={16} />
             </Link>

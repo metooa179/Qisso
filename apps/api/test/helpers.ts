@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { CHAPTER_ACCESS } from '@qisso/shared';
 import { buildApp } from '../src/app.js';
 import { prisma } from '../src/lib/db.js';
-import { resetCategoryCache } from '../src/services/categories.js';
+import { resetCategoryCache } from '../src/modules/stories/categories.js';
 
 export async function makeApp(): Promise<FastifyInstance> {
   const app = await buildApp({ logger: false });
@@ -12,6 +12,7 @@ export async function makeApp(): Promise<FastifyInstance> {
 
 /** Delete every row in FK-safe order so each test starts from an empty platform. */
 export async function resetDb(): Promise<void> {
+  await prisma.job.deleteMany();
   await prisma.category.deleteMany();
   await prisma.categoryFollow.deleteMany();
   // The shipped shelves are re-inserted on the next call that needs them.
@@ -46,6 +47,12 @@ export async function resetDb(): Promise<void> {
   await prisma.savedStory.deleteMany();
   await prisma.readingListItem.deleteMany();
   await prisma.readingList.deleteMany();
+  await prisma.searchHistory.deleteMany();
+  await prisma.searchQueryLog.deleteMany();
+  await prisma.searchRanking.deleteMany();
+  await prisma.searchSynonym.deleteMany();
+  await prisma.recommendationImpression.deleteMany();
+  await prisma.recommendationRule.deleteMany();
   await prisma.homePreference.deleteMany();
   await prisma.report.deleteMany();
   await prisma.adImpression.deleteMany();

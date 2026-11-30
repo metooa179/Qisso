@@ -159,6 +159,105 @@ the download for ordinary users. Per-platform release steps live in [PLATFORMS.m
 The packaged app loads the web bundle from `resources/web`, so build the web app first. The renderer
 runs with `contextIsolation`, `sandbox` and no Node integration.
 
+## 4b. Platform services (PRD §37.3, §37.4)
+
+Everything below is optional. With none of it set the stack runs on one box: memory cache,
+in-process worker, media on disk. Each row is a setting, not a code change.
+
+### Redis
+
+```bash
+# docker-compose.prod.yml already ships one and points the API at it.
+REDIS_URL=redis://redis:6379
+REDIS_KEY_PREFIX=qisso:
+```
+
+With Redis the analytics board's 60-second cache is shared between nodes, and a socket connected
+to node A hears an event raised on node B. Without it, both fall back to the process. `GET
+/admin/analytics?refresh=1` bypasses the cache; nothing else needs to know.
+
+### Object storage
+
+```bash
+STORAGE_DRIVER=s3
+S3_BUCKET=qisso-media
+S3_REGION=auto                 # AWS: ap-south-1
+S3_ENDPOINT=                   # R2/MinIO only
+S3_ACCESS_KEY_ID=
+S3_SECRET_ACCESS_KEY=
+S3_PUBLIC_URL=https://cdn.example.com   # CDN in front of the bucket
+S3_FORCE_PATH_STYLE=true       # R2 and MinIO need path style
+```
+
+Uploads go straight to the bucket and the API answers with the CDN URL. `GET /api/uploads/<file>`
+redirects to the object instead of streaming it, so media traffic never touches the API. Give the
+bucket public read (or put a CDN in front) and set a lifecycle rule for anything unused.
+
+### Background worker
+
+```bash
+JOBS_INLINE=false      # API stops running sweeps in its own process
+npm run worker         # or: node dist/worker.js
+```
+
+Run exactly one worker per environment; more is safe (the queue claims rows with a
+compare-and-set) but buys nothing unless sweeps get slow. Watch queue depth on `/metrics`
+(`qisso_jobs_pending`, `qisso_jobs_failed`) and read `GET /admin/jobs` when it climbs.
+
+### Monitoring and logs
+
+```bash
+METRICS_TOKEN=<long random>     # /metrics then needs "Authorization: Bearer <token>"
+LOG_SHIP_URL=https://collector.example.com/logs
+LOG_SHIP_TOKEN=<token>
+SENTRY_DSN=
+ALERT_WEBHOOK_URL=
+```
+
+Prometheus scrape config:
+
+```yaml
+scrape_configs:
+  - job_name: qisso-api
+    metrics_path: /metrics
+    authorization:
+      credentials: <METRICS_TOKEN>
+    static_configs:
+      - targets: ['api:4000']
+```
+
+The endpoint is plain Prometheus text: `qisso_http_requests_total` and
+`qisso_http_request_duration_seconds` per route pattern, plus gauges for queue depth, live
+sockets, RSS and uptime.
+
+### Release pipeline
+
+`.github/workflows/release.yml` runs on a `v*` tag (or by hand):
+
+1. `images` builds and pushes `ghcr.io/<owner>/<repo>/api:<version>` and `.../web:<version>`.
+2. `deploy` SSHes to `DEPLOY_HOST`, runs `docker compose -f docker-compose.prod.yml pull api web`
+   with `IMAGE_TAG=<version>`, then `up -d`.
+3. A health check loops on `GET $HEALTH_URL/health` until it reports `{"status":"ok"}`.
+
+Secrets: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `STAGING_DEPLOY_PATH`,
+`PRODUCTION_DEPLOY_PATH`, `HEALTH_URL`. Put required reviewers on the `production` environment so
+a tag cannot reach production without approval.
+
+Rollback is a redeploy of the previous tag:
+
+```bash
+cd /srv/qisso && IMAGE_TAG=1.2.2 docker compose -f docker-compose.prod.yml up -d
+```
+
+### Scaling out
+
+| Symptom | Change |
+| --- | --- |
+| CPU on the API process | second API container behind nginx, `REDIS_URL` set |
+| Sweeps delaying requests | `JOBS_INLINE=false` plus one `worker` container |
+| Media bandwidth on the API | move to S3 + CDN, keep the API for JSON |
+| Analytics queries slow | Postgres read replica (Prisma `?pgbouncer=true`), cache stays on Redis |
+
 ## 5. Payments checklist
 
 - Razorpay webhook URL: `POST https://api.example.com/payments/webhook` with the same

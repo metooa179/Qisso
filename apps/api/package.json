@@ -15,9 +15,12 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
     "db:migrate:deploy": "prisma migrate deploy",
-    "db:migrate:diff": "prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script"
+    "db:migrate:diff": "prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script",
+    "worker": "tsx src/worker.ts",
+    "worker:prod": "node dist/worker.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1181.0",
     "@fastify/cors": "^10.0.1",
     "@fastify/rate-limit": "^10.1.1",
     "@fastify/websocket": "^11.3.7",
@@ -25,6 +28,8 @@
     "@qisso/shared": "*",
     "dotenv": "^16.4.5",
     "fastify": "^5.2.0",
+    "ioredis": "^6.1.0",
+    "pino": "^10.4.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {

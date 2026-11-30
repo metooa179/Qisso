@@ -13,6 +13,7 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import type { ChatContactView, ChatRoomMemberView, ChatRoomView } from '@qisso/shared';
 import { api, errorMessage } from '../../src/api';
+import { askReportReason } from '../../src/report';
 import { useAuth } from '../../src/auth';
 import { usePrefs } from '../../src/prefs';
 import { Avatar, Button, ErrorNote, Loading } from '../../src/ui';
@@ -110,10 +111,12 @@ export default function GroupScreen() {
     ]);
   }
 
-  async function reportGroup() {
-    await act(async () => {
-      await api.reportRoom(roomId, { reason: 'ABUSE' });
-      setNotice(t('groupReportSent'));
+  function reportGroup() {
+    askReportReason('GROUP', t, (reason) => {
+      void act(async () => {
+        await api.reportRoom(roomId, { reason });
+        setNotice(t('groupReportSent'));
+      });
     });
   }
 

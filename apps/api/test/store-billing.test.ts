@@ -8,7 +8,7 @@ import {
   setStoreVerifier,
   type StoreVerifier,
   type VerifiedPurchase,
-} from '../src/services/storeBilling.js';
+} from '../src/modules/payments/storeBilling.js';
 import { makeApp, registerUser, resetDb, type TestUser } from './helpers.js';
 
 let app: FastifyInstance;

@@ -1,7 +1,7 @@
 import { CHAPTER_ACCESS, COIN_PACKS } from '@qisso/shared';
 import { prisma } from '../src/lib/db.js';
 import { encrypt, hashPassword } from '../src/lib/crypto.js';
-import { ensureLanguages } from '../src/services/languages.js';
+import { ensureLanguages } from '../src/modules/settings/languages.js';
 
 const PASSWORD = 'qisso12345';
 /* The paywall only bites after chapter ten, so the first demo story is long

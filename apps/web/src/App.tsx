@@ -40,6 +40,8 @@ const EditProfile = lazy(() =>
 );
 const Reader = lazy(() => import('./pages/Reader').then((m) => ({ default: m.Reader })));
 const Recovery = lazy(() => import('./pages/Recovery').then((m) => ({ default: m.Recovery })));
+const Search = lazy(() => import('./pages/Search').then((m) => ({ default: m.Search })));
+const ForYou = lazy(() => import('./pages/ForYou').then((m) => ({ default: m.ForYou })));
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
 const StoryEditor = lazy(() =>
   import('./pages/StoryEditor').then((m) => ({ default: m.StoryEditor })),
@@ -94,6 +96,8 @@ export function App() {
         <Route path="/membership" element={<Membership />} />
         <Route path="/notifications" element={<Notifications />} />
         <Route path="/notifications/settings" element={<NotificationSettings />} />
+        <Route path="/search" element={<Search />} />
+        <Route path="/for-you" element={<ForYou />} />
         <Route path="/library" element={<Library />} />
         <Route path="/library/list/:id" element={<ReadingListDetail />} />
         <Route path="/history" element={<History />} />

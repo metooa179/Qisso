@@ -8,7 +8,9 @@ import type {
   AdminCommentRow,
   AdminSettlementRow,
   AdminSystemView,
+  AdminUserActivityRow,
   AdminUserDetail,
+  AdminUserReportRow,
   AdminWriterRow,
   AdminAuditRow,
   AdminWalletTransactionDetailView,
@@ -17,13 +19,32 @@ import type {
   LanguageView,
   CategoryCatalogueView,
   CategoryView,
+  RecommendationInsights,
+  RecommendationRailId,
+  RecommendationRuleView,
+  SearchInsights,
+  SearchRankingView,
+  SearchSynonymView,
+  AdminReportDetail,
+  AdminReportRow,
+  AdminReportSummary,
+  ReportStatus,
 } from '@qisso/shared';
-import { COIN_TX_TYPES, ROLES, canAdmin, roleLabel } from '@qisso/shared';
+import {
+  COIN_TX_TYPES,
+  DEFAULT_RECOMMENDATION_RULES,
+  DEFAULT_SEARCH_RANKING,
+  RECOMMENDATION_RAILS,
+  ROLES,
+  canAdmin,
+  roleLabel,
+} from '@qisso/shared';
 import { Icon } from './Icon';
 import { Alert, Spinner } from './UI';
 import { api, errorMessage } from '../lib/api';
 import { refreshCategories } from '../lib/categories';
 import { usePrefs } from '../lib/prefs';
+import { useRealtime } from '../lib/realtime';
 import { useAuth } from '../lib/auth';
 import { compactNumber, relativeDate, rupees } from '../lib/format';
 
@@ -115,6 +136,272 @@ export function AuditPanel() {
         ))}
       </div>
     </section>
+  );
+}
+
+const REPORT_STATUS_TABS: Array<{ key: ReportStatus; label: StringKey }> = [
+  { key: 'OPEN', label: 'reportStatusOpen' },
+  { key: 'IN_REVIEW', label: 'reportStatusInReview' },
+  { key: 'RESOLVED', label: 'reportStatusResolved' },
+  { key: 'REJECTED', label: 'reportStatusRejected' },
+];
+
+const REASON_KEYS: Record<string, StringKey> = {
+  COPYRIGHT: 'reportReasonCopyright',
+  PLAGIARISM: 'reportReasonPlagiarism',
+  ABUSE: 'reportReasonAbuse',
+  HARASSMENT: 'reportReasonHarassment',
+  HATE_SPEECH: 'reportReasonHate',
+  SPAM: 'reportReasonSpam',
+  ADULT: 'reportReasonAdult',
+  SELF_HARM: 'reportReasonSelfHarm',
+  MISINFORMATION: 'reportReasonMisinformation',
+  IMPERSONATION: 'reportReasonImpersonation',
+  OTHER: 'reportReasonOther',
+};
+
+/**
+ * The queue is read oldest-first, because a report is a promise of a decision and
+ * the promise ages. Every row opens in place: the reviewer never leaves the list.
+ */
+export function ReportsPanel() {
+  const { t } = usePrefs();
+  const [status, setStatus] = useState<ReportStatus>('OPEN');
+  const [rows, setRows] = useState<AdminReportRow[]>([]);
+  const [summary, setSummary] = useState<AdminReportSummary | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<AdminReportDetail | null>(null);
+  const [note, setNote] = useState('');
+  const [hideTarget, setHideTarget] = useState(false);
+  const [banAuthor, setBanAuthor] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const [list, counts] = await Promise.all([
+        api.adminReports({ status }),
+        api.adminReportSummary(),
+      ]);
+      setRows(list);
+      setSummary(counts);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }, [status]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // PRD §41: the queue updates itself while the tab is open, so a new report
+  // never waits for a manual refresh.
+  const { on } = useRealtime();
+  useEffect(
+    () =>
+      on('admin.report', () => {
+        void load();
+      }),
+    [on, load],
+  );
+
+  const openRow = async (id: string) => {
+    if (openId === id) {
+      setOpenId(null);
+      setDetail(null);
+      return;
+    }
+    setOpenId(id);
+    setDetail(null);
+    setNote('');
+    setHideTarget(false);
+    setBanAuthor(false);
+    try {
+      setDetail(await api.adminReport(id));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
+
+  const decide = async (id: string, action: 'CLAIM' | 'RESOLVE' | 'REJECT') => {
+    setBusy(true);
+    setError('');
+    try {
+      await api.adminReportAction(id, {
+        action,
+        note: note.trim() || undefined,
+        hideTarget: action === 'RESOLVE' ? hideTarget : undefined,
+        banAuthor: action === 'RESOLVE' ? banAuthor : undefined,
+      });
+      setOpenId(null);
+      setDetail(null);
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {REPORT_STATUS_TABS.map((tab) => (
+          <button
+            key={tab.key}
+            onClick={() => setStatus(tab.key)}
+            aria-pressed={status === tab.key}
+            className={`rounded-full px-3 py-1.5 text-[11px] font-semibold ${
+              status === tab.key ? 'bg-coral-500/20 text-coral-400' : 'bg-ink-200 text-ink-600'
+            }`}
+          >
+            {t(tab.label)} {summary ? `· ${summary.counts[tab.key] ?? 0}` : ''}
+          </button>
+        ))}
+        <span className="ml-auto text-[11px] text-ink-500">
+          {summary?.oldestOpenHours == null
+            ? t('reportSummaryClear')
+            : t('reportSummaryOldest').replace('{hours}', String(summary.oldestOpenHours))}
+        </span>
+      </div>
+
+      {error && <Alert>{error}</Alert>}
+
+      <section className="card divide-y divide-ink-200 overflow-hidden">
+        {rows.length === 0 && (
+          <p className="px-4 py-8 text-center text-sm text-ink-500">
+            {busy ? t('loadingNow') : t('reportSummaryClear')}
+          </p>
+        )}
+        {rows.map((row) => (
+          <div key={row.id} className="px-4 py-3">
+            <button onClick={() => void openRow(row.id)} className="w-full text-left">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-ink-800">
+                    {t(REASON_KEYS[row.reason] ?? 'reportReasonOther')} · {row.targetType}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-ink-500">
+                    {t('reportByLabel').replace('{name}', row.reporter.displayName)} ·{' '}
+                    {relativeDate(row.createdAt)}
+                    {row.targetReportCount > 1
+                      ? ` · ${t('reportCountOnTarget').replace('{count}', String(row.targetReportCount))}`
+                      : ''}
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-full bg-ink-200 px-2 py-0.5 text-[10px] font-semibold text-ink-600">
+                  {row.status}
+                </span>
+              </div>
+              <div className="mt-1 rounded-lg bg-ink-100 px-2.5 py-1.5">
+                {row.targetPreview.kind === 'MISSING' ? (
+                  <p className="text-[11px] italic text-ink-500">{t('reportTargetMissing')}</p>
+                ) : (
+                  <>
+                    <p className="truncate text-[11px] font-semibold text-ink-700">
+                      {row.targetPreview.title}
+                    </p>
+                    {row.targetPreview.excerpt && (
+                      <p className="line-clamp-2 text-[11px] text-ink-500">
+                        {row.targetPreview.excerpt}
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+              {row.details && <p className="mt-1 text-xs text-ink-600">{row.details}</p>}
+            </button>
+
+            {openId === row.id && (
+              <div className="mt-3 space-y-2 rounded-xl border border-ink-300 p-3">
+                {detail ? (
+                  <>
+                    <p className="text-[11px] text-ink-500">
+                      {t('reportHistoryTitle')} · {detail.targetReportCount}
+                    </p>
+                    {detail.history.length === 0 ? (
+                      <p className="text-[11px] text-ink-500">{t('reportNoHistory')}</p>
+                    ) : (
+                      <ul className="space-y-1">
+                        {detail.history.map((item) => (
+                          <li key={item.id} className="text-[11px] text-ink-600">
+                            {t(REASON_KEYS[item.reason] ?? 'reportReasonOther')} · {item.status} ·{' '}
+                            {relativeDate(item.createdAt)}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                ) : (
+                  <Spinner />
+                )}
+
+                <label className="block text-[11px] text-ink-500" htmlFor={`note-${row.id}`}>
+                  {t('reportNoteLabel')}
+                </label>
+                <textarea
+                  id={`note-${row.id}`}
+                  value={note}
+                  onChange={(event) => setNote(event.target.value)}
+                  rows={2}
+                  maxLength={500}
+                  className="w-full rounded-lg border border-ink-300 bg-ink-100 px-2.5 py-1.5 text-xs text-ink-900"
+                />
+
+                <div className="flex flex-wrap gap-3 text-[11px] text-ink-600">
+                  <label className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={hideTarget}
+                      onChange={(event) => setHideTarget(event.target.checked)}
+                    />
+                    {t('reportHideTarget')}
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={banAuthor}
+                      onChange={(event) => setBanAuthor(event.target.checked)}
+                    />
+                    {t('reportBanAuthor')}
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {row.status === 'OPEN' && (
+                    <button
+                      onClick={() => void decide(row.id, 'CLAIM')}
+                      disabled={busy}
+                      className="btn-quiet px-3 py-1.5 text-[11px]"
+                    >
+                      {t('reportClaimAction')}
+                    </button>
+                  )}
+                  <button
+                    onClick={() => void decide(row.id, 'RESOLVE')}
+                    disabled={busy}
+                    className="btn-primary px-3 py-1.5 text-[11px]"
+                  >
+                    {t('reportResolveAction')}
+                  </button>
+                  <button
+                    onClick={() => void decide(row.id, 'REJECT')}
+                    disabled={busy}
+                    className="btn-ghost px-3 py-1.5 text-[11px]"
+                  >
+                    {t('reportRejectAction')}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        ))}
+      </section>
+    </div>
   );
 }
 
@@ -698,6 +985,8 @@ export function UserDrawer({
 }) {
   const { t, locale } = usePrefs();
   const [detail, setDetail] = useState<AdminUserDetail | null>(null);
+  const [reports, setReports] = useState<AdminUserReportRow[]>([]);
+  const [activity, setActivity] = useState<AdminUserActivityRow[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [delta, setDelta] = useState('');
@@ -707,15 +996,25 @@ export function UserDrawer({
 
   const canFinance = canAdmin(role, 'FINANCE');
   const canRoles = canAdmin(role, 'ROLES');
+  const canModerate = canAdmin(role, 'MODERATION');
 
   const load = useCallback(async () => {
     setError('');
     try {
       setDetail(await api.adminUser(id));
+      // Reports and the audit trail need MODERATION; support may open the account only.
+      if (canModerate) {
+        const [reportRows, activityRows] = await Promise.all([
+          api.adminUserReports(id),
+          api.adminUserActivity(id, { limit: 30 }),
+        ]);
+        setReports(reportRows);
+        setActivity(activityRows);
+      }
     } catch (err) {
       setError(errorMessage(err));
     }
-  }, [id]);
+  }, [id, canModerate]);
 
   useEffect(() => {
     void load();
@@ -740,9 +1039,6 @@ export function UserDrawer({
     }
   }
 
-  const days = Number(banDays);
-  const until = Number.isFinite(days) && days > 0 ? new Date(Date.now() + days * 86_400_000).toISOString() : null;
-
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-night-950/60 sm:items-center">
       <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-2xl border border-ink-300 bg-night-900 p-4 sm:rounded-2xl">
@@ -766,11 +1062,28 @@ export function UserDrawer({
           <div className="mt-3 space-y-3">
             <div className="flex flex-wrap gap-1.5">
               <span className="rounded-full bg-ink-200 px-2 py-0.5 text-[10px] text-ink-600">{detail.user.role}</span>
-              {detail.user.banned && (
-                <span className="rounded-full bg-coral-500/15 px-2 py-0.5 text-[10px] text-coral-400">
-                  {t('suspended')} {detail.user.bannedUntil ? `· ${detail.user.bannedUntil.slice(0, 10)}` : ''}
-                </span>
-              )}
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                  detail.user.status === 'ACTIVE'
+                    ? 'bg-emerald-500/15 text-emerald-400'
+                    : detail.user.status === 'SUSPENDED'
+                      ? 'bg-amber-500/15 text-amber-400'
+                      : detail.user.status === 'BANNED'
+                        ? 'bg-coral-500/15 text-coral-400'
+                        : 'bg-ink-300 text-ink-500'
+                }`}
+              >
+                {t(
+                  detail.user.status === 'ACTIVE'
+                    ? 'statusActive'
+                    : detail.user.status === 'SUSPENDED'
+                      ? 'statusSuspended'
+                      : detail.user.status === 'BANNED'
+                        ? 'statusBanned'
+                        : 'statusDeleted',
+                )}
+                {detail.user.bannedUntil ? ` · ${t('bannedUntilLabel')} ${detail.user.bannedUntil.slice(0, 10)}` : ''}
+              </span>
               {detail.user.emailVerified && (
                 <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-400">{t('emailVerifiedBadge')}</span>
               )}
@@ -783,6 +1096,16 @@ export function UserDrawer({
                 </span>
               )}
             </div>
+
+            <p
+              className={`rounded-xl px-3 py-2 text-[10px] ${
+                detail.user.piiVisible
+                  ? 'bg-amber-500/10 text-amber-400'
+                  : 'bg-ink-200 text-ink-500'
+              }`}
+            >
+              {detail.user.piiVisible ? t('piiVisibleNotice') : t('piiHiddenNotice')}
+            </p>
 
             <div className="grid grid-cols-3 gap-2">
               <div className="stat-tile">
@@ -849,49 +1172,64 @@ export function UserDrawer({
               </div>
             )}
 
-            <div className="rounded-xl border border-ink-300 p-3">
-              <p className="text-[11px] font-semibold text-ink-700">{t('suspensionTitle')}</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <input
-                  value={banReason}
-                  onChange={(event) => setBanReason(event.target.value)}
-                  placeholder={t('banReasonPlaceholder')}
-                  className="min-w-0 flex-1 rounded-lg border border-ink-300 bg-ink-100 px-2 py-1.5 text-xs text-ink-900"
-                />
-                <input
-                  value={banDays}
-                  onChange={(event) => setBanDays(event.target.value)}
-                  inputMode="numeric"
-                  className="w-16 rounded-lg border border-ink-300 bg-ink-100 px-2 py-1.5 text-xs text-ink-900"
-                />
-                <span className="self-center text-[10px] text-ink-500">{t('daysLabel')}</span>
-              </div>
-              <div className="mt-2 flex gap-2">
-                <button
-                  onClick={() =>
-                    void run(() =>
-                      api.adminUpdateUser(id, {
-                        banned: true,
-                        banReason: banReason.trim() || t('defaultBanReason'),
-                        bannedUntil: until,
-                      }),
-                    )
-                  }
-                  disabled={busy}
-                  className="btn-quiet px-3 py-1.5 text-[11px] text-coral-400"
-                >
-                  {t('suspendAction')}
-                </button>
-                <button
-                  onClick={() => void run(() => api.adminUpdateUser(id, { banned: false }))}
-                  disabled={busy}
-                  className="btn-ghost px-3 py-1.5 text-[11px]"
-                >
-                  {t('restoreAction')}
-                </button>
-              </div>
-              {canRoles && (
-                <div className="mt-2 flex items-center gap-2">
+            {canModerate && (
+              <div className="rounded-xl border border-ink-300 p-3">
+                <p className="text-[11px] font-semibold text-ink-700">{t('suspensionTitle')}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <input
+                    value={banReason}
+                    onChange={(event) => setBanReason(event.target.value)}
+                    placeholder={t('banReasonPlaceholder')}
+                    className="min-w-0 flex-1 rounded-lg border border-ink-300 bg-ink-100 px-2 py-1.5 text-xs text-ink-900"
+                  />
+                  <input
+                    value={banDays}
+                    onChange={(event) => setBanDays(event.target.value)}
+                    inputMode="numeric"
+                    aria-label={t('suspendDaysField')}
+                    className="w-16 rounded-lg border border-ink-300 bg-ink-100 px-2 py-1.5 text-xs text-ink-900"
+                  />
+                  <span className="self-center text-[10px] text-ink-500">{t('daysLabel')}</span>
+                </div>
+                <p className="mt-1 text-[10px] text-ink-500">{t('suspendHint')}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    onClick={() =>
+                      void run(() =>
+                        api.suspendUser(id, {
+                          reason: banReason.trim() || t('defaultBanReason'),
+                          days: Number(banDays) > 0 ? Number(banDays) : 7,
+                        }),
+                      )
+                    }
+                    disabled={busy}
+                    className="btn-quiet px-3 py-1.5 text-[11px] text-amber-400"
+                  >
+                    {t('suspendAction')}
+                  </button>
+                  <button
+                    onClick={() =>
+                      void run(() =>
+                        api.banUser(id, { reason: banReason.trim() || t('defaultBanReason') }),
+                      )
+                    }
+                    disabled={busy}
+                    className="btn-quiet px-3 py-1.5 text-[11px] text-coral-400"
+                  >
+                    {t('banAction')}
+                  </button>
+                  <button
+                    onClick={() => void run(() => api.unbanUser(id))}
+                    disabled={busy}
+                    className="btn-ghost px-3 py-1.5 text-[11px]"
+                  >
+                    {t('unbanAction')}
+                  </button>
+                </div>
+                <p className="mt-1 text-[10px] text-ink-500">{t('banHint')}</p>
+
+                {canRoles && (
+                  <div className="mt-2 flex items-center gap-2">
                   <select
                     value={detail.user.role}
                     onChange={(event) =>
@@ -906,10 +1244,11 @@ export function UserDrawer({
                       </option>
                     ))}
                   </select>
-                  <span className="text-[10px] text-ink-500">{t('roleAppliesNow')}</span>
-                </div>
-              )}
-            </div>
+                    <span className="text-[10px] text-ink-500">{t('roleAppliesNow')}</span>
+                  </div>
+                )}
+              </div>
+            )}
 
             {livePayouts.length > 0 && (
               <div>
@@ -951,16 +1290,50 @@ export function UserDrawer({
               </p>
             )}
 
-            {detail.audit.length > 0 && (
+            {canModerate && (
               <div>
-                <p className="mb-1 text-[11px] font-semibold text-ink-700">{t('actionsOnAccount')}</p>
-                <ul className="space-y-1 text-[11px] text-ink-600">
-                  {detail.audit.map((row) => (
-                    <li key={row.id}>
-                      {row.action} · {row.actor?.displayName ?? t('systemActor')} · {relativeDate(row.createdAt)}
-                    </li>
-                  ))}
-                </ul>
+                <p className="mb-1 text-[11px] font-semibold text-ink-700">{t('userReportsTitle')}</p>
+                {reports.length === 0 ? (
+                  <p className="text-[11px] text-ink-500">{t('noUserReports')}</p>
+                ) : (
+                  <ul className="max-h-40 space-y-1 overflow-y-auto text-[11px] text-ink-600">
+                    {reports.map((report) => (
+                      <li key={report.id}>
+                        <span className="text-coral-400">{report.reason}</span> · {report.status} ·{' '}
+                        {report.reporter.displayName} · {relativeDate(report.createdAt)}
+                        {report.details ? (
+                          <span className="block text-[10px] text-ink-500">{report.details}</span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {canModerate && (
+              <div>
+                <p className="mb-1 text-[11px] font-semibold text-ink-700">{t('userActivityTitle')}</p>
+                {activity.length === 0 ? (
+                  <p className="text-[11px] text-ink-500">{t('noUserActivity')}</p>
+                ) : (
+                  <ul className="max-h-48 space-y-1 overflow-y-auto text-[11px] text-ink-600">
+                    {activity.map((row) => (
+                      <li key={row.id} className="flex items-start justify-between gap-2">
+                        <span className="min-w-0">
+                          <span className="text-ink-800">{row.action}</span>
+                          {' · '}
+                          {row.actor?.displayName ?? t('systemActor')}
+                          {' · '}
+                          <span className="text-ink-400">
+                            {row.side === 'ACTOR' ? t('activitySideActor') : t('activitySideTarget')}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-[10px] text-ink-400">{relativeDate(row.createdAt)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             )}
           </div>
@@ -2057,3 +2430,449 @@ export function GroupsPanel() {
     </section>
   );
 }
+
+/** PRD §28: the weights the ranker uses, the synonym groups, and the misses. */
+export function SearchPanel() {
+  const { t } = usePrefs();
+  const [ranking, setRanking] = useState<SearchRankingView | null>(null);
+  const [synonyms, setSynonyms] = useState<SearchSynonymView[]>([]);
+  const [insights, setInsights] = useState<SearchInsights | null>(null);
+  const [draft, setDraft] = useState({ term: '', expansion: '' });
+  const [error, setError] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [weights, groups, numbers] = await Promise.all([
+        api.adminSearchRanking(),
+        api.adminSearchSynonyms(),
+        api.adminSearchInsights(),
+      ]);
+      setRanking(weights);
+      setSynonyms(groups);
+      setInsights(numbers);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const signals = [
+    ['title', 'searchWeightTitle'],
+    ['description', 'searchWeightDescription'],
+    ['tags', 'searchWeightTags'],
+    ['author', 'searchWeightAuthor'],
+    ['popularity', 'searchWeightPopularity'],
+    ['recency', 'searchWeightRecency'],
+    ['completion', 'searchWeightCompletion'],
+  ] as const;
+
+  async function save() {
+    if (!ranking) return;
+    setBusy(true);
+    setError('');
+    setNote('');
+    try {
+      setRanking(
+        await api.updateAdminSearchRanking({
+          title: ranking.title,
+          description: ranking.description,
+          tags: ranking.tags,
+          author: ranking.author,
+          popularity: ranking.popularity,
+          recency: ranking.recency,
+          completion: ranking.completion,
+        }),
+      );
+      setNote(t('searchWeightsSaved'));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reset() {
+    setBusy(true);
+    setError('');
+    setNote('');
+    try {
+      setRanking(await api.updateAdminSearchRanking({ ...DEFAULT_SEARCH_RANKING }));
+      setNote(t('searchWeightsSaved'));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addSynonym() {
+    const term = draft.term.trim();
+    const expansion = draft.expansion
+      .split(',')
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (!term || expansion.length === 0) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api.createAdminSearchSynonym({ term, expansion });
+      setDraft({ term: '', expansion: '' });
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeSynonym(id: string) {
+    setBusy(true);
+    try {
+      await api.deleteAdminSearchSynonym(id);
+      setSynonyms((rows) => rows.filter((row) => row.id !== id));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!ranking) return error ? <Alert>{error}</Alert> : <Spinner />;
+
+  return (
+    <section className="space-y-3">
+      <div className="card">
+        <PanelHeader
+          title={t('searchAdminTitle')}
+          hint={t('searchAdminHint')}
+          action={
+            <span className="chip">
+              {t('searchEngineLabel')}:{' '}
+              {t(insights?.engine === 'opensearch' ? 'searchEngineOpenSearch' : 'searchEngineSql')}
+            </span>
+          }
+        />
+        {error && <div className="px-4 pt-3"><Alert>{error}</Alert></div>}
+        {note && <p className="px-4 pt-3 text-[11px] text-mint-400">{note}</p>}
+        <div className="mt-3 grid gap-2 px-4 sm:grid-cols-2 lg:grid-cols-4">
+          {signals.map(([key, label]) => (
+            <label key={key} className="text-[11px] text-ink-600">
+              {t(label)}
+              <input
+                type="number"
+                min={0}
+                max={1000}
+                value={ranking[key]}
+                disabled={busy}
+                onChange={(event) =>
+                  setRanking({ ...ranking, [key]: Number(event.target.value) })
+                }
+                className="field mt-1 text-[12px]"
+              />
+            </label>
+          ))}
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2 px-4 pb-4">
+          <button onClick={() => void save()} disabled={busy} className="btn-primary text-[12px]">
+            {t('searchWeightsSave')}
+          </button>
+          <button onClick={() => void reset()} disabled={busy} className="chip">
+            {t('searchWeightsReset')}
+          </button>
+        </div>
+      </div>
+
+      <div className="card">
+        <PanelHeader title={t('searchInsightsTitle')} hint={t('searchInsightsSearches')} />
+        <div className="mt-3 grid gap-3 px-4 pb-4 sm:grid-cols-2">
+          <div>
+            <p className="text-[11px] text-ink-500">{t('searchInsightsSearches')}</p>
+            <p className="text-lg font-semibold text-ink-900">{insights?.searches ?? 0}</p>
+            <p className="mt-1 text-[11px] text-ink-500">
+              {t('searchInsightsEmptyCount')}: {insights?.empty ?? 0}
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] text-ink-500">{t('searchInsightsTop')}</p>
+            <ul className="mt-1 space-y-0.5">
+              {(insights?.topQueries ?? []).map((row) => (
+                <li key={row.query} className="flex justify-between text-[12px] text-ink-800">
+                  <span className="truncate">{row.query}</span>
+                  <span className="text-ink-500">{row.count}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="sm:col-span-2">
+            <p className="text-[11px] text-ink-500">{t('searchInsightsEmpty')}</p>
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {(insights?.emptyQueries ?? []).map((row) => (
+                <span key={row.query} className="chip">
+                  {row.query} · {row.count}
+                </span>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="card">
+        <PanelHeader title={t('searchSynonymsTitle')} hint={t('searchAdminHint')} />
+        <ul className="mt-2 divide-y divide-ink-200">
+          {synonyms.map((row) => (
+            <li key={row.id} className="flex items-center justify-between gap-2 px-4 py-2">
+              <p className="min-w-0 text-[12px] text-ink-900">
+                <span className="font-semibold">{row.term}</span>
+                <span className="text-ink-500"> → {row.expansion.join(', ')}</span>
+              </p>
+              <button
+                onClick={() => void removeSynonym(row.id)}
+                disabled={busy}
+                className="text-[11px] text-coral-500"
+              >
+                {t('searchSynonymDelete')}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="grid gap-2 px-4 py-3 sm:grid-cols-2">
+          <input
+            value={draft.term}
+            onChange={(event) => setDraft({ ...draft, term: event.target.value })}
+            placeholder={t('searchSynonymTerm')}
+            maxLength={60}
+            className="field text-[12px]"
+          />
+          <input
+            value={draft.expansion}
+            onChange={(event) => setDraft({ ...draft, expansion: event.target.value })}
+            placeholder={t('searchSynonymExpansion')}
+            maxLength={240}
+            className="field text-[12px]"
+          />
+        </div>
+        <div className="px-4 pb-4">
+          <button onClick={() => void addSynonym()} disabled={busy} className="chip">
+            {t('searchSynonymAdd')}
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** PRD §29: the weights, the fairness levers and what the rails actually served. */
+export function RecommendationsPanel() {
+  const { t } = usePrefs();
+  const [rules, setRules] = useState<RecommendationRuleView | null>(null);
+  const [insights, setInsights] = useState<RecommendationInsights | null>(null);
+  const [error, setError] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [live, report] = await Promise.all([
+        api.adminRecommendationRules(),
+        api.adminRecommendationInsights({ days: 7 }),
+      ]);
+      setRules(live);
+      setInsights(report);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const fields = [
+    ['historyWeight', 'forYouWeightHistory'],
+    ['categoryWeight', 'forYouWeightCategory'],
+    ['languageWeight', 'forYouWeightLanguage'],
+    ['trendingWeight', 'forYouWeightTrending'],
+    ['newWriterBoost', 'forYouWeightNewWriter'],
+    ['newWriterDays', 'forYouNewWriterDays'],
+    ['explorationPercent', 'forYouExploration'],
+    ['maxPerAuthor', 'forYouMaxPerAuthor'],
+    ['diversityPercent', 'forYouDiversity'],
+    ['trendingWindowDays', 'forYouTrendingWindow'],
+  ] as const;
+
+  async function save() {
+    if (!rules) return;
+    setBusy(true);
+    setError('');
+    setNote('');
+    try {
+      setRules(
+        await api.updateAdminRecommendationRules({
+          enabledRails: rules.enabledRails,
+          historyWeight: rules.historyWeight,
+          categoryWeight: rules.categoryWeight,
+          languageWeight: rules.languageWeight,
+          trendingWeight: rules.trendingWeight,
+          newWriterBoost: rules.newWriterBoost,
+          newWriterDays: rules.newWriterDays,
+          explorationPercent: rules.explorationPercent,
+          maxPerAuthor: rules.maxPerAuthor,
+          diversityPercent: rules.diversityPercent,
+          trendingWindowDays: rules.trendingWindowDays,
+        }),
+      );
+      setNote(t('forYouRulesSaved'));
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reset() {
+    setBusy(true);
+    setError('');
+    setNote('');
+    try {
+      setRules(await api.updateAdminRecommendationRules({ ...DEFAULT_RECOMMENDATION_RULES }));
+      setNote(t('forYouRulesSaved'));
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function toggleRail(id: RecommendationRailId) {
+    if (!rules) return;
+    const on = rules.enabledRails.includes(id);
+    const next = on ? rules.enabledRails.filter((row) => row !== id) : [...rules.enabledRails, id];
+    // The server refuses an empty list; keep the last rail switched on here too.
+    if (next.length === 0) return;
+    setRules({ ...rules, enabledRails: next });
+  }
+
+  if (!rules) return error ? <Alert>{error}</Alert> : <Spinner />;
+
+  const percent = (value: number) => `${Math.round(value * 100)}%`;
+
+  return (
+    <section className="space-y-3">
+      <div className="card">
+        <PanelHeader
+          title={t('forYouAdminTitle')}
+          hint={t('forYouAdminHint')}
+          action={
+            rules.updatedByName ? (
+              <span className="chip">
+                {rules.updatedByName}
+                {rules.updatedAt ? ` · ${new Date(rules.updatedAt).toLocaleDateString()}` : ''}
+              </span>
+            ) : undefined
+          }
+        />
+        {error && <div className="px-4 pt-3"><Alert>{error}</Alert></div>}
+        {note && <p className="px-4 pt-3 text-[11px] text-mint-400">{note}</p>}
+
+        <div className="mt-3 grid gap-2 px-4 sm:grid-cols-2 lg:grid-cols-5">
+          {fields.map(([key, label]) => (
+            <label key={key} className="text-[11px] text-ink-600">
+              {t(label)}
+              <input
+                type="number"
+                min={0}
+                max={key === 'newWriterDays' ? 365 : 100}
+                value={rules[key]}
+                disabled={busy}
+                onChange={(event) => setRules({ ...rules, [key]: Number(event.target.value) })}
+                className="field mt-1 text-[12px]"
+              />
+            </label>
+          ))}
+        </div>
+
+        <div className="mt-3 px-4">
+          <p className="text-[11px] text-ink-600">{t('forYouRails')}</p>
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            {RECOMMENDATION_RAILS.map((id) => {
+              const on = rules.enabledRails.includes(id);
+              return (
+                <button
+                  key={id}
+                  onClick={() => toggleRail(id)}
+                  disabled={busy}
+                  className={on ? 'chip border-saffron-500/40 text-saffron-600' : 'chip opacity-60'}
+                >
+                  {t(RAIL_LABELS[id])}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap gap-2 px-4 pb-4">
+          <button onClick={() => void save()} disabled={busy} className="btn-primary text-[12px]">
+            {t('forYouSaveRules')}
+          </button>
+          <button onClick={() => void reset()} disabled={busy} className="chip">
+            {t('forYouResetRules')}
+          </button>
+        </div>
+      </div>
+
+      <div className="card">
+        <PanelHeader title={t('forYouInsights')} hint={t('forYouInsightsWindow')} />
+        <div className="mt-3 grid gap-3 px-4 pb-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <p className="text-[11px] text-ink-500">{t('forYouInsightsImpressions')}</p>
+            <p className="text-lg font-semibold text-ink-900">{insights?.impressions ?? 0}</p>
+          </div>
+          <div>
+            <p className="text-[11px] text-ink-500">{t('forYouInsightsReaders')}</p>
+            <p className="text-lg font-semibold text-ink-900">{insights?.readers ?? 0}</p>
+          </div>
+          <div>
+            <p className="text-[11px] text-ink-500">{t('forYouInsightsNewWriterShare')}</p>
+            <p className="text-lg font-semibold text-ink-900">
+              {percent(insights?.newWriterShare ?? 0)}
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] text-ink-500">{t('forYouInsightsDiversity')}</p>
+            <p className="text-lg font-semibold text-ink-900">{percent(insights?.diversity ?? 0)}</p>
+          </div>
+        </div>
+        {(insights?.rails.length ?? 0) > 0 && (
+          <ul className="divide-y divide-ink-900/5 px-4 pb-4">
+            {insights?.rails.map((row) => (
+              <li key={row.rail} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                <span className="text-[12px] text-ink-800">{t(RAIL_LABELS[row.rail])}</span>
+                <span className="text-[11px] text-ink-500">
+                  {row.impressions} · {t('forYouInsightsAuthors')}: {row.authors} ·{' '}
+                  {t('forYouInsightsNewWriterShare')}: {percent(row.newWriterShare)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** Rail ids to their i18n titles; the reader screen uses the same keys. */
+const RAIL_LABELS = {
+  forYou: 'forYouRailForYou',
+  fromHistory: 'forYouRailHistory',
+  favoriteCategories: 'forYouRailCategories',
+  preferredLanguages: 'forYouRailLanguages',
+  trending: 'forYouRailTrending',
+  newWriters: 'forYouRailNewWriters',
+} as const;

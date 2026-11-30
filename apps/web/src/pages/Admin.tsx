@@ -20,13 +20,15 @@ import type {
   AdminPaymentReport,
   AdminPaymentRow,
   AdminPayoutRow,
-  AdminReportRow,
   AdminStoryRow,
   AdminUserRow,
+  AdminUserStatus,
   RevenueSettingView,
 } from '@qisso/shared';
 import { Icon, type IconName } from '../components/Icon';
 import { Alert, EmptyState, Spinner } from '../components/UI';
+import { AnalyticsPanel } from '../components/AnalyticsPanel';
+import { JobsPanel } from '../components/JobsPanel';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import {
   AuditPanel,
@@ -35,8 +37,11 @@ import {
   GroupsPanel,
   CategoriesPanel,
   CommentsPanel,
+  ReportsPanel,
   SettlementsPanel,
   LanguagesPanel,
+  RecommendationsPanel,
+  SearchPanel,
   RolesPanel,
   SystemPanel,
   UserDrawer,
@@ -66,14 +71,19 @@ type Tab =
   | 'broadcast'
   | 'audit'
   | 'ads'
+  | 'jobs'
   | 'system'
   | 'languages'
   | 'categories'
+  | 'search'
+  | 'recommendations'
+  | 'analytics'
   | 'roles';
 
 /** Every tab declares the capability it needs; the server enforces the same map. */
 const TABS: Array<{ id: Tab; key: StringKey; icon: IconName; capability: AdminCapability }> = [
   { id: 'overview', key: 'tabOverview', icon: 'chart', capability: 'SUPPORT' },
+  { id: 'analytics', key: 'tabAnalytics', icon: 'chart', capability: 'ANALYTICS' },
   { id: 'payments', key: 'tabPayments', icon: 'coin', capability: 'FINANCE' },
   { id: 'payouts', key: 'tabPayouts', icon: 'send', capability: 'FINANCE' },
   { id: 'settlements', key: 'tabSettlements', icon: 'calendar', capability: 'FINANCE' },
@@ -91,8 +101,11 @@ const TABS: Array<{ id: Tab; key: StringKey; icon: IconName; capability: AdminCa
   { id: 'broadcast', key: 'tabBroadcast', icon: 'bell', capability: 'CONTENT' },
   { id: 'audit', key: 'tabAudit', icon: 'shield', capability: 'AUDIT' },
   { id: 'ads', key: 'tabAds', icon: 'chart', capability: 'FINANCE' },
+  { id: 'jobs', key: 'tabJobs', icon: 'settings', capability: 'SYSTEM' },
   { id: 'system', key: 'tabSystem', icon: 'settings', capability: 'SYSTEM' },
   { id: 'languages', key: 'tabLanguages', icon: 'globe', capability: 'SYSTEM' },
+  { id: 'search', key: 'tabSearch', icon: 'search', capability: 'CONTENT' },
+  { id: 'recommendations', key: 'tabRecommendations', icon: 'spark', capability: 'CONTENT' },
   { id: 'roles', key: 'tabRoles', icon: 'shield', capability: 'ROLES' },
 ];
 
@@ -144,6 +157,29 @@ const ADMIN_STATUS_TONE: Record<string, string> = {
   REMOVED: 'bg-coral-500/15 text-coral-400',
 };
 
+/** PRD §32: the list is filterable by the status the row shows. */
+const USER_STATUS_FILTERS: Array<{ id: string; label: StringKey }> = [
+  { id: '', label: 'statusAll' },
+  { id: 'ACTIVE', label: 'statusActive' },
+  { id: 'SUSPENDED', label: 'statusSuspended' },
+  { id: 'BANNED', label: 'statusBanned' },
+  { id: 'DELETED', label: 'statusDeleted' },
+];
+
+const USER_STATUS_LABEL: Record<AdminUserStatus, StringKey> = {
+  ACTIVE: 'statusActive',
+  SUSPENDED: 'statusSuspended',
+  BANNED: 'statusBanned',
+  DELETED: 'statusDeleted',
+};
+
+const USER_STATUS_TONE: Record<AdminUserStatus, string> = {
+  ACTIVE: 'bg-emerald-500/15 text-emerald-400',
+  SUSPENDED: 'bg-amber-500/15 text-amber-400',
+  BANNED: 'bg-coral-500/15 text-coral-400',
+  DELETED: 'bg-ink-300 text-ink-500',
+};
+
 export function Admin() {
   const { t, locale } = usePrefs();
   const { user, loading } = useAuth();
@@ -168,10 +204,10 @@ export function Admin() {
   const [notice, setNotice] = useState('');
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [stories, setStories] = useState<AdminStoryRow[]>([]);
-  const [reports, setReports] = useState<AdminReportRow[]>([]);
   const [kycQueue, setKycQueue] = useState<AdminKycRow[]>([]);
   const [moderationQueue, setModerationQueue] = useState<AdminModerationRow[]>([]);
   const [query, setQuery] = useState('');
+  const [userStatus, setUserStatus] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [openUser, setOpenUser] = useState<string | null>(null);
@@ -219,16 +255,21 @@ export function Admin() {
             minPayoutCoins: String(terms.minPayoutCoins),
           });
         }
-        if (target === 'users') setUsers(await api.adminUsers({ q: query || undefined }));
+        if (target === 'users')
+          setUsers(
+            await api.adminUsers({
+              q: query || undefined,
+              status: userStatus || undefined,
+            }),
+          );
         if (target === 'stories') setStories(await api.adminStories());
-        if (target === 'reports') setReports(await api.adminReports());
         if (target === 'kyc') setKycQueue(await api.adminKycQueue());
         if (target === 'moderation') setModerationQueue(await api.adminModerationQueue());
       } catch (err) {
         setError(errorMessage(err));
       }
     },
-    [query, payFilter],
+    [query, payFilter, userStatus],
   );
 
   useEffect(() => {
@@ -1161,6 +1202,32 @@ export function Admin() {
               {t('searchAction')}
             </button>
           </div>
+          <div className="flex flex-wrap gap-1.5">
+            {USER_STATUS_FILTERS.map((item) => (
+              <button
+                key={item.id || 'all'}
+                onClick={() => {
+                  setUserStatus(item.id);
+                  void (async () => {
+                    setUsers(
+                      await api.adminUsers({
+                        q: query || undefined,
+                        status: item.id || undefined,
+                      }),
+                    );
+                  })().catch((err) => setError(errorMessage(err)));
+                }}
+                aria-pressed={userStatus === item.id}
+                className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
+                  userStatus === item.id
+                    ? 'bg-saffron-500/20 text-saffron-600'
+                    : 'bg-ink-200 text-ink-500 hover:text-ink-800'
+                }`}
+              >
+                {t(item.label)}
+              </button>
+            ))}
+          </div>
           <div className="card divide-y divide-ink-200 overflow-hidden">
             {users.map((row) => (
               <div key={row.id} className="flex items-center gap-3 px-4 py-3">
@@ -1172,7 +1239,13 @@ export function Admin() {
                   <p className="flex items-center gap-1 truncate text-sm text-ink-800">
                     {row.displayName}
                     {row.verified && <VerifiedBadge size={12} tier={(row.verifiedTier ?? 'SILVER') as 'SILVER' | 'GOLD' | 'DIAMOND'} />}
-                    {row.banned && <span className="ml-1 text-[10px] text-coral-400">{t('suspended')}</span>}
+                    {row.status !== 'ACTIVE' && (
+                      <span
+                        className={`ml-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${USER_STATUS_TONE[row.status]}`}
+                      >
+                        {t(USER_STATUS_LABEL[row.status])}
+                      </span>
+                    )}
                   </p>
                   <p className="truncate text-[11px] text-ink-500">
                     {row.email} · {row.role} · {t('coinCount', { count: row.coins })}
@@ -1191,7 +1264,13 @@ export function Admin() {
                   {row.verified ? t('tickVerified') : t('giveTick')}
                 </button>
                 <button
-                  onClick={() => void act(() => api.adminUpdateUser(row.id, { banned: !row.banned }))}
+                  onClick={() =>
+                    void act(() =>
+                      row.banned
+                        ? api.unbanUser(row.id)
+                        : api.suspendUser(row.id, { reason: t('defaultBanReason'), days: 7 }),
+                    )
+                  }
                   disabled={busy}
                   className={`rounded-full px-3 py-1.5 text-[11px] font-semibold ${
                     row.banned ? 'bg-emerald-500/15 text-emerald-400' : 'bg-coral-500/15 text-coral-400'
@@ -1323,57 +1402,9 @@ export function Admin() {
         </section>
       )}
 
-      {tab === 'reports' && (
-        <section className="card divide-y divide-ink-200 overflow-hidden">
-          {reports.length === 0 && (
-            <p className="px-4 py-8 text-center text-sm text-ink-500">{t('noOpenReports')}</p>
-          )}
-          {reports.map((report) => (
-            <div key={report.id} className="px-4 py-3">
-              <p className="text-sm text-ink-800">
-                {report.reason} · {report.targetType}
-              </p>
-              <p className="mt-0.5 text-[11px] text-ink-500">
-                {report.reporter.displayName} · {relativeDate(report.createdAt)}
-              </p>
-              {report.targetPreview && (
-                <div className="mt-1 rounded-lg bg-ink-100 px-2.5 py-1.5">
-                  <p className="truncate text-[11px] font-semibold text-ink-700">
-                    {report.targetPreview.kind} · {report.targetPreview.title}
-                  </p>
-                  {report.targetPreview.excerpt && (
-                    <p className="line-clamp-2 text-[11px] text-ink-500">{report.targetPreview.excerpt}</p>
-                  )}
-                </div>
-              )}
-              {report.details && <p className="mt-1 text-xs text-ink-600">{report.details}</p>}
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button
-                  onClick={() => void act(() => api.adminResolveReport(report.id, 'DISMISS'))}
-                  disabled={busy}
-                  className="btn-quiet px-3 py-1.5 text-[11px]"
-                >
-                  {t('dismissAction')}
-                </button>
-                <button
-                  onClick={() => void act(() => api.adminResolveReport(report.id, 'HIDE_TARGET'))}
-                  disabled={busy}
-                  className="btn-ghost px-3 py-1.5 text-[11px]"
-                >
-                  {t('hideContent')}
-                </button>
-                <button
-                  onClick={() => void act(() => api.adminResolveReport(report.id, 'BAN_AUTHOR'))}
-                  disabled={busy}
-                  className="btn-primary px-3 py-1.5 text-[11px]"
-                >
-                  {t('suspendAuthor')}
-                </button>
-              </div>
-            </div>
-          ))}
-        </section>
-      )}
+      {tab === 'reports' && <ReportsPanel />}
+
+      {tab === 'analytics' && <AnalyticsPanel />}
 
       {tab === 'ads' && <AdManagerPanel />}
 
@@ -1383,8 +1414,11 @@ export function Admin() {
       {tab === 'wallet' && <WalletPanel />}
       {tab === 'settlements' && <SettlementsPanel />}
       {tab === 'broadcast' && <BroadcastPanel />}
+      {tab === 'jobs' && <JobsPanel />}
       {tab === 'system' && <SystemPanel />}
       {tab === 'languages' && <LanguagesPanel />}
+      {tab === 'search' && <SearchPanel />}
+      {tab === 'recommendations' && <RecommendationsPanel />}
       {tab === 'categories' && <CategoriesPanel />}
       {tab === 'groups' && <GroupsPanel />}
       {tab === 'calls' && <CallsPanel />}

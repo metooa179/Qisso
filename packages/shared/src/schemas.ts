@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   MAX_CATEGORIES_PER_STORY,
   MAX_TAGS_PER_STORY,
+  ANALYTICS_LIMITS,
   READING_LIST_LIMITS,
   CATEGORY_GROUP_SLUGS,
   COIN_TX_TYPES,
@@ -22,7 +23,17 @@ import {
   CHAPTER_FEEDBACK_KINDS,
   CHAPTER_WRITER_STATUS,
   NOTIFICATION_CATEGORIES,
+  SEARCH_LIMITS,
+  SEARCH_TRENDING_WINDOWS,
+  SEARCH_TYPES,
+  RECOMMENDATION_LIMITS,
+  RECOMMENDATION_RAILS,
   USERNAME_PATTERN,
+  REPORT_TARGETS,
+  REPORT_REASONS,
+  REPORT_STATUSES,
+  REPORT_REASONS_BY_TARGET,
+  REPORT_LIMITS,
 } from './constants.js';
 import { RICH_ALIGNS, RICH_BLOCK_TYPES, RICH_LIMITS, RICH_MARKS } from './richText.js';
 
@@ -357,17 +368,59 @@ export const followRequestActionSchema = z.object({
   action: z.enum(['ACCEPT', 'DECLINE']),
 });
 
+/**
+ * One endpoint files every kind of report. The category is checked against the
+ * surface in the route, where the error can name the offending pair.
+ */
 export const reportSchema = z.object({
-  targetType: z.enum(['STORY', 'CHAPTER', 'COMMENT', 'USER', 'GROUP']),
+  targetType: z.enum(REPORT_TARGETS),
   targetId: z.string().min(1).max(60),
-  reason: z.enum(['COPYRIGHT', 'ABUSE', 'SPAM', 'ADULT', 'OTHER']),
-  details: z.string().trim().max(2000).optional(),
+  reason: z.enum(REPORT_REASONS),
+  details: z.string().trim().min(3).max(REPORT_LIMITS.detailsMax).optional(),
 });
 
+/** A reviewer claims the item, then closes it either way — both outcomes are kept. */
+export const adminReportActionSchema = z.object({
+  action: z.enum(['CLAIM', 'RESOLVE', 'REJECT']),
+  note: z.string().trim().max(500).optional(),
+  /** Take the content down as part of resolving. */
+  hideTarget: z.boolean().optional(),
+  /** Suspend the account behind the content as part of resolving. */
+  banAuthor: z.boolean().optional(),
+});
+
+/** Kept for the older panel build; DISMISS is now REJECT. */
 export const adminModerationSchema = z.object({
   action: z.enum(['DISMISS', 'HIDE_TARGET', 'BAN_AUTHOR']),
   note: z.string().trim().max(500).optional(),
 });
+
+export const reportQueueQuerySchema = z.object({
+  status: z.enum(REPORT_STATUSES).optional(),
+  targetType: z.enum(REPORT_TARGETS).optional(),
+  reason: z.enum(REPORT_REASONS).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+export const myReportsQuerySchema = z.object({
+  status: z.enum(REPORT_STATUSES).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+/**
+ * §36: an admin reads the board over a window. `days` is the shortcut the preset
+ * buttons use; an explicit `from`/`to` wins, so a report can be pinned to a month.
+ */
+export const analyticsQuerySchema = z
+  .object({
+    days: z.coerce.number().int().min(1).max(ANALYTICS_LIMITS.maxDays).optional(),
+    from: z.string().datetime().or(z.string().date()).optional(),
+    to: z.string().datetime().or(z.string().date()).optional(),
+  })
+  .refine((value) => !value.from || !value.to || new Date(value.from) < new Date(value.to), {
+    message: 'from_must_precede_to',
+    path: ['from'],
+  });
 
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
@@ -381,6 +434,9 @@ export type KycInput = z.infer<typeof kycSchema>;
 export type PayoutInput = z.infer<typeof payoutSchema>;
 export type PayoutAccountInput = z.infer<typeof payoutAccountSchema>;
 export type ReportInput = z.infer<typeof reportSchema>;
+export type AdminReportActionInput = z.infer<typeof adminReportActionSchema>;
+export type ReportQueueQuery = z.infer<typeof reportQueueQuerySchema>;
+export type AnalyticsQuery = z.infer<typeof analyticsQuerySchema>;
 export type RoleInput = (typeof ROLES)[number];
 
 export const supportChatSchema = z.object({
@@ -643,6 +699,12 @@ export const postCommentSchema = z.object({
 /** Only media this server stored may be attached to a message. */
 const UPLOAD_PATH = /^\/api\/uploads\/[a-zA-Z0-9-]+\.(png|jpg|webp|gif|mp4|webm)$/;
 
+/**
+ * PRD §41 typing indicator. The flag is explicit rather than a "seen at" so a
+ * client can stop the bubble when the box is emptied or the tab loses focus.
+ */
+export const chatTypingSchema = z.object({ typing: z.boolean().default(true) });
+
 export const sendMessageSchema = z
   .object({
     body: z.string().trim().max(1000).default(''),
@@ -708,8 +770,8 @@ export const groupMuteSchema = z.object({
 });
 
 export const groupReportSchema = z.object({
-  reason: z.enum(['ABUSE', 'SPAM', 'ADULT', 'OTHER']),
-  details: z.string().trim().max(2000).optional(),
+  reason: z.enum(REPORT_REASONS_BY_TARGET.GROUP as [string, ...string[]]),
+  details: z.string().trim().min(3).max(REPORT_LIMITS.detailsMax).optional(),
 });
 
 export const adminGroupActionSchema = z.object({
@@ -814,4 +876,136 @@ export type ChapterFeedbackInput = z.infer<typeof chapterFeedbackSchema>;
 export const readingProgressSchema = z.object({
   chapterId: z.string().min(1),
   percent: z.number().min(0).max(100).optional(),
+});
+
+/* ---------------------------------------------------------------- Search §28 */
+
+const searchQuery = z.string().trim().min(1).max(SEARCH_LIMITS.queryChars);
+
+/** Typed search: one collection, one page. */
+export const searchQuerySchema = z.object({
+  q: searchQuery,
+  language: language.optional(),
+  cursor: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(SEARCH_LIMITS.pageSize),
+});
+
+/** Global search: every collection at once, five rows each by default. */
+export const globalSearchSchema = z.object({
+  q: searchQuery,
+  /** `types=story,tag` narrows the response; omitted means all five. */
+  types: z
+    .string()
+    .optional()
+    .transform((raw) => (raw ? raw.split(',').map((part) => part.trim()).filter(Boolean) : undefined))
+    .refine(
+      (types) => !types || types.every((type) => (SEARCH_TYPES as readonly string[]).includes(type)),
+      { message: 'unknown search type' },
+    ),
+  language: language.optional(),
+  limit: z.coerce.number().int().min(1).max(SEARCH_LIMITS.groupSize).default(SEARCH_LIMITS.groupSize),
+});
+
+export const searchSuggestSchema = z.object({
+  q: z.string().trim().max(SEARCH_LIMITS.queryChars).default(''),
+  language: language.optional(),
+  limit: z.coerce.number().int().min(1).max(20).default(SEARCH_LIMITS.suggestions),
+});
+
+export const searchTrendingSchema = z.object({
+  window: z.enum(Object.keys(SEARCH_TRENDING_WINDOWS) as [string, ...string[]]).default('week'),
+  limit: z.coerce.number().int().min(1).max(50).default(SEARCH_LIMITS.trendingTerms),
+});
+
+export const searchHistoryQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(50).default(SEARCH_LIMITS.history),
+});
+
+/** One weight per signal; 0 switches a signal off without deleting the row. */
+export const searchRankingSchema = z.object({
+  title: z.number().min(0).max(1000),
+  description: z.number().min(0).max(1000),
+  tags: z.number().min(0).max(1000),
+  author: z.number().min(0).max(1000),
+  popularity: z.number().min(0).max(1000),
+  recency: z.number().min(0).max(1000),
+  completion: z.number().min(0).max(1000),
+});
+
+/** A synonym group: typing `term` also searches each expansion. */
+export const searchSynonymSchema = z.object({
+  term: z.string().trim().min(1).max(60),
+  expansion: z
+    .array(z.string().trim().min(1).max(60))
+    .min(1)
+    .max(SEARCH_LIMITS.expansionTerms),
+});
+
+export const searchSynonymUpdateSchema = searchSynonymSchema.partial();
+
+/* ---------------------------------------------------- Recommendations §29 */
+
+export const recommendationQuerySchema = z.object({
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(RECOMMENDATION_LIMITS.railSize)
+    .default(RECOMMENDATION_LIMITS.railSize),
+  /** CSV of rail ids; empty means every rail the admin left switched on. */
+  rails: z.string().trim().max(200).optional(),
+});
+
+/** Every rule is bounded, so a typo in the admin form cannot empty the shelves. */
+export const recommendationRulesSchema = z.object({
+  enabledRails: z
+    .array(z.enum(RECOMMENDATION_RAILS))
+    .min(1)
+    .max(RECOMMENDATION_RAILS.length)
+    .optional(),
+  historyWeight: z.number().int().min(0).max(100),
+  categoryWeight: z.number().int().min(0).max(100),
+  languageWeight: z.number().int().min(0).max(100),
+  trendingWeight: z.number().int().min(0).max(100),
+  newWriterBoost: z.number().int().min(0).max(100),
+  newWriterDays: z.number().int().min(1).max(365),
+  explorationPercent: z.number().int().min(0).max(50),
+  maxPerAuthor: z.number().int().min(1).max(5),
+  diversityPercent: z.number().int().min(0).max(100),
+  trendingWindowDays: z.number().int().min(1).max(90),
+});
+
+/** The admin fairness report looks back over a week by default. */
+export const recommendationInsightQuerySchema = z.object({
+  days: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(RECOMMENDATION_LIMITS.insightsDays)
+    .default(7),
+});
+
+/* ------------------------------------------------- user management §32 */
+
+/** The account list: search, role, and the derived status the row shows. */
+export const adminUserQuerySchema = z.object({
+  q: z.string().trim().max(120).optional(),
+  role: z.enum(ROLES).optional(),
+  status: z.enum(['ACTIVE', 'SUSPENDED', 'BANNED', 'DELETED']).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+/** A suspension always ends: that is what makes it different from a ban. */
+export const adminUserSuspendSchema = z.object({
+  reason: z.string().trim().min(3).max(200),
+  days: z.number().int().min(1).max(365).default(7),
+});
+
+/** A ban has no end date; only an explicit unban lifts it. */
+export const adminUserBanSchema = z.object({
+  reason: z.string().trim().min(3).max(200),
+});
+
+export const adminUserActivityQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(30),
 });

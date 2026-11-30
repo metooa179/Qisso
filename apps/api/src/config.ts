@@ -130,6 +130,20 @@ export const config = {
     resendApiKey: optional('RESEND_API_KEY'),
     from: optional('MAIL_FROM') ?? 'Qisso <no-reply@qisso.app>',
   },
+  /**
+   * PRD §28. With no URL the in-database ranker answers every query, which is
+   * the default and needs no extra service. Point OPENSEARCH_URL at a cluster
+   * and the story half of search is answered there instead, falling back to the
+   * database whenever the cluster is slow, down or misconfigured.
+   */
+  search: {
+    openSearchUrl: optional('OPENSEARCH_URL'),
+    openSearchIndex: optional('OPENSEARCH_INDEX') ?? 'qisso-stories',
+    openSearchUsername: optional('OPENSEARCH_USERNAME'),
+    openSearchPassword: optional('OPENSEARCH_PASSWORD'),
+    /** A search that waits longer than this is answered from the database. */
+    openSearchTimeoutMs: Number(process.env.OPENSEARCH_TIMEOUT_MS ?? 1500),
+  },
   payouts: {
     /** RazorpayX is the rail that actually moves money to a bank account. */
     razorpayx: {
@@ -231,6 +245,57 @@ export const config = {
   observability: {
     sentryDsn: optional('SENTRY_DSN'),
     alertWebhookUrl: optional('ALERT_WEBHOOK_URL'),
+    /**
+     * PRD §37.4: a collector that accepts newline-delimited JSON (Vector, Loki's
+     * push API, Logtail, Datadog's HTTP intake). Unset means stdout only, which is
+     * what a container runtime's own log driver already collects.
+     */
+    logShipUrl: optional('LOG_SHIP_URL'),
+    logShipToken: optional('LOG_SHIP_TOKEN'),
+    /** Bearer token for /metrics; unset leaves the endpoint open to the network. */
+    metricsToken: optional('METRICS_TOKEN'),
+  },
+  /**
+   * PRD §37.3: Redis carries the shared cache and the realtime fan-out, so two API
+   * nodes deliver an event to a socket held by either of them. Unset keeps both in
+   * process memory, which is correct for a single node and needs no extra service.
+   */
+  redis: {
+    url: optional('REDIS_URL'),
+    keyPrefix: optional('REDIS_KEY_PREFIX') ?? 'qisso:',
+    /** Default cache lifetime; callers may ask for less, never for more. */
+    ttlSeconds: Number(process.env.REDIS_TTL_SECONDS ?? 60),
+  },
+  /**
+   * PRD §37.3: media lives in S3-compatible object storage in production and on a
+   * mounted volume otherwise. S3_BUCKET alone is enough to switch drivers.
+   */
+  storage: {
+    driver: (optional('STORAGE_DRIVER') ?? (optional('S3_BUCKET') ? 's3' : 'disk')).toLowerCase() as
+      | 'disk'
+      | 's3',
+    bucket: optional('S3_BUCKET'),
+    region: optional('S3_REGION') ?? 'auto',
+    endpoint: optional('S3_ENDPOINT'),
+    accessKeyId: optional('S3_ACCESS_KEY_ID'),
+    secretAccessKey: optional('S3_SECRET_ACCESS_KEY'),
+    /** CDN origin in front of the bucket; when set, media URLs point straight at it. */
+    publicUrl: optional('S3_PUBLIC_URL'),
+    /** MinIO and most self-hosted gateways need path-style addressing. */
+    forcePathStyle: flag('S3_FORCE_PATH_STYLE', true),
+  },
+  /**
+   * PRD §37.2: background work runs through a durable queue instead of timers, so
+   * a restart or a second node never runs a sweep twice.
+   */
+  jobs: {
+    pollMs: Number(process.env.JOBS_POLL_MS ?? 15_000),
+    /** Run the worker inside the API process; false means `npm run worker`. */
+    inline: flag('JOBS_INLINE', true),
+    batch: Number(process.env.JOBS_BATCH ?? 5),
+    maxAttempts: Number(process.env.JOBS_MAX_ATTEMPTS ?? 5),
+    /** A claim older than this is assumed dead and handed back to the queue. */
+    leaseMs: Number(process.env.JOBS_LEASE_MS ?? 5 * 60 * 1000),
   },
   /** Media root. Point it at a mounted volume (or an S3 sync target) in production. */
   uploadsDir: optional('UPLOADS_DIR'),

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { generateKeyPairSync, verify } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { config } from '../src/config.js';
-import { appleClientSecret, decodeAppleIdToken } from '../src/services/oauth.js';
+import { appleClientSecret, decodeAppleIdToken } from '../src/modules/auth/oauth.js';
 import { makeApp, resetDb } from './helpers.js';
 import { prisma } from '../src/lib/db.js';
 

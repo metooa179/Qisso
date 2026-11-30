@@ -1,5 +1,6 @@
 import type {
   AdminCapability,
+  AdminUserStatus,
   CategorySlug,
   ChapterFeedbackKind,
   ChapterStatus,
@@ -15,7 +16,14 @@ import type {
   PaymentProvider,
   ProfileVisibility,
   RefundRequestStatus,
+  RecommendationRailId,
+  RecommendationReason,
+  RecommendationRuleValues,
+  ReportReason,
+  ReportStatus,
+  ReportTarget,
   Role,
+  SearchRankingWeights,
   StoryStatus,
   TickTier,
   UnlockMethod,
@@ -910,11 +918,15 @@ export interface AdminOverview {
 
 export interface AdminUserRow {
   id: string;
+  /** Masked unless the viewer holds the PII capability. */
   email: string;
   displayName: string;
   role: string;
   locale: string;
   banned: boolean;
+  status: AdminUserStatus;
+  /** False when email and phone came back masked. */
+  piiVisible: boolean;
   verified: boolean;
   verifiedTier?: TickTier | null;
   coins: number;
@@ -1030,23 +1042,62 @@ export interface TdsSummary {
 
 export interface AdminReportRow {
   id: string;
-  targetType: string;
+  targetType: ReportTarget;
   targetId: string;
-  reason: string;
+  reason: ReportReason;
   details: string | null;
-  status: string;
+  status: ReportStatus;
   adminNote: string | null;
   createdAt: string;
+  resolvedAt: string | null;
   reporter: { id: string; displayName: string };
   /** Enough of the reported thing to judge it without leaving the queue. */
-  targetPreview: AdminTargetPreview | null;
+  targetPreview: ReportTargetPreview;
+  /** How many reports this same target has collected, so one loud item is visible. */
+  targetReportCount: number;
 }
 
-export interface AdminTargetPreview {
-  kind: 'STORY' | 'CHAPTER' | 'COMMENT' | 'USER' | 'MISSING';
+export interface ReportTargetPreview {
+  kind: ReportTarget | 'MISSING';
   title: string;
   excerpt: string | null;
   href: string | null;
+  /** Who owns the target, so a reviewer knows whose account an action lands on. */
+  author: { id: string; displayName: string } | null;
+}
+
+export interface AdminReportDetail extends AdminReportRow {
+  reviewedBy: { id: string; displayName: string } | null;
+  reviewedAt: string | null;
+  /** Every other report on the same target, newest first. */
+  history: Array<{
+    id: string;
+    reason: ReportReason;
+    status: ReportStatus;
+    details: string | null;
+    createdAt: string;
+    reporter: { id: string; displayName: string };
+  }>;
+}
+
+export interface AdminReportSummary {
+  counts: Record<ReportStatus, number>;
+  byReason: Array<{ reason: ReportReason; count: number }>;
+  /** Age of the oldest report still waiting, in hours — the grievance clock. */
+  oldestOpenHours: number | null;
+}
+
+/** The reporter's own view: the outcome, never the moderator's notes. */
+export interface MyReportRow {
+  id: string;
+  targetType: ReportTarget;
+  targetId: string;
+  reason: ReportReason;
+  details: string | null;
+  status: ReportStatus;
+  createdAt: string;
+  resolvedAt: string | null;
+  targetPreview: ReportTargetPreview;
 }
 
 /** One line of an account's coin history, joined for the support drawer. */
@@ -1070,6 +1121,31 @@ export interface AdminAuditRow {
 }
 
 /** Everything support needs about one account, on a single call. */
+export interface AdminUserReportRow {
+  id: string;
+  targetType: ReportTarget;
+  targetId: string;
+  reason: ReportReason;
+  details: string | null;
+  status: ReportStatus;
+  adminNote: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+  reporter: { id: string; displayName: string };
+}
+
+export interface AdminUserActivityRow {
+  id: string;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  metadata: unknown;
+  createdAt: string;
+  actor: { id: string; displayName: string; role: string } | null;
+  /** ACTOR when the user did it; TARGET when an admin did it to the account. */
+  side: 'ACTOR' | 'TARGET';
+}
+
 export interface AdminUserDetail {
   user: AdminUserRow & {
     phone: string | null;
@@ -1659,4 +1735,391 @@ export interface PhoneAuthChallenge {
   /** Present outside production so the code can be shown in the UI. */
   devCode: string | null;
   expiresInSeconds: number;
+}
+
+/* ---------------------------------------------------------------- Search §28 */
+
+/** A story in a result list: the summary plus why it matched and its score. */
+export interface SearchStoryHit {
+  story: StorySummary;
+  /** 0–100, relative to the best hit in the same response. */
+  score: number;
+  /** Which field carried the match, so the UI can explain it. */
+  matchedOn: 'title' | 'tags' | 'description' | 'author';
+  /** The synonym or token that matched, when it differs from what was typed. */
+  matchedTerm?: string;
+  /** The typed word whose synonym produced the match, e.g. "कथा" for "कहानी". */
+  matchedVia?: string;
+}
+
+export interface SearchPersonHit {
+  id: string;
+  displayName: string;
+  username: string | null;
+  avatarUrl: string | null;
+  verified: boolean;
+  role: Role;
+  /** Writers carry their published count and followers; readers get zeroes. */
+  storyCount: number;
+  followerCount: number;
+  /** 0–100, relative to the best hit in the same response. */
+  score: number;
+}
+
+export interface SearchCategoryHit {
+  slug: CategorySlug;
+  label: string;
+  english: string;
+  group: string;
+  storyCount: number;
+  score: number;
+}
+
+export interface SearchTagHit {
+  tag: string;
+  storyCount: number;
+  score: number;
+}
+
+/** One group in the global response; `total` counts matches, not the page. */
+export interface SearchGroup<T> {
+  items: T[];
+  total: number;
+}
+
+export interface SearchResponse {
+  query: string;
+  /** Tokens actually searched, after normalisation and synonym expansion. */
+  terms: string[];
+  language: LanguageCode | null;
+  /** Which engine answered: the in-database ranker or an external cluster. */
+  engine: 'sql' | 'opensearch';
+  /** Milliseconds spent ranking; shown in the admin insights panel. */
+  took: number;
+  stories: SearchGroup<SearchStoryHit>;
+  writers: SearchGroup<SearchPersonHit>;
+  users: SearchGroup<SearchPersonHit>;
+  categories: SearchGroup<SearchCategoryHit>;
+  tags: SearchGroup<SearchTagHit>;
+}
+
+export interface SearchStoryPage {
+  items: SearchStoryHit[];
+  nextCursor: string | null;
+  terms: string[];
+  engine: 'sql' | 'opensearch';
+  total: number;
+}
+
+export interface SearchSuggestion {
+  /** What the client inserts when the row is picked. */
+  text: string;
+  /** Where it came from, so a suggestion can be drawn differently. */
+  kind: 'history' | 'story' | 'writer' | 'category' | 'tag' | 'trending';
+  /** Deep link for rows that point at one thing; absent for plain queries. */
+  href?: string;
+}
+
+export interface SearchTrendingTerm {
+  query: string;
+  count: number;
+}
+
+export interface SearchHistoryEntry {
+  id: string;
+  query: string;
+  hits: number;
+  searchedAt: string;
+}
+
+export interface SearchRankingView extends SearchRankingWeights {
+  updatedAt: string;
+  /** True when an admin has saved weights; false means the defaults are live. */
+  customised: boolean;
+}
+
+export interface SearchSynonymView {
+  id: string;
+  term: string;
+  expansion: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SearchInsights {
+  /** Searches in the last seven days, signed-in and anonymous. */
+  searches: number;
+  /** How many of those found nothing — the ranking work queue. */
+  empty: number;
+  topQueries: SearchTrendingTerm[];
+  emptyQueries: SearchTrendingTerm[];
+  engine: 'sql' | 'opensearch';
+}
+
+/* ---------------------------------------------------- Recommendations §29 */
+
+/** A story on a recommendation rail, with the reason the reader can see. */
+export interface RecommendedStory {
+  story: StorySummary;
+  reason: RecommendationReason;
+  /** 0-100 within its rail, so the client can draw a match bar. */
+  score: number;
+  /** True while the writer is still inside the new-writer window. */
+  newWriter: boolean;
+}
+
+export interface RecommendationRailView {
+  id: RecommendationRailId;
+  items: RecommendedStory[];
+}
+
+export interface RecommendationFeedView {
+  /** True when history, follows or language preferences shaped the rails. */
+  personalised: boolean;
+  rails: RecommendationRailView[];
+  /** Rails the admin switched off, so the client can say why one is missing. */
+  disabledRails: RecommendationRailId[];
+  generatedAt: string;
+}
+
+/** `GET /admin/recommendations/rules` — the live rule row, or the defaults. */
+export interface RecommendationRuleView extends RecommendationRuleValues {
+  enabledRails: RecommendationRailId[];
+  updatedAt: string | null;
+  /** Null until an admin saves for the first time. */
+  updatedByName: string | null;
+}
+
+export interface RecommendationRailInsight {
+  rail: RecommendationRailId;
+  impressions: number;
+  readers: number;
+  authors: number;
+  /** 0-1 share of this rail's impressions that went to a new writer. */
+  newWriterShare: number;
+}
+
+export interface RecommendationInsights {
+  days: number;
+  impressions: number;
+  readers: number;
+  authors: number;
+  /** 0-1 share of all impressions that went to a new writer. */
+  newWriterShare: number;
+  /** Distinct authors over distinct stories: 1 means no author repeated. */
+  diversity: number;
+  rails: RecommendationRailInsight[];
+}
+
+/* ------------------------------------------------------- platform analytics §36 */
+
+/** The window every number on the board was counted over. */
+export interface AnalyticsRange {
+  /** ISO date, inclusive, at 00:00 UTC. */
+  from: string;
+  /** ISO date, exclusive, at 00:00 UTC: the midnight after the last day counted. */
+  to: string;
+  days: number;
+  preset: boolean;
+}
+
+/** One column of the daily chart. Every series shares the same days. */
+export interface AnalyticsDayPoint {
+  day: string;
+  newUsers: number;
+  activeUsers: number;
+  reads: number;
+  seconds: number;
+  messages: number;
+  calls: number;
+  coinSalesPaise: number;
+  adsPaise: number;
+}
+
+export interface AnalyticsUsers {
+  total: number;
+  readers: number;
+  writers: number;
+  banned: number;
+  newInRange: number;
+  /** Distinct accounts that did anything yesterday: read, wrote, paid, chatted or called. */
+  dau: number;
+  /** Distinct accounts active in the last 30 days of the range. */
+  mau: number;
+  verified: number;
+  /** mau / total, 0-100. */
+  stickiness: number;
+}
+
+export interface AnalyticsContent {
+  stories: number;
+  publishedStories: number;
+  newStories: number;
+  chapters: number;
+  publishedChapters: number;
+  newChapters: number;
+  words: number;
+  translations: number;
+}
+
+export interface AnalyticsReading {
+  /**
+   * Chapter opens inside the range, one per reader per chapter: the history row is
+   * unique, so a reader who reopens the same chapter is counted once.
+   */
+  reads: number;
+  /** All-time opens, as the story counters recorded them. */
+  lifetimeReads: number;
+  uniqueReaders: number;
+  seconds: number;
+  averageSeconds: number;
+  /** Readers who reached 90% of the story they were on, as a share of those who started. */
+  completionRate: number;
+  completedStories: number;
+  startedStories: number;
+  /** 0-100 average position inside the chapter at the last heartbeat. */
+  averagePercent: number;
+}
+
+export interface AnalyticsPopularRow {
+  key: string;
+  stories: number;
+  reads: number;
+  /** Share of in-range reads, 0-100. */
+  share: number;
+}
+
+export interface AnalyticsWriters {
+  total: number;
+  newInRange: number;
+  /** Wrote at least one chapter inside the range. */
+  active: number;
+  /** Published their first story inside the range. */
+  debuts: number;
+  /** Average days between a writer's first and latest publication, in range. */
+  averageDaysToSecond: number;
+}
+
+export interface AnalyticsEngagement {
+  comments: number;
+  likes: number;
+  shares: number;
+  saves: number;
+  bookmarks: number;
+  feedback: number;
+  gifts: number;
+  giftCoins: number;
+  unlocks: number;
+  unlockCoins: number;
+  /** Events per active reader in the range. */
+  perReader: number;
+}
+
+export interface AnalyticsRevenue {
+  /** Coin pack sales: money actually collected. */
+  coinSales: { paise: number; coins: number; orders: number };
+  /** Premium chapter unlocks, in coins (the platform's own currency). */
+  premium: { coins: number; unlocks: number };
+  /** Membership renewals started inside the range. */
+  subscription: { paise: number; count: number; byTier: Array<{ tier: string; count: number; paise: number }> };
+  advertising: { paise: number; impressions: number; clicks: number; fillRateBp: number };
+  /** Everything the platform collected, in paise. */
+  totalPaise: number;
+  /** Writer side of the same period. */
+  authorCoins: number;
+  platformCoins: number;
+  refundedPaise: number;
+}
+
+export interface AnalyticsPayouts {
+  requested: number;
+  processing: number;
+  paid: number;
+  rejected: number;
+  grossCoins: number;
+  tdsCoins: number;
+  netCoins: number;
+  /** Money still owed to writers at the end of the range. */
+  pendingCoins: number;
+  paidInRangeCoins: number;
+}
+
+export interface AnalyticsAiUsage {
+  /** Machine translations written inside the range. */
+  translations: number;
+  stories: number;
+  chapters: number;
+  failed: number;
+  /** Share that came back READY, 0-100. */
+  successRate: number;
+  byProvider: Array<{ provider: string; count: number }>;
+  byLocale: Array<{ locale: string; count: number }>;
+}
+
+export interface AnalyticsCalls {
+  total: number;
+  audio: number;
+  video: number;
+  answered: number;
+  missed: number;
+  declined: number;
+  /** Share that were picked up, 0-100. */
+  answerRate: number;
+  minutes: number;
+  averageSeconds: number;
+  uniqueCallers: number;
+}
+
+export interface AnalyticsMessages {
+  total: number;
+  /** Rooms with at least one message in range. */
+  activeRooms: number;
+  direct: number;
+  group: number;
+  senders: number;
+  /** Average messages per active room. */
+  perRoom: number;
+  /** Messages removed by an admin or the author in range. */
+  removed: number;
+}
+
+/**
+ * §37.2: queue health for whoever is on call. `recentFailures` is capped by the
+ * server at ten rows — enough to recognise a pattern, not a log dump.
+ */
+export interface AdminJobFailure {
+  id: string;
+  kind: string;
+  attempts: number;
+  lastError: string | null;
+  updatedAt: string;
+}
+
+export interface AdminJobsView {
+  pending: number;
+  running: number;
+  failed: number;
+  doneLastDay: number;
+  oldestPendingAt: string | null;
+  kinds: string[];
+  recentFailures: AdminJobFailure[];
+}
+
+/** The whole board in one response: every card reads from the same range. */
+export interface AdminAnalyticsView {
+  range: AnalyticsRange;
+  users: AnalyticsUsers;
+  content: AnalyticsContent;
+  reading: AnalyticsReading;
+  categories: AnalyticsPopularRow[];
+  languages: AnalyticsPopularRow[];
+  writers: AnalyticsWriters;
+  engagement: AnalyticsEngagement;
+  revenue: AnalyticsRevenue;
+  payouts: AnalyticsPayouts;
+  ai: AnalyticsAiUsage;
+  calls: AnalyticsCalls;
+  messages: AnalyticsMessages;
+  series: AnalyticsDayPoint[];
+  generatedAt: string;
 }

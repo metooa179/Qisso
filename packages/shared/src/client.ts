@@ -6,6 +6,20 @@ import type {
   LibraryItemView,
   ReadingHistoryEntry,
   ReadingListView,
+  SearchCategoryHit,
+  SearchHistoryEntry,
+  SearchInsights,
+  SearchPersonHit,
+  SearchRankingView,
+  SearchResponse,
+  SearchStoryPage,
+  RecommendationFeedView,
+  RecommendationInsights,
+  RecommendationRuleView,
+  SearchSuggestion,
+  SearchSynonymView,
+  SearchTagHit,
+  SearchTrendingTerm,
   ReadingListSummary,
   ReaderPolicy,
   FollowRequestView,
@@ -43,10 +57,16 @@ import type {
   AdminPayoutRow,
   AdminKycRow,
   AdminModerationRow,
+  AdminReportDetail,
+  AdminAnalyticsView,
+  AdminJobsView,
   AdminReportRow,
+  AdminReportSummary,
   AdminStoryRow,
   AdminUserRow,
+  AdminUserActivityRow,
   AdminUserDetail,
+  AdminUserReportRow,
   AdminAuditRow,
   AdminCommentRow,
   AdminChatRow,
@@ -99,6 +119,7 @@ import type {
   WriterRevenueBreakdown,
   WriterStory,
   TdsSummary,
+  MyReportRow,
   SupportReply,
   WalletSnapshot,
 } from './types.js';
@@ -106,6 +127,11 @@ import type {
   ChapterFeedbackKind,
   HomeSectionId,
   PaymentOrderStatus,
+  RecommendationRailId,
+  RecommendationRuleValues,
+  ReportReason,
+  ReportStatus,
+  ReportTarget,
   StorePlatform,
   UnlockMethod,
 } from './constants.js';
@@ -210,7 +236,9 @@ export class QissoClient {
   private rotating: Promise<AuthSession | null> | null = null;
 
   constructor(private readonly options: QissoClientOptions) {
-    this.baseUrl = options.baseUrl.replace(/\/$/, '');
+    // PRD §40: every client speaks to the canonical `/api/v1` surface. The API also
+    // answers `/v1` and the bare paths, so an app shipped before this change keeps working.
+    this.baseUrl = `${options.baseUrl.replace(/\/$/, '')}/api/v1`;
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
   }
 
@@ -422,7 +450,10 @@ export class QissoClient {
   }
 
   /** Reading position plus how far into the chapter the reader got. */
-  saveProgress(storyId: string, input: { chapterId: string; percent?: number }) {
+  saveProgress(
+    storyId: string,
+    input: { chapterId: string; percent?: number; seconds?: number },
+  ) {
     return this.request<{ saved: boolean; percent: number }>(
       'POST',
       `/stories/${storyId}/progress`,
@@ -742,7 +773,7 @@ export class QissoClient {
   }
 
   /** Reports a profile to moderation; the same queue as stories and comments. */
-  reportProfile(userId: string, reason: string, details?: string) {
+  reportProfile(userId: string, reason: ReportReason, details?: string) {
     return this.report({ targetType: 'USER', targetId: userId, reason, details });
   }
 
@@ -1251,6 +1282,16 @@ export class QissoClient {
     });
   }
 
+  /** PRD §41 typing indicator; `false` clears the bubble when the box empties. */
+  setTyping(roomId: string, typing = true) {
+    return this.request<{ ok: boolean }>('POST', `/chat/rooms/${roomId}/typing`, { typing });
+  }
+
+  /** Opening a room marks it read and tells the other side over the socket. */
+  markRoomRead(roomId: string) {
+    return this.request<{ readAt: string }>('POST', `/chat/rooms/${roomId}/read`);
+  }
+
   sendChatMessage(roomId: string, body: string, media?: { url: string; type: 'IMAGE' | 'VIDEO' }) {
     return this.request<ChatMessageView>('POST', `/chat/rooms/${roomId}/messages`, {
       body,
@@ -1422,7 +1463,7 @@ export class QissoClient {
     });
   }
 
-  reportRoom(roomId: string, input: { reason: 'ABUSE' | 'SPAM' | 'ADULT' | 'OTHER'; details?: string }) {
+  reportRoom(roomId: string, input: { reason: ReportReason; details?: string }) {
     return this.request<{ id: string; status: string }>(
       'POST',
       `/chat/rooms/${roomId}/report`,
@@ -1537,8 +1578,39 @@ export class QissoClient {
     return this.request<AdminOverview>('GET', '/admin/overview');
   }
 
-  adminUsers(query: { q?: string; role?: string } = {}) {
+  adminUsers(
+    query: { q?: string; role?: string; status?: string; limit?: number } = {},
+  ) {
     return this.request<AdminUserRow[]>('GET', '/admin/users', undefined, query);
+  }
+
+  /** A dated block: the account comes back on its own when the days run out. */
+  suspendUser(id: string, input: { reason: string; days?: number }) {
+    return this.request<AdminUserRow>('POST', `/admin/users/${id}/suspend`, input);
+  }
+
+  /** An undated block: only an unban lifts it. */
+  banUser(id: string, input: { reason: string }) {
+    return this.request<AdminUserRow>('POST', `/admin/users/${id}/ban`, input);
+  }
+
+  unbanUser(id: string) {
+    return this.request<AdminUserRow>('POST', `/admin/users/${id}/unban`);
+  }
+
+  /** Reports filed against this account, newest first. */
+  adminUserReports(id: string) {
+    return this.request<AdminUserReportRow[]>('GET', `/admin/users/${id}/reports`);
+  }
+
+  /** Everything the account did, and everything admins did to it. */
+  adminUserActivity(id: string, query: { limit?: number } = {}) {
+    return this.request<AdminUserActivityRow[]>(
+      'GET',
+      `/admin/users/${id}/activity`,
+      undefined,
+      query,
+    );
   }
 
   adminUpdateUser(
@@ -1852,18 +1924,171 @@ export class QissoClient {
     );
   }
 
-  adminReports(status = 'OPEN') {
-    return this.request<AdminReportRow[]>('GET', '/admin/reports', undefined, { status });
+  report(input: { targetType: ReportTarget; targetId: string; reason: ReportReason; details?: string }) {
+    return this.request<{ id: string; status: ReportStatus }>('POST', '/reports', input);
   }
 
-  adminResolveReport(id: string, action: 'DISMISS' | 'HIDE_TARGET' | 'BAN_AUTHOR') {
-    return this.request<{ id: string; status: string }>('PATCH', `/admin/reports/${id}`, {
-      action,
-    });
+  reportStory(storyId: string, reason: ReportReason, details?: string) {
+    return this.report({ targetType: 'STORY', targetId: storyId, reason, details });
   }
 
-  report(input: { targetType: string; targetId: string; reason: string; details?: string }) {
-    return this.request<{ id: string; status: string }>('POST', '/reports', input);
+  reportChapter(chapterId: string, reason: ReportReason, details?: string) {
+    return this.report({ targetType: 'CHAPTER', targetId: chapterId, reason, details });
+  }
+
+  reportComment(commentId: string, reason: ReportReason, details?: string) {
+    return this.report({ targetType: 'COMMENT', targetId: commentId, reason, details });
+  }
+
+  reportPost(postId: string, reason: ReportReason, details?: string) {
+    return this.report({ targetType: 'POST', targetId: postId, reason, details });
+  }
+
+  reportMessage(messageId: string, reason: ReportReason, details?: string) {
+    return this.report({ targetType: 'MESSAGE', targetId: messageId, reason, details });
+  }
+
+  /** The reporter's own list, so "report sent" is not the last word they hear. */
+  myReports(params: { status?: ReportStatus; limit?: number } = {}) {
+    return this.request<MyReportRow[]>('GET', '/me/reports', undefined, params);
+  }
+
+  adminReports(
+    params: { status?: ReportStatus; targetType?: ReportTarget; reason?: ReportReason; limit?: number } = {},
+  ) {
+    return this.request<AdminReportRow[]>('GET', '/admin/reports', undefined, params);
+  }
+
+  adminReport(id: string) {
+    return this.request<AdminReportDetail>('GET', `/admin/reports/${id}`);
+  }
+
+  /** §36: one board, one window. Every card is counted over the same range. */
+  adminAnalytics(params: { days?: number; from?: string; to?: string } = {}) {
+    return this.request<AdminAnalyticsView>('GET', '/admin/analytics', undefined, params);
+  }
+
+  /** §37.2: queue depth, the oldest waiting row and the last failures. */
+  adminJobs() {
+    return this.request<AdminJobsView>('GET', '/admin/jobs');
+  }
+
+  /** Puts a failed job back in the queue; only FAILED rows can be retried. */
+  adminJobRetry(id: string) {
+    return this.request<{ requeued: boolean }>('POST', `/admin/jobs/${id}/retry`);
+  }
+
+  /** Drains whatever is due right now — used to prove a deploy wired the worker. */
+  adminJobsRun() {
+    return this.request<{ ran: number; failed: number; requeued: number }>('POST', '/admin/jobs/run');
+  }
+
+  adminReportSummary() {
+    return this.request<AdminReportSummary>('GET', '/admin/reports/summary');
+  }
+
+  adminReportAction(
+    id: string,
+    input: { action: 'CLAIM' | 'RESOLVE' | 'REJECT'; note?: string; hideTarget?: boolean; banAuthor?: boolean },
+  ) {
+    return this.request<{ id: string; status: ReportStatus }>('PATCH', `/admin/reports/${id}`, input);
+  }
+
+  /* ------------------------------------------------------------- Search §28 */
+
+  /** Global search: every collection in one call. `types` narrows the groups. */
+  search(params: { q: string; types?: string; language?: string; limit?: number }) {
+    return this.request<SearchResponse>('GET', '/search', undefined, params);
+  }
+
+  searchStories(params: { q: string; language?: string; cursor?: string; limit?: number }) {
+    return this.request<SearchStoryPage>('GET', '/search/stories', undefined, params);
+  }
+
+  searchPeople(params: { q: string; kind: 'writer' | 'user'; limit?: number }) {
+    return this.request<SearchPersonHit[]>('GET', '/search/people', undefined, params);
+  }
+
+  searchCategories(params: { q: string; limit?: number }) {
+    return this.request<SearchCategoryHit[]>('GET', '/search/categories', undefined, params);
+  }
+
+  searchTags(params: { q: string; limit?: number }) {
+    return this.request<SearchTagHit[]>('GET', '/search/tags', undefined, params);
+  }
+
+  searchSuggestions(params: { q: string; language?: string; limit?: number }) {
+    return this.request<SearchSuggestion[]>('GET', '/search/suggestions', undefined, params);
+  }
+
+  searchTrending(params: { window?: 'day' | 'week' | 'month'; limit?: number } = {}) {
+    return this.request<SearchTrendingTerm[]>('GET', '/search/trending', undefined, params);
+  }
+
+  searchHistory(limit = 20) {
+    return this.request<SearchHistoryEntry[]>('GET', '/me/search-history', undefined, { limit });
+  }
+
+  deleteSearchHistory(id: string) {
+    return this.request<{ removed: number }>('DELETE', `/me/search-history/${id}`);
+  }
+
+  clearSearchHistory() {
+    return this.request<{ removed: number }>('DELETE', '/me/search-history');
+  }
+
+  adminSearchRanking() {
+    return this.request<SearchRankingView>('GET', '/admin/search/ranking');
+  }
+
+  updateAdminSearchRanking(weights: Partial<Record<string, number>>) {
+    return this.request<SearchRankingView>('PATCH', '/admin/search/ranking', weights);
+  }
+
+  adminSearchSynonyms() {
+    return this.request<SearchSynonymView[]>('GET', '/admin/search/synonyms');
+  }
+
+  createAdminSearchSynonym(input: { term: string; expansion: string[] }) {
+    return this.request<SearchSynonymView>('POST', '/admin/search/synonyms', input);
+  }
+
+  updateAdminSearchSynonym(id: string, input: { term?: string; expansion?: string[] }) {
+    return this.request<SearchSynonymView>('PATCH', `/admin/search/synonyms/${id}`, input);
+  }
+
+  deleteAdminSearchSynonym(id: string) {
+    return this.request<{ removed: boolean }>('DELETE', `/admin/search/synonyms/${id}`);
+  }
+
+  adminSearchInsights() {
+    return this.request<SearchInsights>('GET', '/admin/search/insights');
+  }
+
+  /* ---------------------------------------------------- Recommendations §29 */
+
+  /** Every rail in one call; `rails` narrows to a CSV of rail ids. */
+  recommendations(params: { limit?: number; rails?: string } = {}) {
+    return this.request<RecommendationFeedView>('GET', '/recommendations', undefined, params);
+  }
+
+  adminRecommendationRules() {
+    return this.request<RecommendationRuleView>('GET', '/admin/recommendations/rules');
+  }
+
+  updateAdminRecommendationRules(
+    input: Partial<RecommendationRuleValues> & { enabledRails?: RecommendationRailId[] },
+  ) {
+    return this.request<RecommendationRuleView>('PATCH', '/admin/recommendations/rules', input);
+  }
+
+  adminRecommendationInsights(params: { days?: number } = {}) {
+    return this.request<RecommendationInsights>(
+      'GET',
+      '/admin/recommendations/insights',
+      undefined,
+      params,
+    );
   }
 }
 

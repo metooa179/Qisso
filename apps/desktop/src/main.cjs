@@ -90,6 +90,21 @@ function buildMenu() {
         },
       ],
     },
+    {
+      label: 'खोज',
+      submenu: [
+        {
+          label: 'कहानी, लेखक या टैग खोजें',
+          accelerator: 'CmdOrCtrl+F',
+          click: () => {
+            const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+            window?.webContents.executeJavaScript(
+              "window.dispatchEvent(new CustomEvent('qisso:open-search'))",
+            );
+          },
+        },
+      ],
+    },
     { role: 'editMenu', label: 'संपादन' },
     { role: 'viewMenu', label: 'दृश्य' },
     {

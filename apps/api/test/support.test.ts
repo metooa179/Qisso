@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { BOT_LOCALES, MEMBERSHIP_PLANS } from '@qisso/shared';
 import { prisma } from '../src/lib/db.js';
-import { BOT_SCRIPTS } from '../src/services/supportCopy.js';
+import { BOT_SCRIPTS } from '../src/modules/meera-ai/supportCopy.js';
 import { makeApp } from './helpers.js';
 
 let app: FastifyInstance;

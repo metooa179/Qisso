@@ -9,6 +9,7 @@ import type {
 import { Icon } from '../components/Icon';
 import { Avatar, Spinner } from '../components/UI';
 import { VerifiedBadge } from '../components/VerifiedBadge';
+import { ReportButton, ReportDialog } from '../components/ReportDialog';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useCall } from '../lib/call';
@@ -22,15 +23,8 @@ const MUTE_CHOICES = [
   { minutes: 10_080, key: 'groupMuteWeek' as const },
 ];
 
-const REPORT_REASONS = [
-  { value: 'ABUSE', key: 'reportReasonAbuse' },
-  { value: 'SPAM', key: 'reportReasonSpam' },
-  { value: 'ADULT', key: 'reportReasonAdult' },
-  { value: 'OTHER', key: 'reportReasonOther' },
-] as const;
-
 /** Group management lives in one drawer so the thread stays the main thing. */
-type Panel = 'members' | 'invite' | 'report' | null;
+type Panel = 'members' | 'invite' | null;
 
 export function Chat() {
   const { t } = usePrefs();
@@ -39,16 +33,19 @@ export function Chat() {
   const [room, setRoom] = useState<ChatRoomView | null>(null);
   const [messages, setMessages] = useState<ChatMessageView[]>([]);
   const [draft, setDraft] = useState('');
+  /** userId → name of whoever is typing right now; each entry clears itself. */
+  const [typingPeers, setTypingPeers] = useState<Record<string, string>>({});
+  const [peerReadAt, setPeerReadAt] = useState<string | null>(null);
+  const [deliveredIds, setDeliveredIds] = useState<Record<string, true>>({});
+  const typingSentAt = useRef(0);
+  const typingClear = useRef<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [members, setMembers] = useState<ChatRoomMemberView[] | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
   const [invite, setInvite] = useState<{ code: string; url: string; enabled: boolean } | null>(null);
-  const [report, setReport] = useState<{ reason: 'ABUSE' | 'SPAM' | 'ADULT' | 'OTHER'; details: string }>({
-    reason: 'ABUSE',
-    details: '',
-  });
+  const [reportRoom, setReportRoom] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showRules, setShowRules] = useState(false);
   const [contacts, setContacts] = useState<ChatContactView[]>([]);
@@ -94,6 +91,70 @@ export function Chat() {
     return off;
   }, [on, roomId]);
 
+  useEffect(() => {
+    const timers = new Map<string, number>();
+    const clearPeer = (userId: string) => {
+      setTypingPeers((current) => {
+        if (!(userId in current)) return current;
+        const next = { ...current };
+        delete next[userId];
+        return next;
+      });
+      const timer = timers.get(userId);
+      if (timer) window.clearTimeout(timer);
+      timers.delete(userId);
+    };
+
+    const offs = [
+      on('chat.typing', (event) => {
+        if (event.roomId !== roomId || typeof event.userId !== 'string') return;
+        const userId = event.userId;
+        if (event.typing === false) {
+          clearPeer(userId);
+          return;
+        }
+        setTypingPeers((current) => ({
+          ...current,
+          [userId]: typeof event.name === 'string' ? event.name : '',
+        }));
+        // A client that crashes mid-word must not leave the bubble up for ever.
+        const existing = timers.get(userId);
+        if (existing) window.clearTimeout(existing);
+        timers.set(
+          userId,
+          window.setTimeout(() => clearPeer(userId), 6_000),
+        );
+      }),
+      on('chat.read', (event) => {
+        if (event.roomId === roomId && typeof event.readAt === 'string') setPeerReadAt(event.readAt);
+      }),
+      on('chat.delivered', (event) => {
+        if (event.roomId !== roomId || typeof event.messageId !== 'string') return;
+        setDeliveredIds((current) => ({ ...current, [event.messageId as string]: true }));
+      }),
+    ];
+    return () => {
+      offs.forEach((off) => off());
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, [on, roomId]);
+
+  // A dropped socket reconnects on its own; the room refetches what it missed.
+  useEffect(
+    () =>
+      on('ready', () => {
+        setPeerReadAt(null);
+        void load();
+      }),
+    [on, load],
+  );
+
+  // Opening the room, or a message landing while it is open, is what "read" means.
+  useEffect(() => {
+    if (!room?.isMember) return;
+    void api.markRoomRead(roomId).catch(() => undefined);
+  }, [room?.isMember, roomId, messages.length]);
+
   // Mute, removal, promotion and suspension all change what the composer may do.
   useEffect(() => {
     const refresh = (event: RealtimeEvent) => {
@@ -127,6 +188,32 @@ export function Chat() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ block: 'end' });
   }, [messages.length]);
+
+  const isRead = (message: { createdAt: string }) =>
+    Boolean(peerReadAt && peerReadAt >= message.createdAt);
+
+  /** A tick only appears once the other side actually had a socket open. */
+  const showReceipt = (message: { id: string; createdAt: string }) =>
+    Boolean(deliveredIds[message.id]) || isRead(message);
+
+  const receiptLabel = (message: { createdAt: string }) =>
+    isRead(message) ? t('messageRead') : t('messageDelivered');
+
+  /** One frame every four seconds while someone types; a pause clears the bubble. */
+  function announceTyping(value: string) {
+    setDraft(value);
+    if (suspended || muted) return;
+    const now = Date.now();
+    if (value.trim() && now - typingSentAt.current > 4_000) {
+      typingSentAt.current = now;
+      void api.setTyping(roomId, true).catch(() => undefined);
+    }
+    if (typingClear.current) window.clearTimeout(typingClear.current);
+    typingClear.current = window.setTimeout(() => {
+      typingSentAt.current = 0;
+      void api.setTyping(roomId, false).catch(() => undefined);
+    }, 3_000);
+  }
 
   async function send(media?: { url: string; type: 'IMAGE' | 'VIDEO' }) {
     const body = draft.trim();
@@ -246,24 +333,6 @@ export function Chat() {
     }
   }
 
-  async function sendReport() {
-    setBusy(true);
-    setError('');
-    try {
-      await api.reportRoom(roomId, {
-        reason: report.reason,
-        ...(report.details.trim() ? { details: report.details.trim() } : {}),
-      });
-      setNotice(t('groupReportSent'));
-      setPanel(null);
-      setReport({ reason: 'ABUSE', details: '' });
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function leaveGroup() {
     if (!window.confirm(t('groupLeave'))) return;
     setBusy(true);
@@ -364,7 +433,7 @@ export function Chat() {
         )}
         {isGroup && room.isMember && (
           <button
-            onClick={() => void openPanel('report')}
+            onClick={() => setReportRoom(true)}
             className="btn-quiet px-2 py-1 text-[11px] text-coral-400"
           >
             {t('groupReport')}
@@ -614,46 +683,12 @@ export function Chat() {
         </div>
       )}
 
-      {panel === 'report' && (
-        <div className="card m-4 p-4">
-          <div className="flex items-center justify-between">
-            <p className="text-sm font-semibold text-ink-900">{t('groupReport')}</p>
-            <button onClick={() => setPanel(null)} className="btn-quiet px-2 text-xs">
-              {t('close')}
-            </button>
-          </div>
-          <p className="mt-2 text-[11px] text-ink-500">{t('groupReportReason')}</p>
-          <div className="mt-1 flex flex-wrap gap-1.5">
-            {REPORT_REASONS.map((option) => (
-              <button
-                key={option.value}
-                onClick={() => setReport((current) => ({ ...current, reason: option.value }))}
-                className={`rounded-full px-3 py-1 text-[11px] ${
-                  report.reason === option.value
-                    ? 'bg-saffron-500 text-night-950'
-                    : 'bg-ink-200 text-ink-700'
-                }`}
-              >
-                {t(option.key)}
-              </button>
-            ))}
-          </div>
-          <textarea
-            value={report.details}
-            onChange={(event) => setReport((current) => ({ ...current, details: event.target.value }))}
-            placeholder={t('groupReportDetails')}
-            maxLength={500}
-            className="field mt-2 min-h-20 text-[12px]"
-          />
-          <button
-            disabled={busy}
-            onClick={() => void sendReport()}
-            className="btn-primary mt-2 px-3 py-1.5 text-[11px]"
-          >
-            {t('groupReport')}
-          </button>
-        </div>
-      )}
+      <ReportDialog
+        open={reportRoom}
+        targetType="GROUP"
+        targetId={roomId}
+        onClose={() => setReportRoom(false)}
+      />
 
       {!room.canRead ? (
         <div className="card m-4 p-6 text-center">
@@ -730,6 +765,18 @@ export function Chat() {
                     className={`mt-0.5 flex items-center gap-1.5 text-[10px] text-ink-400 ${message.mine ? 'justify-end' : ''}`}
                   >
                     <span>{formatClock(message.createdAt)}</span>
+                    {message.mine && !message.deleted && showReceipt(message) && (
+                      <span className="text-[10px]" title={receiptLabel(message)}>
+                        {isRead(message) ? '✓✓' : '✓'}
+                      </span>
+                    )}
+                    {!message.mine && !message.deleted && (
+                      <ReportButton
+                        targetType="MESSAGE"
+                        targetId={message.id}
+                        className="opacity-0 transition group-hover:opacity-100"
+                      />
+                    )}
                     {(message.mine || room.isAdmin) && !message.deleted && (
                       <button
                         onClick={() => void remove(message.id)}
@@ -745,6 +792,17 @@ export function Chat() {
             ))}
             <div ref={bottomRef} />
           </div>
+
+          {Object.keys(typingPeers).length > 0 && (
+            <p className="pb-1 text-[11px] italic text-ink-400">
+              {(() => {
+                const names = Object.values(typingPeers).filter(Boolean);
+                return names.length > 0
+                  ? `${names.slice(0, 2).join(', ')} ${t('typingIndicator')}`
+                  : t('typingIndicator');
+              })()}
+            </p>
+          )}
 
           {error && <p className="pb-2 text-center text-xs text-coral-400">{error}</p>}
 
@@ -782,7 +840,7 @@ export function Chat() {
               )}
               <input
                 value={draft}
-                onChange={(event) => setDraft(event.target.value)}
+                onChange={(event) => announceTyping(event.target.value)}
                 disabled={suspended || muted}
                 placeholder={
                   suspended ? t('groupSuspended') : muted ? t('groupMuted') : t('writeMessagePlaceholder')

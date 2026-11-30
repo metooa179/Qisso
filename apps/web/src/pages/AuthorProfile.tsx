@@ -12,6 +12,7 @@ import { Icon } from '../components/Icon';
 import { StoryCard } from '../components/StoryCard';
 import { Avatar, EmptyState, Modal, Spinner } from '../components/UI';
 import { VerifiedBadge } from '../components/VerifiedBadge';
+import { ReportDialog } from '../components/ReportDialog';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { compactNumber, relativeDate, useLabelLocale } from '../lib/format';
@@ -101,20 +102,6 @@ export function AuthorProfile() {
       await api.blockUser(profile.id);
       setMenu(null);
       navigate(-1);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const report = async (reason: string) => {
-    if (!profile || busy) return;
-    setBusy(true);
-    try {
-      await api.reportProfile(profile.id, reason);
-      setMenu(null);
-      setNotice(t('reportSent'));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -347,31 +334,12 @@ export function AuthorProfile() {
         )}
       </div>
 
-      {menu === 'report' && (
-        <Modal open title={t('reportProfile')} onClose={() => setMenu(null)}>
-          <p className="mb-2 text-xs text-ink-500">{t('reportReason')}</p>
-          <div className="space-y-2">
-            {(
-              [
-                ['ABUSE', t('reportReasonAbuse')],
-                ['SPAM', t('reportReasonSpam')],
-                ['ADULT', t('reportReasonAdult')],
-                ['COPYRIGHT', t('reportReasonCopyright')],
-                ['OTHER', t('reportReasonOther')],
-              ] as const
-            ).map(([reason, label]) => (
-              <button
-                key={reason}
-                onClick={() => void report(reason)}
-                disabled={busy}
-                className="w-full rounded-xl border border-ink-200 px-3 py-2.5 text-left text-sm text-ink-800 transition hover:bg-ink-200/60 disabled:opacity-60"
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </Modal>
-      )}
+      <ReportDialog
+        open={menu === 'report'}
+        targetType="USER"
+        targetId={profile.id}
+        onClose={() => setMenu(null)}
+      />
 
       {menu === 'block' && (
         <Modal open title={t('block')} onClose={() => setMenu(null)}>

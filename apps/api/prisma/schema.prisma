@@ -72,47 +72,53 @@ model User {
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
-  wallet                 Wallet?
-  kyc                    Kyc?
-  stories                Story[]
-  likes                  Like[]
-  ratings                Rating[]
-  comments               Comment[]
-  following              Follow[]                @relation("Follower")
-  followers              Follow[]                @relation("Following")
-  homePreference         HomePreference?
-  blocking               Block[]                 @relation("Blocker")
-  blockedBy              Block[]                 @relation("Blocked")
-  categoryFollows        CategoryFollow[]
-  unlocks                Unlock[]
-  chapterWaits           ChapterUnlockWait[]
-  coinTx                 CoinTransaction[]
-  orders                 PaymentOrder[]
-  giftsSent              Gift[]                  @relation("GiftSender")
-  giftsReceived          Gift[]                  @relation("GiftAuthor")
-  earnings               AuthorEarning[]
-  payouts                PayoutRequest[]
-  payoutAccount          PayoutAccount?
-  reports                Report[]
-  progress               ReadProgress[]
-  posts                  Post[]
-  postLikes              PostLike[]
-  postComments           PostComment[]
-  chatMembers            ChatMember[]
-  chatMessages           ChatMessage[]
-  callsMade              CallSession[]           @relation("Caller")
-  callsReceived          CallSession[]           @relation("Callee")
-  notifications          Notification[]
-  notificationPreference NotificationPreference?
-  membership             Membership?
-  emailTokens            EmailToken[]
-  pushTokens             PushToken[]
-  sessions               AuthSession[]
-  savedStories           SavedStory[]
-  bookmarks              ChapterBookmark[]
-  chapterFeedback        ChapterFeedback[]
-  readingHistory         ReadingHistory[]
-  readingLists           ReadingList[]
+  wallet                    Wallet?
+  kyc                       Kyc?
+  stories                   Story[]
+  likes                     Like[]
+  ratings                   Rating[]
+  comments                  Comment[]
+  following                 Follow[]                   @relation("Follower")
+  followers                 Follow[]                   @relation("Following")
+  homePreference            HomePreference?
+  blocking                  Block[]                    @relation("Blocker")
+  blockedBy                 Block[]                    @relation("Blocked")
+  categoryFollows           CategoryFollow[]
+  unlocks                   Unlock[]
+  chapterWaits              ChapterUnlockWait[]
+  coinTx                    CoinTransaction[]
+  orders                    PaymentOrder[]
+  giftsSent                 Gift[]                     @relation("GiftSender")
+  giftsReceived             Gift[]                     @relation("GiftAuthor")
+  earnings                  AuthorEarning[]
+  payouts                   PayoutRequest[]
+  payoutAccount             PayoutAccount?
+  reports                   Report[]
+  reviewedReports           Report[]                   @relation("ReportReviewer")
+  progress                  ReadProgress[]
+  posts                     Post[]
+  postLikes                 PostLike[]
+  postComments              PostComment[]
+  chatMembers               ChatMember[]
+  chatMessages              ChatMessage[]
+  callsMade                 CallSession[]              @relation("Caller")
+  callsReceived             CallSession[]              @relation("Callee")
+  notifications             Notification[]
+  notificationPreference    NotificationPreference?
+  membership                Membership?
+  emailTokens               EmailToken[]
+  pushTokens                PushToken[]
+  sessions                  AuthSession[]
+  savedStories              SavedStory[]
+  bookmarks                 ChapterBookmark[]
+  chapterFeedback           ChapterFeedback[]
+  readingHistory            ReadingHistory[]
+  readingLists              ReadingList[]
+  /// PRD §28: the reader's own recent searches, one row per distinct query.
+  searchHistory             SearchHistory[]
+  /// PRD §29: what the reader was shown, so the admin report can audit fairness.
+  recommendationImpressions RecommendationImpression[]
+  recommendationRuleUpdates RecommendationRule[]       @relation("RecommendationRuleAuthor")
 
   @@index([role])
 }
@@ -248,21 +254,22 @@ model Story {
   adsEnabled         Boolean   @default(true)
   rewardedAdsEnabled Boolean   @default(true)
 
-  author       User               @relation(fields: [authorId], references: [id], onDelete: Cascade)
-  chapters     Chapter[]
-  tags         StoryTag[]
-  likes        Like[]
-  ratings      Rating[]
-  comments     Comment[]
-  gifts        Gift[]
-  progress     ReadProgress[]
-  saves        SavedStory[]
-  bookmarks    ChapterBookmark[]
-  feedback     ChapterFeedback[]
-  history      ReadingHistory[]
-  listItems    ReadingListItem[]
-  translations StoryTranslation[]
-  categories   StoryCategory[]
+  author          User                       @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  chapters        Chapter[]
+  tags            StoryTag[]
+  likes           Like[]
+  ratings         Rating[]
+  comments        Comment[]
+  gifts           Gift[]
+  progress        ReadProgress[]
+  saves           SavedStory[]
+  bookmarks       ChapterBookmark[]
+  feedback        ChapterFeedback[]
+  history         ReadingHistory[]
+  listItems       ReadingListItem[]
+  translations    StoryTranslation[]
+  categories      StoryCategory[]
+  recommendations RecommendationImpression[]
 
   @@index([status, publishedAt])
   @@index([language, category, status])
@@ -858,6 +865,9 @@ model ReadingHistory {
   storyId   String
   chapterId String
   percent   Int      @default(0)
+  /// Seconds spent in this chapter, accumulated from the reader's heartbeat so
+  /// the analytics board reports real reading time instead of an estimate.
+  seconds   Int      @default(0)
   readAt    DateTime @updatedAt
 
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -871,18 +881,27 @@ model ReadingHistory {
 model Report {
   id         String    @id @default(cuid())
   reporterId String
-  targetType String // STORY | CHAPTER | COMMENT | USER
+  /// STORY | CHAPTER | COMMENT | POST | USER | GROUP | MESSAGE
+  targetType String
   targetId   String
-  reason     String // COPYRIGHT | ABUSE | SPAM | ADULT | OTHER
+  /// COPYRIGHT | PLAGIARISM | ABUSE | HARASSMENT | HATE_SPEECH | SPAM | ADULT | SELF_HARM | MISINFORMATION | IMPERSONATION | OTHER
+  reason     String
   details    String?
-  status     String    @default("OPEN") // OPEN | DISMISSED | ACTIONED
+  /// OPEN | IN_REVIEW | RESOLVED | REJECTED — closed rows are kept, never deleted
+  status     String    @default("OPEN")
   adminNote  String?
+  /// Who closed it, so a decision has a name against it.
+  reviewedBy String?
+  reviewedAt DateTime?
   createdAt  DateTime  @default(now())
   resolvedAt DateTime?
 
-  reporter User @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  reporter User  @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  reviewer User? @relation("ReportReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
 
   @@index([status, createdAt])
+  @@index([targetType, targetId])
+  @@index([reporterId, createdAt])
 }
 
 model Post {
@@ -1289,4 +1308,132 @@ model ReadingListItem {
 
   @@unique([listId, storyId])
   @@index([listId, addedAt])
+}
+
+/// PRD §28: one row per distinct query a reader has run, so "recent searches"
+/// survives a reinstall without a device-side store. `hits` is the result count
+/// of the last run, which is what makes an empty search obvious later.
+model SearchHistory {
+  id         String   @id @default(cuid())
+  userId     String
+  query      String
+  /// Lowercased, whitespace-collapsed query: "कथा" and " कथा " are one row.
+  normalized String
+  hits       Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, normalized])
+  @@index([userId, updatedAt])
+}
+
+/// PRD §28: every search, signed-in or not, is one row here. Trending reads a
+/// window of it; nothing else does. Kept narrow on purpose — no query text is
+/// joined to a person beyond the optional userId.
+model SearchQueryLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  query      String
+  normalized String
+  /// Which surface ran it: all | story | writer | user | category | tag.
+  kind       String   @default("all")
+  language   String?
+  hits       Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([normalized, createdAt])
+}
+
+/// PRD §28: the one row of ranking weights an admin edits. A missing row means
+/// the shipped defaults are live, so a fresh install needs no seed.
+model SearchRanking {
+  id          String   @id @default("global")
+  title       Float    @default(100)
+  description Float    @default(15)
+  tags        Float    @default(30)
+  author      Float    @default(20)
+  popularity  Float    @default(12)
+  recency     Float    @default(8)
+  completion  Float    @default(4)
+  updatedAt   DateTime @updatedAt
+}
+
+/// PRD §28: typing `term` also searches each comma-separated expansion, so
+/// "katha", "kahani" and "story" can be one search. One row per term.
+model SearchSynonym {
+  id        String   @id @default(cuid())
+  term      String   @unique
+  /// Comma-separated expansions, stored as typed so the admin panel can edit it.
+  expansion String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// PRD §29: the admin's live recommendation rules. One row, so the whole
+/// platform ranks with the same weights; a missing row means the defaults.
+model RecommendationRule {
+  id                 String   @id @default("default")
+  /// CSV of RECOMMENDATION_RAILS the admin left switched on.
+  enabledRails       String   @default("")
+  historyWeight      Int      @default(30)
+  categoryWeight     Int      @default(25)
+  languageWeight     Int      @default(15)
+  trendingWeight     Int      @default(20)
+  newWriterBoost     Int      @default(25)
+  newWriterDays      Int      @default(30)
+  explorationPercent Int      @default(20)
+  maxPerAuthor       Int      @default(2)
+  diversityPercent   Int      @default(50)
+  trendingWindowDays Int      @default(14)
+  updatedAt          DateTime @updatedAt
+  updatedById        String?
+  updatedBy          User?    @relation("RecommendationRuleAuthor", fields: [updatedById], references: [id], onDelete: SetNull)
+}
+
+/// PRD §29: one row per story shown on a rail. The admin report reads these to
+/// answer "did new writers and a diverse set of authors actually get shown?".
+model RecommendationImpression {
+  id        String   @id @default(cuid())
+  userId    String
+  storyId   String
+  authorId  String
+  /// Which rail served it, so a bad rail can be tuned without guessing.
+  rail      String
+  reason    String
+  newWriter Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([rail, createdAt])
+  @@index([userId, createdAt])
+}
+
+/// PRD §37.2: durable background work. Timers inside the API process used to run
+/// the sweeps; a queue row survives a restart and lets a second node share the
+/// work instead of doing it twice.
+model Job {
+  id          String    @id @default(cuid())
+  kind        String
+  payload     String    @default("{}")
+  /// PENDING → RUNNING → DONE, or FAILED once attempts run out.
+  status      String    @default("PENDING")
+  runAt       DateTime  @default(now())
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  /// Set when a worker claims the row; a stale lease is handed back to the queue.
+  lockedAt    DateTime?
+  lastError   String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  finishedAt  DateTime?
+
+  @@index([status, runAt])
+  @@index([kind, status])
+  @@index([createdAt])
 }

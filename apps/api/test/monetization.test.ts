@@ -2,8 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { PAYOUT, WRITER_BADGE, hasWriterBadge, isPayoutDay, nextPayoutDate } from '@qisso/shared';
 import { prisma } from '../src/lib/db.js';
-import { runScheduledPayouts } from '../src/services/payouts.js';
-import { writerStanding } from '../src/services/writerBadge.js';
+import { runScheduledPayouts } from '../src/modules/payouts/service.js';
+import { writerStanding } from '../src/modules/writer-studio/writerBadge.js';
 import {
   makeApp,
   registerUser,

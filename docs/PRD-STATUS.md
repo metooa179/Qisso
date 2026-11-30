@@ -23,7 +23,7 @@ that is what the PRD calls "असली फ़ोन पर जाँचना 
 | KYC: PAN (ज़रूरी), आधार DigiLocker (वैकल्पिक) | Code complete, sandbox only | `apps/api/src/routes/authors.ts`, `platform-hardening.test.ts` |
 | लेखक की कमाई निकालना (बैंक/UPI) | Code complete; disbursement rail not connected | `apps/api/src/routes/authors.ts` (`/payouts`), `adminFinance.ts` (`/admin/payouts/:id/pay`), `payout-rail.test.ts` |
 | अनुवाद (एक भाषा से दूसरी में) | Code complete; provider key required | `apps/api/src/routes/stories.ts` (`/stories/:id/translate`), `translateConfigured()` |
-| रीयल-टाइम चैट (सॉकेट), ऑनलाइन स्थिति | Code complete, tested | `apps/api/src/routes/realtime.ts`, `apps/api/src/lib/realtime.ts`, `apps/web/src/lib/realtime.tsx`, `apps/mobile/src/realtime.tsx` |
+| रीयल-टाइम चैट (सॉकेट), ऑनलाइन स्थिति, टाइपिंग, डिलीवरी/रीड टिक, एडमिन इवेंट (§41) | Code complete, tested | `apps/api/src/modules/messaging/realtimeController.ts`, `apps/api/src/lib/{realtime,auth,admin}.ts`, `apps/web/src/lib/realtime.tsx`, `apps/mobile/src/realtime.tsx`, `realtime.test.ts` |
 | ऑडियो/वीडियो कॉल (WebRTC, P2P) | Code complete on web, Android, iOS and desktop; needs a TURN server in production | `apps/api/src/routes/calls.ts`, `apps/web/src/lib/call.tsx`, `apps/mobile/src/call.tsx`, `apps/mobile/src/call/engine*.ts`, `apps/desktop/src/main.cjs` |
 | प्रोफ़ाइल (§7): तस्वीर, कवर, नाम, यूज़रनेम, बायो, देश, भाषा, जुड़ने की तारीख़, फ़ॉलोअर/फ़ॉलोइंग, प्रकाशित रचनाएँ, कुल पठन, लाइक, बैज, पोस्ट | Code complete, tested | `apps/api/src/routes/profiles.ts`, `apps/api/src/services/follows.ts`, `apps/web/src/pages/{Profile,AuthorProfile,EditProfile,Settings}.tsx`, `apps/mobile/app/{profile,edit-profile,settings}.tsx`, `apps/mobile/app/user/[id].tsx`, `profile-social.test.ts` |
 | प्रोफ़ाइल संपादन, पब्लिक/निजी अकाउंट, फ़ॉलो/अनफ़ॉलो, ब्लॉक, रिपोर्ट | Code complete, tested | `apps/api/src/routes/profiles.ts` (`/users/:id/follow`, `/users/:id/block`, `/me/follow-requests`, `/me/blocks`), `profile-social.test.ts` |
@@ -233,6 +233,83 @@ The PRD describes a mobile-only product. This repository also ships:
   ICE candidates, and keeps a metadata row (`CallSession`) for history and moderation. Audio and
   video never reach our storage. Moderation can see live calls and cut one, with a reason, from
   `/admin` → कॉल.
+
+## Technical architecture (§37)
+
+§37 asks for a hybrid architecture: one deployable backend that can be split into services later,
+plus clients that share a contract. That shape was already in place; this section is what was added
+to make the seams real.
+
+| §37 asks for | Status | Where it lives |
+| --- | --- | --- |
+| Modular monolith that can be split | In place — routes/services/lib, no module reaches into another's tables | `apps/api/src`, `docs/ARCHITECTURE.md` |
+| Postgres, Redis, S3, job queue, WebSocket, WebRTC, OpenSearch | All wired; Redis, S3, the separate worker and OpenSearch are opt-in by env | `lib/{cache,storage,jobs,realtime,realtimeBus,search}.ts`, `docker-compose.prod.yml` |
+| API versioning | `/v1` prefix on every endpoint; bare paths still answer with `Deprecation` and `Link` headers | `src/lib/versioning.ts`, `src/app.ts` |
+| Durable background work | `Job` table, compare-and-set claim, backoff retries, lease recovery; admin tab "क़तार" shows depth and lets staff requeue a failure | `src/services/jobs.ts`, `src/routes/adminJobs.ts`, `apps/web/src/components/JobsPanel.tsx`, `prisma/schema.prisma` |
+| Metrics and logging | Prometheus text on `/metrics` (route-labelled counters and histograms, queue and socket gauges), NDJSON log shipping | `src/lib/metrics.ts`, `src/lib/logger.ts`, `src/app.ts` |
+| Docker and CI/CD | CI already ran; a tagged release now builds images, deploys over SSH and health-checks | `.github/workflows/{ci,release}.yml`, `docker-compose.prod.yml` |
+| Backup and DR | Nightly dump script, documented restore, RPO/RTO and drills | `scripts/{backup,restore}.sh`, `docs/DISASTER-RECOVERY.md` |
+
+Deliberate gaps: nothing is split into separate services yet (the PRD says "separable", not
+"separated"), OpenSearch stays optional behind the existing search service, and the queue is
+database-backed rather than Kafka/BullMQ — one table, no extra moving part, and it already gives
+at-least-once delivery with retries.
+
+## Module layout (§37, follow-up)
+
+The API's HTTP surface moved from flat `src/routes/*.ts` files into `src/modules/<domain>/`, one
+folder per domain. Nothing changed on the wire: every path, payload and status code is the same,
+and the 611-test suite is what proves it.
+
+| What changed | Before | Now |
+| --- | --- | --- |
+| Route files | `src/routes/*.ts`, some 900+ lines | `src/modules/<domain>/controller.ts`, one per domain |
+| Oversized controllers | chapters (880 lines), engagement (270) | chapters + `writer-studio`, social + `comments`, coins (gifts, packs, unlocks) |
+| Shared helpers | copied between route files | `modules/<domain>/service.ts` (`requireOwnedChapter`, `suspendGroup`, `walletView`) |
+| Mounting | 43 imports and 43 `app.register` calls in `app.ts` | `modules/registry.ts` + one loop in `app.ts` |
+| Guard against drift | none | `test/modules.test.ts`: every folder with a controller must be in the registry |
+
+`lib/db.ts` now owns `isUniqueViolation`, the P2002 predicate three modules were importing from
+each other.
+
+## API design (§40)
+
+| PRD line | Where it lives |
+| --- | --- |
+| Versioning under `/api/v1` | `lib/versioning.ts` strips `/api/v1`, `/v1` or nothing; the bare path answers `Deprecation` + `Link` |
+| Auth, User, Profile, Story, Chapter, Reading, Writing, Social, Comment, Messaging, Chatroom, Calling, Wallet, Payment, Subscription, Earning, Payout, Ads config, Meera AI, Notification, Admin, Analytics APIs | one module each under `src/modules/`, listed in `modules/registry.ts` |
+| OpenAPI/Swagger documentation | `GET /openapi.json` (OpenAPI 3.1) and `GET /docs`, both generated at boot from the live route table |
+| Auth on every protected API | `PUBLIC_ROUTES` is the only allowlist; `test/api-contract.test.ts` probes all 300+ routes without a token and fails on anything that answers |
+
+Two things had to change to make that true. The prefix was `/v1` — the PRD spells `/api/v1`, so that
+is now canonical and `/v1` stays as an alias. And a handful of handlers validated the body before
+authenticating (`/admin/users/:id`, `/admin/users/:id/verify`, `/admin/categories`, `/admin/languages`,
+`/chapters/:id/schedule`, `/chapters/:id/feedback`, `/auth/logout`), so an anonymous caller got a
+`400` describing the payload, and `/admin/users/:id/verify` crashed with a `500` because it built a
+capability from the body before there was a caller. All of them now authenticate first.
+
+`/docs` is deliberately dependency-free — no CDN, inline CSS and JS — because the desktop build runs
+offline and a docs page that needs the internet is a docs page nobody opens on a plane.
+
+## Real-time system (§41)
+
+| PRD line | Where it lives |
+| --- | --- |
+| WebSocket for private and group messaging | `modules/messaging/realtimeController.ts` (upgrade), `lib/realtime.ts` (`RealtimeHub`); `message.new` reaches every member's open sockets |
+| Typing indicators | `POST /chat/rooms/:id/typing` → `chat.typing`; web `pages/Chat.tsx`, mobile `app/chat/[roomId].tsx` throttle to one call per four seconds |
+| Online status | `GET /realtime/online?ids=`, gated to people the caller already has a direct thread with |
+| Message delivery events | `chat.delivered` (a socket of theirs was open) and `chat.read` (they opened the room); ticks in both chat screens |
+| Call signalling | `call.signal` / `call.ended` from `modules/calling/controller.ts`, consumed by `web/src/lib/call.tsx` and `mobile/src/call.tsx` |
+| Live notifications | `notification.new` published by `notifications/service.ts` |
+| Real-time admin events | `broadcastToStaff()` in `lib/admin.ts`; `admin.report` refreshes `ReportsPanel` without a reload |
+| WebSocket authentication | 60-second `realtime`-scoped ticket from `POST /realtime/ticket`; `userFromToken(token, 'realtime')` |
+| Unauthorized connections blocked | close `4401` for a missing, expired or foreign ticket, a revoked session, a suspended or deleted account |
+| Rate limiting | 30 frames per 10 seconds per socket, then close `4429`; typing has its own 120/minute REST limit |
+| Reconnection handling | client reconnects with a fresh ticket; `ready` carries `serverTime` and both chat screens refetch the open room |
+
+The ticket and the bearer token are deliberately not interchangeable, and that is now enforced in
+both directions: a leaked socket URL (query strings land in proxy logs) cannot read the API, and a
+full session token cannot be parked in a URL.
 
 ## Store billing (§4.1, §4.2)
 

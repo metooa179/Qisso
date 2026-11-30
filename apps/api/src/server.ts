@@ -1,50 +1,33 @@
 import { buildApp } from './app.js';
 import { config } from './config.js';
 import { prisma } from './lib/db.js';
-import { runScheduledPayouts } from './services/payouts.js';
-import { publishScheduledChapters } from './services/chapterSweep.js';
-import { publishScheduledStories } from './services/publishSweep.js';
+import { startRealtimeBus, stopRealtimeBus } from './lib/realtimeBus.js';
+import { registerDefaultJobs } from './modules/admin/jobHandlers.js';
+import { startWorker, type WorkerHandle } from './modules/admin/jobs.js';
 
 const app = await buildApp();
 
-/** Monthly settlement. It only pays on the 30th (or the last day of a short month). */
-async function settle(): Promise<void> {
-  try {
-    const result = await runScheduledPayouts();
-    if (result.paid.length > 0) {
-      app.log.info(
-        `Settlement ${result.period}: ${result.paid.length} payout(s), ` +
-          `${result.paid.reduce((sum, row) => sum + row.net, 0)} coins net`,
-      );
-    }
-  } catch (error) {
-    app.log.error(error, 'monthly settlement failed');
-  }
-}
+/**
+ * PRD §37.2: scheduled releases and monthly settlement are queue jobs now, so a
+ * restart resumes instead of forgetting, and a second node shares the work rather
+ * than running every sweep twice. JOBS_INLINE=false leaves the API process out of
+ * it and `npm run worker` runs the queue on its own.
+ */
+registerDefaultJobs();
 
-/** Scheduled releases are checked often; a story going live late is a support ticket. */
-async function sweep(): Promise<void> {
-  try {
-    const stories = await publishScheduledStories();
-    if (stories > 0) app.log.info(`Published ${stories} scheduled story(ies)`);
-    const chapters = await publishScheduledChapters();
-    if (chapters > 0) app.log.info(`Published ${chapters} scheduled chapter(s)`);
-  } catch (error) {
-    app.log.error(error, 'scheduled publish sweep failed');
-  }
-}
+/** PRD §37.3: with Redis present, sockets on other nodes hear this node's events. */
+if (await startRealtimeBus()) app.log.info('Realtime bus connected (Redis pub/sub)');
 
-void settle();
-void sweep();
-const settlementTimer = setInterval(() => void settle(), 6 * 60 * 60 * 1000);
-const sweepTimer = setInterval(() => void sweep(), 5 * 60 * 1000);
-settlementTimer.unref();
-sweepTimer.unref();
+let worker: WorkerHandle | null = null;
+if (config.jobs.inline) {
+  worker = startWorker();
+  app.log.info(`Job worker started (poll ${config.jobs.pollMs}ms)`);
+}
 
 async function shutdown(signal: string): Promise<void> {
   app.log.info(`${signal} received, shutting down`);
-  clearInterval(settlementTimer);
-  clearInterval(sweepTimer);
+  worker?.stop();
+  await stopRealtimeBus();
   await app.close();
   await prisma.$disconnect();
   process.exit(0);

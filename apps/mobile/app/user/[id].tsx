@@ -7,9 +7,11 @@ import type {
   FollowListUser,
   PostView,
   PublicProfileView,
+  ReportReason,
   StorySummary,
 } from '@qisso/shared';
 import { api, errorMessage } from '../../src/api';
+import { askReportReason } from '../../src/report';
 import { BackBar, Page, useUnreadCount } from '../../src/shell';
 import { useAuth } from '../../src/auth';
 import { usePrefs } from '../../src/prefs';
@@ -141,20 +143,10 @@ export default function UserProfileScreen() {
     ]);
   };
 
-  const openReport = () => {
-    Alert.alert(t('reportProfile'), t('reportReason'), [
-      {
-        text: t('reportReasonAbuse'),
-        onPress: () => void report('ABUSE'),
-      },
-      { text: t('reportReasonSpam'), onPress: () => void report('SPAM') },
-      { text: t('reportReasonAdult'), onPress: () => void report('ADULT') },
-      { text: t('reportReasonOther'), onPress: () => void report('OTHER') },
-      { text: t('cancel'), style: 'cancel' },
-    ]);
-  };
+  const openReport = () =>
+    askReportReason('USER', t, (reason) => void report(reason));
 
-  const report = async (reason: string) => {
+  const report = async (reason: ReportReason) => {
     try {
       await api.reportProfile(id, reason);
       setNotice(t('reportSent'));
