@@ -30,6 +30,7 @@ import { Alert, EmptyState, Spinner } from '../components/UI';
 import { AnalyticsPanel } from '../components/AnalyticsPanel';
 import { JobsPanel } from '../components/JobsPanel';
 import { PushPanel } from '../components/PushPanel';
+import { SecurityLogPanel } from '../components/SecurityLogPanel';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import {
   AuditPanel,
@@ -74,6 +75,7 @@ type Tab =
   | 'ads'
   | 'jobs'
   | 'push'
+  | 'security'
   | 'system'
   | 'languages'
   | 'categories'
@@ -105,6 +107,7 @@ const TABS: Array<{ id: Tab; key: StringKey; icon: IconName; capability: AdminCa
   { id: 'ads', key: 'tabAds', icon: 'chart', capability: 'FINANCE' },
   { id: 'jobs', key: 'tabJobs', icon: 'settings', capability: 'SYSTEM' },
   { id: 'push', key: 'tabPush', icon: 'settings', capability: 'SYSTEM' },
+  { id: 'security', key: 'tabSecurity', icon: 'shield', capability: 'SYSTEM' },
   { id: 'system', key: 'tabSystem', icon: 'settings', capability: 'SYSTEM' },
   { id: 'languages', key: 'tabLanguages', icon: 'globe', capability: 'SYSTEM' },
   { id: 'search', key: 'tabSearch', icon: 'search', capability: 'CONTENT' },
@@ -1406,6 +1409,7 @@ export function Admin() {
       )}
 
       {tab === 'push' && <PushPanel />}
+      {tab === 'security' && <SecurityLogPanel />}
       {tab === 'reports' && <ReportsPanel />}
 
       {tab === 'analytics' && <AnalyticsPanel />}

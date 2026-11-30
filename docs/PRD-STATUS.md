@@ -328,6 +328,33 @@ and APNs directly, and falls back to an Expo token for builds without those cred
 offered only when `GET /notifications/push/config` says the VAPID pair exists, because a browser cannot
 subscribe without the public key.
 
+## Security (§43)
+
+| PRD line | Where it lives |
+| --- | --- |
+| HTTPS अनिवार्य | `lib/security.ts` — `FORCE_HTTPS` 308-redirects reads, refuses plaintext writes with `403 https_required`, adds HSTS; `apps/web/nginx.conf` does the same for the static app |
+| Password Hashing | `lib/crypto.ts` scrypt with a per-password salt and the cost parameters stored alongside the digest |
+| JWT और Refresh Token Security | HS256 tokens carry `sv` (session version) and `sid`; `modules/auth/sessions.ts` rotates on every refresh and revokes the device when a rotated token is presented again |
+| Role-Based Authorization | `lib/auth.ts` `requireRole` plus `lib/admin.ts` `requireCapability` over the least-privilege `ADMIN_CAPABILITIES` map |
+| API Rate Limiting | global 600/min, per-route `authLimit(...)` on login, OTP, refresh and password routes; each 429 writes a `RATE_LIMITED` event |
+| Input Validation | every handler starts with `parse(schema, body)` from `lib/http.ts`; the schemas live in `packages/shared` and are the same ones the clients use |
+| SQL Injection Protection | Prisma only; the two raw statements are tagged templates (`SELECT 1`) with nothing interpolated |
+| XSS Protection | escaped HTML generation in `packages/shared/src/richTextHtml.ts`, `isSafeImageUrl` allowlist for chapter images, CSP on every response, `nosniff` + `sandbox` on served uploads |
+| CSRF Protection | no cookie session to ride (bearer tokens); writes with a foreign `Origin` get `403 origin_rejected` as defence in depth |
+| File Upload Validation | magic-byte sniffing, extension allowlist, per-kind byte caps in `modules/settings/uploadsController.ts` |
+| Malware Scanning | `lib/malwareScan.ts` — set `MALWARE_SCANNER=http` and `MALWARE_SCANNER_URL`; a positive verdict rejects with `malware_detected`, an unreachable scanner rejects with `upload_unscannable` |
+| Sensitive Data Encryption | AES-256-GCM `encrypt`/`decrypt` for TOTP secrets, KYC and bank details; PAN stored as a peppered HMAC, never in the clear |
+| Payment Webhook Signature | HMAC-SHA256 over the raw body with a constant-time compare; a bad signature is a `CRITICAL` security event |
+| Admin MFA | TOTP (`lib/totp.ts`) with replay-burned steps; `REQUIRE_ADMIN_MFA` makes privileged routes answer `403 mfa_enrolment_required` until the account enrols; web Settings carries the enrolment card |
+| Security Audit Logs | `SecurityEvent` (kind, severity, ip, user agent, metadata) written by the auth, webhook, upload, rate-limit and capability paths; `GET /admin/security/events` and the admin `security` tab |
+| Secrets | environment variables, or `<NAME>_FILE` for a mounted secret; `secret()` refuses placeholder values in production, including the Razorpay webhook secret |
+
+Two judgement calls worth recording. The origin check is deliberately narrow: native apps send no
+`Origin`, so requiring one would break iOS and Android, and the webhook is exempt because its HMAC is
+stronger proof than any header. And `MALWARE_SCANNER` defaults to `none` rather than failing closed in
+production, because an unconfigured scanner would reject every upload — a worse outcome than the risk
+it guards against. Once a scanner URL is set, an unreachable scanner *is* a rejection.
+
 ## Store billing (§4.1, §4.2)
 
 The native apps no longer send readers to Razorpay. `GET /payments/store` names the product id for
@@ -348,6 +375,7 @@ again. Web and desktop keep Razorpay, where both stores allow it.
 | Privacy policy, terms, grievance officer (IT Rules 2021) | Required to publish in India |
 | Device testing on real phones | Nothing has been through a physical iOS/Android run yet |
 | Mobile writer studio (PRD §13) | The rich editor, tags, chapter list and per-chapter publishing are web/desktop only; `apps/mobile/app/write.tsx` still creates a chapter from a plain text box |
+| A real malware scanner behind `MALWARE_SCANNER_URL` | The seam and fail-closed behaviour exist; no ClamAV/VirusTotal endpoint is deployed, so uploads are signature-checked only |
 | Content moderation staffing | Reports queue exists, people do not |
 | TURN server for calls | Without one, calls fail on symmetric NATs and most mobile data networks |
 | Call safety staffing | The admin log and force-end exist; nobody is watching them |

@@ -15,6 +15,7 @@ import {
 import { openLanguageSheet } from '../components/LanguageSheet';
 import { Icon, type IconName } from '../components/Icon';
 import { Avatar, EmptyState } from '../components/UI';
+import { SecurityPanel } from '../components/SecurityPanel';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { categoryLabel, relativeDate, useLabelLocale } from '../lib/format';
@@ -534,6 +535,9 @@ export function Settings() {
           })}
         </div>
       </section>
+
+      {/* PRD §43: staff must be able to enrol a second factor from the app they use. */}
+      {user && isStaff(user.role) && <SecurityPanel required />}
 
       <section id="devices" className="card mt-4 scroll-mt-32 p-4">
         <h2 className="text-sm font-semibold text-ink-900">{t('devicesTitle')}</h2>

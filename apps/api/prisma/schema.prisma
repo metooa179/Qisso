@@ -669,6 +669,24 @@ model AuditLog {
   @@index([targetType, targetId])
 }
 
+/// PRD §43 security audit log. Separate from `AuditLog` because most security
+/// events have no actor: a failed login, a forged webhook, a scanner hit.
+model SecurityEvent {
+  id        String   @id @default(cuid())
+  kind      String
+  severity  String   @default("WARN") // INFO | WARN | CRITICAL
+  userId    String?
+  ip        String?
+  userAgent String?
+  metadata  String?
+  createdAt DateTime @default(now())
+
+  @@index([kind, createdAt])
+  @@index([ip, createdAt])
+  @@index([userId, createdAt])
+  @@index([severity, createdAt])
+}
+
 /// One ad event. `kind` separates impressions from clicks so CTR is derived,
 /// never guessed; revenue is only ever provider-reported, never estimated here.
 model AdImpression {

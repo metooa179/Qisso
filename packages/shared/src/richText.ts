@@ -167,12 +167,29 @@ export function textToDoc(text: string): RichDoc {
  * Everything a save has to guarantee: no empty blocks, no empty runs, marks in a
  * fixed order, and a document that still has at least one block to type into.
  */
+/**
+ * PRD §43 XSS. A chapter image is rendered as `<img src>` in every client, so the
+ * URL has to be a web address or our own media path. `javascript:` is inert in an
+ * `src`, but a `data:` or `blob:` URL smuggles bytes past the upload pipeline and
+ * an unknown scheme is not worth guessing about.
+ */
+export function isSafeImageUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 export function normalizeDoc(doc: RichDoc): RichDoc {
   const blocks: RichDoc = [];
   for (const block of doc.slice(0, RICH_LIMITS.blocks)) {
     if (block.image) {
       const url = block.image.url.trim().slice(0, RICH_LIMITS.imageUrl);
-      if (!url) continue;
+      if (!url || !isSafeImageUrl(url)) continue;
       blocks.push({
         type: block.type,
         align: block.align,

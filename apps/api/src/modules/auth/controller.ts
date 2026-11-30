@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { emailTokenSchema, forgotPasswordOtpSchema, forgotPasswordSchema, logoutSchema, isStaff, loginSchema, phoneRequestSchema, phoneVerifySchema, refreshSessionSchema, registerSchema, resetPasswordOtpSchema, resetPasswordSchema, socialAuthSchema, totpDisableSchema, totpEnableSchema } from '@qisso/shared';
 import { config } from '../../config.js';
+import { recordRequestEvent } from '../../lib/securityEvents.js';
 import { assertContentLanguage } from '../settings/languages.js';
 import { decrypt, encrypt, hashPassword, randomId, safeEqual, signToken, verifyPassword, type EncryptedValue } from '../../lib/crypto.js';
 import { prisma } from '../../lib/db.js';
@@ -68,6 +70,15 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       include: { membership: true },
     });
     if (!user || !verifyPassword(input.password, user.passwordHash)) {
+      // Recorded before the throw: a spray shows up as a burst from one address,
+      // and the email is kept only as a hash so the log is not a user directory.
+      await recordRequestEvent(req, 'LOGIN_FAILED', {
+        userId: user?.id ?? null,
+        metadata: {
+          email: createHash('sha256').update(input.email.toLowerCase()).digest('hex').slice(0, 16),
+          reason: user ? 'bad_password' : 'unknown_account',
+        },
+      });
       throw new AppError(401, 'bad_credentials', 'Email or password is incorrect');
     }
     if (isSuspended(user)) {
@@ -86,6 +97,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       const secret = decrypt(JSON.parse(user.totpSecret) as EncryptedValue);
       twoFactorStep = totpMatchedStep(secret, input.code);
       if (twoFactorStep === null) {
+        await recordRequestEvent(req, 'TOTP_FAILED', { userId: user.id });
         throw new AppError(401, 'totp_invalid', 'That code is not valid right now');
       }
     }
@@ -101,6 +113,8 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         data: { totpLastStep: twoFactorStep, lastLoginAt: new Date() },
       });
       if (burnt.count === 0) {
+        // A replayed code means someone else has it, or the same code was captured.
+        await recordRequestEvent(req, 'TOTP_REPLAYED', { userId: user.id });
         throw new AppError(401, 'totp_replayed', 'That code was already used. Wait for the next one.');
       }
     } else {
@@ -117,6 +131,23 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     }
 
     return issueSession(req, user);
+  });
+
+  /**
+   * PRD §43: a staff client has to know whether it must enrol before it can call
+   * anything privileged, so this answers without needing a capability.
+   */
+  app.get('/auth/2fa', async (req) => {
+    const auth = await app.authenticate(req);
+    const user = await prisma.user.findUnique({
+      where: { id: auth.id },
+      select: { totpEnabledAt: true, totpSecret: true },
+    });
+    return {
+      enabled: Boolean(user?.totpEnabledAt),
+      setupStarted: Boolean(user?.totpSecret) && !user?.totpEnabledAt,
+      required: config.security.requireAdminMfa && isStaff(auth.role),
+    };
   });
 
   /**

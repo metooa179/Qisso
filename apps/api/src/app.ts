@@ -23,6 +23,8 @@ import { CANONICAL_PREFIX, markVersion, stripVersion, versionOf } from './lib/ve
 import { buildLogger } from './lib/logger.js';
 import { realtime } from './lib/realtime.js';
 import { isTransientDbError } from './lib/retry.js';
+import { registerSecurity } from './lib/security.js';
+import { recordSecurityEvent } from './lib/securityEvents.js';
 
 export interface BuildOptions {
   logger?: boolean;
@@ -188,7 +190,22 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
         'rate_limited',
         `Too many requests. Please slow down and retry in ${context.after}.`,
       ),
+    /**
+     * PRD §43 audit trail: a flood is worth recording once per window, not once
+     * per rejected request, so the event carries no per-request detail.
+     */
+    onExceeded: (req) => {
+      void recordSecurityEvent({
+        kind: 'RATE_LIMITED',
+        ip: req.ip,
+        userAgent: req.headers['user-agent'] ?? null,
+        metadata: { method: req.method, url: req.url.split('?')[0] },
+      });
+    },
   });
+
+  // PRD §43: headers, HTTPS and the origin check run before any route sees the body.
+  registerSecurity(app);
 
 
   registerAuth(app);

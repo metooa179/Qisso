@@ -1721,6 +1721,25 @@ export interface PushDeliveryView {
   createdAt: string;
 }
 
+/** PRD §43 security audit log row. */
+export interface SecurityEventView {
+  id: string;
+  kind: string;
+  severity: 'INFO' | 'WARN' | 'CRITICAL';
+  userId: string | null;
+  ip: string | null;
+  userAgent: string | null;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface SecurityEventsPage {
+  events: SecurityEventView[];
+  /** Counts per kind over the last 24 hours, so a burst is visible at a glance. */
+  lastDay: Record<string, number>;
+  criticalOpen: number;
+}
+
 /** One switch per category per channel, plus the two master switches. */
 export interface NotificationPreferenceView {
   categories: Record<NotificationCategory, { inApp: boolean; push: boolean }>;

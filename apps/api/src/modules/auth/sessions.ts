@@ -5,6 +5,7 @@ import { config } from '../../config.js';
 import { prisma } from '../../lib/db.js';
 import { AppError } from '../../lib/errors.js';
 import { hashToken, opaqueToken } from '../../lib/tokens.js';
+import { recordSecurityEvent } from '../../lib/securityEvents.js';
 
 /** How long a device may keep refreshing before it must sign in again. */
 const REFRESH_TTL_MS = config.refreshTtlDays * 24 * 60 * 60 * 1000;
@@ -112,6 +113,11 @@ export async function rotateSession(refreshToken: string): Promise<RotatedSessio
       await prisma.authSession.update({
         where: { id: replayed.id },
         data: { revokedAt: new Date(), revokedReason: 'REUSE' },
+      });
+      await recordSecurityEvent({
+        kind: 'REFRESH_REUSED',
+        userId: replayed.userId,
+        metadata: { sessionId: replayed.id, reason: 'previous_token_presented' },
       });
       throw new AppError(
         401,

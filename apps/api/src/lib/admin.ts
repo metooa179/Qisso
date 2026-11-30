@@ -1,8 +1,11 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { ADMIN_CAPABILITIES, type AdminCapability } from '@qisso/shared';
+import { config } from '../config.js';
 import { prisma } from './db.js';
 import { type AuthUser } from './auth.js';
+import { AppError } from './errors.js';
 import { realtime } from './realtime.js';
+import { recordRequestEvent } from './securityEvents.js';
 
 /**
  * Admin work is split by capability, not by a single ADMIN role: a moderator must
@@ -14,7 +17,37 @@ export async function requireCapability(
   capability: AdminCapability,
 ): Promise<AuthUser> {
   const allowed = ADMIN_CAPABILITIES[capability] as readonly string[];
-  const user = await app.requireRole(req, allowed as string[]);
+  let user: AuthUser;
+  try {
+    user = await app.requireRole(req, allowed as string[]);
+  } catch (error) {
+    // A reader probing an admin route is worth a row: it is how a stolen token or
+    // a stale role shows up before anything is changed.
+    if (error instanceof AppError && error.status === 403) {
+      await recordRequestEvent(req, 'PERMISSION_DENIED', {
+        metadata: { capability, url: req.url.split('?')[0] },
+      });
+    }
+    throw error;
+  }
+
+  /**
+   * PRD §43 "Admin MFA". An account that can approve payouts or read bank details
+   * is the one credential worth stealing, so a staff account without a second
+   * factor gets a code the client can act on rather than a flat refusal.
+   */
+  if (config.security.requireAdminMfa && !user.mfaEnabled) {
+    await recordRequestEvent(req, 'MFA_ENROLMENT_REQUIRED', {
+      userId: user.id,
+      metadata: { capability, role: user.role },
+    });
+    throw new AppError(
+      403,
+      'mfa_enrolment_required',
+      'Two-factor authentication must be enabled before using the admin panel',
+    );
+  }
+
   return user;
 }
 

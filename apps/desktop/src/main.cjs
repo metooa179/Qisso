@@ -31,6 +31,27 @@ function allowCallPermissions(target) {
   target.setPermissionCheckHandler((_contents, permission) => ALLOWED_PERMISSIONS.has(permission));
 }
 
+const WEB_PROTOCOLS = new Set(['https:', 'http:']);
+
+/** Anything the OS would dispatch to a handler other than the browser is refused. */
+function isSafeExternal(url) {
+  try {
+    return WEB_PROTOCOLS.has(new URL(url).protocol);
+  } catch {
+    return false;
+  }
+}
+
+function isSameApp(url) {
+  try {
+    const parsed = new URL(url);
+    if (isDev) return url.startsWith(devUrl);
+    return parsed.protocol === 'file:';
+  } catch {
+    return false;
+  }
+}
+
 function createWindow() {
   const window = new BrowserWindow({
     width: 1180,
@@ -47,9 +68,21 @@ function createWindow() {
     },
   });
 
+  /**
+   * PRD §43. `shell.openExternal` hands the URL to the OS, which will happily run
+   * a `file:`, `ms-msdt:` or custom-scheme handler. Only web links leave the shell,
+   * and the page itself is pinned to its own origin so a redirect cannot replace
+   * the app with a remote document that still holds the preload bridge.
+   */
   window.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url);
+    if (isSafeExternal(url)) void shell.openExternal(url);
     return { action: 'deny' };
+  });
+
+  window.webContents.on('will-navigate', (event, url) => {
+    if (isSameApp(url)) return;
+    event.preventDefault();
+    if (isSafeExternal(url)) void shell.openExternal(url);
   });
 
   if (isDev) {

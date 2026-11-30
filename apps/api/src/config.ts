@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { readFileSync } from 'node:fs';
 
 function env(name: string, fallback?: string): string {
   const value = process.env[name] ?? fallback;
@@ -10,6 +11,22 @@ function env(name: string, fallback?: string): string {
 function optional(name: string): string | undefined {
   const value = process.env[name]?.trim();
   return value ? value : undefined;
+}
+
+/**
+ * PRD §43 "secrets in environment variables or a secret manager". A secret manager
+ * usually hands the value over as a file mount, so `NAME_FILE` is read before
+ * `NAME` and the deployment can choose either without a code change.
+ */
+export function secretFromFile(name: string): string | undefined {
+  const path = process.env[`${name}_FILE`]?.trim();
+  if (!path) return undefined;
+  try {
+    const value = readFileSync(path, 'utf8').trim();
+    return value || undefined;
+  } catch {
+    throw new Error(`${name}_FILE points at ${path}, which cannot be read`);
+  }
 }
 
 function flag(name: string, fallback: boolean): boolean {
@@ -27,7 +44,7 @@ const isTest = nodeEnv === 'test';
  * with the placeholder secrets so a misconfigured deploy fails loudly, not silently.
  */
 function secret(name: string, devDefault: string): string {
-  const value = process.env[name];
+  const value = secretFromFile(name) ?? process.env[name];
   if (value && value.length >= 16) return value;
   if (isProduction) throw new Error(`${name} must be set to at least 16 characters in production`);
   return devDefault;
@@ -43,7 +60,39 @@ export const config = {
   isPostgres: /^postgres(ql)?:/.test(databaseUrl),
   port: Number(process.env.PORT ?? 4000),
   host: process.env.HOST ?? '0.0.0.0',
-  corsOrigin: process.env.CORS_ORIGIN ?? '*',
+  corsOrigin: secretFromFile('CORS_ORIGIN') ?? process.env.CORS_ORIGIN ?? '*',
+  security: {
+    /**
+     * PRD §43 "HTTPS mandatory". On by default in production; a redirect on reads
+     * and a refusal on writes is the behaviour `lib/security.ts` implements.
+     */
+    forceHttps: flag('FORCE_HTTPS', isProduction),
+    /**
+     * PRD §43 "Admin MFA available" — available is not enough for accounts that
+     * can move money, so staff are required to enrol when this is on.
+     */
+    requireAdminMfa: flag('REQUIRE_ADMIN_MFA', isProduction),
+    /** Origins allowed to make state-changing calls; '*' keeps the dev setup open. */
+    allowedOrigins: (secretFromFile('CORS_ORIGIN') ?? process.env.CORS_ORIGIN ?? '*')
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+    /**
+     * PRD §43 "malware scanning can be provided". `none` accepts files that pass
+     * the signature check; `http` posts the bytes to a scanner (ClamAV REST,
+     * VirusTotal proxy, a sidecar) and refuses on a positive verdict.
+     *
+     * The default is `none` on purpose: a scanner URL that nobody filled in would
+     * otherwise reject every upload, which is a worse failure than the one it is
+     * meant to prevent. Turn it on by setting MALWARE_SCANNER=http and the URL.
+     */
+    malwareScanner: {
+      driver: (process.env.MALWARE_SCANNER ?? 'none') as 'none' | 'http',
+      url: secretFromFile('MALWARE_SCANNER_URL') ?? optional('MALWARE_SCANNER_URL'),
+      token: secretFromFile('MALWARE_SCANNER_TOKEN') ?? optional('MALWARE_SCANNER_TOKEN'),
+      timeoutMs: Number(process.env.MALWARE_SCANNER_TIMEOUT_MS ?? 5000),
+    },
+  },
   /** Base URL used in mail links (verify, reset) and OAuth redirects. */
   appUrl: process.env.APP_URL ?? 'http://localhost:12000',
   jwtSecret: secret('JWT_SECRET', 'dev-only-jwt-secret-change-me'),
@@ -57,9 +106,14 @@ export const config = {
   dataKey: secret('DATA_ENCRYPTION_KEY', 'dev-only-data-key-change-me-32chars'),
   panPepper: secret('PAN_HASH_PEPPER', 'dev-only-pan-pepper-change-me'),
   razorpay: {
-    keyId: process.env.RAZORPAY_KEY_ID ?? 'rzp_test_dev',
-    keySecret: process.env.RAZORPAY_KEY_SECRET ?? 'rzp_test_secret_dev',
-    webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET ?? 'rzp_webhook_secret_dev',
+    keyId: secretFromFile('RAZORPAY_KEY_ID') ?? process.env.RAZORPAY_KEY_ID ?? 'rzp_test_dev',
+    keySecret: secret('RAZORPAY_KEY_SECRET', 'rzp_test_secret_dev'),
+    /**
+     * The webhook secret is what proves a payment event came from Razorpay. A
+     * placeholder here in production would let anyone who reads this file mint a
+     * "payment captured" event, so production refuses to boot without it.
+     */
+    webhookSecret: secret('RAZORPAY_WEBHOOK_SECRET', 'rzp_webhook_secret_dev'),
   },
   /** Enables /payments/dev-capture so the coin flow can be tested without Razorpay. */
   allowDevPayments: flag('ALLOW_DEV_PAYMENTS', false) || isTest,

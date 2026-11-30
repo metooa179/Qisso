@@ -30,6 +30,7 @@ import { adminFinanceRoutes } from './admin/financeController.js';
 import { adminContentRoutes } from './admin/contentController.js';
 import { adminJobRoutes } from './admin/jobsController.js';
 import { adminPushRoutes } from './admin/pushController.js';
+import { adminSecurityRoutes } from './admin/securityController.js';
 import { analyticsRoutes } from './analytics/controller.js';
 import { adRoutes } from './ads/controller.js';
 import { postRoutes } from './social/postController.js';
@@ -99,4 +100,5 @@ export const modules: readonly ModuleEntry[] = [
   { name: 'admin/admin-content', plugin: adminContentRoutes },
   { name: 'admin/admin-job', plugin: adminJobRoutes },
   { name: 'admin/admin-push', plugin: adminPushRoutes },
+  { name: 'admin/admin-security', plugin: adminSecurityRoutes },
 ];

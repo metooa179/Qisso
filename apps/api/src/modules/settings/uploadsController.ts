@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { coverUploadSchema, mediaUploadSchema } from '@qisso/shared';
 import { badRequest, notFound } from '../../lib/errors.js';
+import { scanUpload } from '../../lib/malwareScan.js';
+import { recordRequestEvent } from '../../lib/securityEvents.js';
 import { parse } from '../../lib/http.js';
 import { getStorage } from '../../lib/storage.js';
 
@@ -48,6 +50,31 @@ function sniff(buffer: Buffer) {
   return null;
 }
 
+/**
+ * PRD §43 "malware scanning can be provided". The signature check proves the bytes
+ * are shaped like an image; the scanner is what decides they are safe. A file that
+ * cannot be scanned is refused in production, because "unchecked" is not "clean".
+ */
+async function assertClean(
+  buffer: Buffer,
+  filename: string,
+  contentType: string,
+  req: FastifyRequest,
+): Promise<void> {
+  const verdict = await scanUpload(buffer, { filename, contentType });
+  if (verdict.clean) return;
+
+  await recordRequestEvent(req, verdict.unavailable ? 'UPLOAD_REJECTED' : 'MALWARE_DETECTED', {
+    metadata: { filename, contentType, bytes: buffer.byteLength, reason: verdict.reason },
+  });
+  throw badRequest(
+    verdict.unavailable ? 'upload_unscannable' : 'malware_detected',
+    verdict.unavailable
+      ? 'The file could not be scanned right now. Try again later.'
+      : 'This file was rejected by the malware scanner.',
+  );
+}
+
 export async function uploadRoutes(app: FastifyInstance): Promise<void> {
   const storage = await getStorage();
 
@@ -65,6 +92,8 @@ export async function uploadRoutes(app: FastifyInstance): Promise<void> {
 
     const signature = SIGNATURES.find((candidate) => candidate.test(buffer));
     if (!signature) throw badRequest('unsupported_image', 'Only png, jpeg or webp images are allowed');
+
+    await assertClean(buffer, 'cover', signature.mime, req);
 
     // Content-addressed name: the same picture never lands on disk twice.
     const name = `${createHash('sha256').update(buffer).digest('hex').slice(0, 24)}-${randomUUID().slice(0, 8)}.${signature.ext}`;
@@ -97,6 +126,8 @@ export async function uploadRoutes(app: FastifyInstance): Promise<void> {
           found.kind === 'video' ? 'Video must be under 8 MB' : 'Image must be under 5 MB',
         );
       }
+
+      await assertClean(buffer, `media.${found.ext}`, found.mime, req);
 
       const name = `${createHash('sha256').update(buffer).digest('hex').slice(0, 24)}-${randomUUID().slice(0, 8)}.${found.ext}`;
       await storage.put(name, buffer, found.mime);

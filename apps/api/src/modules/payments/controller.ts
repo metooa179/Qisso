@@ -12,6 +12,7 @@ import { fulfillPaymentOrder } from './orderFulfillment.js';
 import { checkoutProvider, isRefundable, markOrderFailed, markOrderPending, resolveCheckout, toPaymentHistoryRow } from './service.js';
 import { createProviderOrder } from './razorpay.js';
 import { isUniqueViolation } from '../../lib/db.js';
+import { recordRequestEvent } from '../../lib/securityEvents.js';
 
 interface RazorpayWebhookBody {
   event?: string;
@@ -124,9 +125,15 @@ export async function paymentRoutes(app: FastifyInstance): Promise<void> {
     if (!rawBody) throw badRequest('empty_body', 'Webhook body is required');
 
     const signature = req.headers['x-razorpay-signature'];
-    if (typeof signature !== 'string') throw forbidden('Missing webhook signature');
+    if (typeof signature !== 'string') {
+      await recordRequestEvent(req, 'WEBHOOK_REJECTED', { metadata: { reason: 'signature_missing' } });
+      throw forbidden('Missing webhook signature');
+    }
     const expected = hmacBase64(rawBody, config.razorpay.webhookSecret);
-    if (!safeEqual(signature, expected)) throw forbidden('Invalid webhook signature');
+    if (!safeEqual(signature, expected)) {
+      await recordRequestEvent(req, 'WEBHOOK_REJECTED', { metadata: { reason: 'signature_mismatch' } });
+      throw forbidden('Invalid webhook signature');
+    }
 
     const body = req.body as RazorpayWebhookBody;
     const entity = body.payload?.payment?.entity;

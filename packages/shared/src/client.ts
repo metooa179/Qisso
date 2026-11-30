@@ -107,6 +107,7 @@ import type {
   PayoutView,
   PublicUser,
   PushConfigView,
+  SecurityEventsPage,
   PushDeliveryView,
   PushDeviceView,
   RevenueSettingView,
@@ -344,6 +345,14 @@ export class QissoClient {
     return this.request<AuthSession>('POST', '/auth/login', input);
   }
 
+  /** Whether this account must hold a second factor before using the panel. */
+  twoFactorStatus() {
+    return this.request<{ enabled: boolean; setupStarted: boolean; required: boolean }>(
+      'GET',
+      '/auth/2fa',
+    );
+  }
+
   /** Starts TOTP enrolment; the returned secret is shown exactly once. */
   twoFactorSetup() {
     return this.request<{ secret: string; otpauthUrl: string }>('POST', '/auth/2fa/setup');
@@ -492,6 +501,19 @@ export class QissoClient {
 
   removePushDevice(id: string) {
     return this.request<{ removed: boolean }>('DELETE', `/notifications/devices/${id}`);
+  }
+
+  /** PRD §43 security log. Staff only. */
+  securityEvents(params: { kind?: string; severity?: string; limit?: number } = {}) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== '') query.set(key, String(value));
+    }
+    const suffix = query.toString();
+    return this.request<SecurityEventsPage>(
+      'GET',
+      `/admin/security/events${suffix ? `?${suffix}` : ''}`,
+    );
   }
 
   /** Delivery receipts, newest first. Staff only. */

@@ -11,6 +11,8 @@ export interface AuthUser {
   role: string;
   displayName: string;
   locale: string;
+  /** PRD §43: staff without a second factor are refused privileged routes. */
+  mfaEnabled: boolean;
 }
 
 declare module 'fastify' {
@@ -68,6 +70,7 @@ export async function userFromToken(token: string, use: TokenUse = 'access'): Pr
     role: user.role,
     displayName: user.displayName,
     locale: user.locale,
+    mfaEnabled: Boolean(user.totpEnabledAt),
   };
 }
 
@@ -99,8 +102,10 @@ export function registerAuth(app: FastifyInstance): void {
     async (req: FastifyRequest, roles: string[]): Promise<AuthUser> => {
       const user = await loadUserFromRequest(req);
       if (!user) throw unauthorized();
-      if (!roles.includes(user.role) && !isSuperAdmin(user.role)) throw forbidden();
+      // Set before the role check so a denied request is still attributable in the
+      // security log; otherwise every 403 would be logged against nobody.
       req.currentUser = user;
+      if (!roles.includes(user.role) && !isSuperAdmin(user.role)) throw forbidden();
       return user;
     },
   );

@@ -405,6 +405,17 @@ the payload shape.
   `setPushSendersForTests`. Mobile registers the **native** device token in
   `apps/mobile/src/push.ts` (Expo token only as fallback); web subscribes in
   `apps/web/src/lib/web-push.ts` against `public/push-sw.js`.
+- Security (§43) is layered, not a single middleware: `lib/security.ts` sets the headers, the
+  HTTPS redirect and the `Origin` allowlist on writes; `lib/securityEvents.ts` writes a
+  `SecurityEvent` row for the things an operator needs to see (failed logins, TOTP replays,
+  refresh reuse, forged webhooks, rate-limit bursts, denied capabilities, malware hits). Never log
+  a password, token or full email in that table — the login path hashes the address.
+- `requireCapability` (not `requireRole`) is what an admin route calls: it enforces the capability
+  map *and*, with `REQUIRE_ADMIN_MFA`, that the staff account holds a TOTP factor. Adding an admin
+  route with `requireRole` bypasses both.
+- Uploads are validated in three steps and all three must stay: size cap, magic-byte sniff, then
+  `scanUpload` from `lib/malwareScan.ts`. A scanner that is configured but unreachable rejects the
+  file, because unchecked is not clean.
 - Offline reading caches only unlocked chapters (`apps/web/src/lib/offline.ts`,
   `apps/mobile/src/offline.ts`); the reader shows an explicit "offline copy" banner instead of
   pretending the text is live.

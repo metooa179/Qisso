@@ -337,6 +337,54 @@ Server → client frames: `ready` (`userId`, `serverTime`), `pong`, `presence`, 
 `chat.typing`, `chat.delivered`, `chat.read`, `notification.new`, `call.signal`, `call.ended`,
 `group.added|removed|muted|unmuted|role|suspended|reinstated`, and `admin.report` for staff.
 
+## Security (§43)
+
+Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+`Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin` and a
+`Content-Security-Policy` of `default-src 'none'` (uploads get `sandbox` plus
+`img-src`/`media-src 'self'`, so a served file can render but never run). With
+`FORCE_HTTPS` on, reads are 308-redirected to https, writes over plaintext are
+refused with `403 https_required`, and `Strict-Transport-Security` is added.
+
+A state-changing request whose `Origin` header is not in `CORS_ORIGIN` is refused
+with `403 origin_rejected`. Native apps send no `Origin` and are unaffected;
+`POST /payments/webhook` is exempt because its HMAC is the stronger proof.
+
+| Row | Where it lives |
+| --- | --- |
+| HTTPS | `lib/security.ts` (redirect + HSTS), `apps/web/nginx.conf` |
+| Password hashing | `lib/crypto.ts` — scrypt, per-password salt, parameters stored with the hash |
+| JWT + refresh | `lib/crypto.ts` (HS256, `sv` session version), `modules/auth/sessions.ts` (rotation, reuse detection) |
+| Role-based authorization | `lib/auth.ts` `requireRole`, `lib/admin.ts` `requireCapability` over `ADMIN_CAPABILITIES` |
+| Rate limiting | `@fastify/rate-limit` global 600/min plus per-route `authLimit`; a 429 writes a `RATE_LIMITED` event |
+| Input validation | `lib/http.ts` `parse` with the zod schemas in `packages/shared` |
+| SQL injection | Prisma only; the two raw statements are tagged templates with no interpolation |
+| XSS | escaped output (`packages/shared/src/richTextHtml.ts`), image-URL scheme allowlist (`isSafeImageUrl`), CSP, `nosniff` on uploads |
+| CSRF | bearer tokens, no cookies; `Origin` allowlist on writes as defence in depth |
+| File upload validation | magic-byte sniffing, per-kind size caps, extension allowlist (`modules/settings/uploadsController.ts`) |
+| Malware scanning | `lib/malwareScan.ts` — `MALWARE_SCANNER=http` posts the bytes to a scanner; a flagged or unreachable scanner rejects the file |
+| Sensitive data encryption | `lib/crypto.ts` AES-256-GCM `encrypt`/`decrypt` for TOTP secrets, KYC and bank details; PAN stored as a peppered hash |
+| Payment webhook signature | `modules/payments/controller.ts` — HMAC over the raw body, constant-time compare |
+| Admin MFA | TOTP in `lib/totp.ts`; `REQUIRE_ADMIN_MFA` makes `requireCapability` refuse staff without it (`403 mfa_enrolment_required`); enrol from web Settings |
+| Security audit logs | `SecurityEvent` table, `lib/securityEvents.ts`, `GET /admin/security/events`, admin tab `security` |
+| Secrets | environment variables or `<NAME>_FILE` mounts; production refuses placeholder values |
+
+### `GET /auth/2fa`
+
+Answers `{ enabled, setupStarted, required }` for the signed-in account. `required` is true when
+`REQUIRE_ADMIN_MFA` is on and the role is staff, which is what the client shows before calling
+anything privileged.
+
+### `GET /admin/security/events`
+
+Staff with `SYSTEM`. Query: `kind`, `severity` (`INFO`/`WARN`/`CRITICAL`), `userId`, `limit` (max 200).
+Returns `{ events, lastDay, criticalOpen }`; `lastDay` counts each kind over 24 hours.
+
+Event kinds: `LOGIN_FAILED`, `LOGIN_BLOCKED`, `TOTP_FAILED`, `TOTP_REPLAYED`, `TOTP_DISABLED`,
+`REFRESH_REUSED`, `WEBHOOK_REJECTED`, `ORIGIN_REJECTED`, `HTTPS_REQUIRED`, `RATE_LIMITED`,
+`PERMISSION_DENIED`, `MFA_ENROLMENT_REQUIRED`, `UPLOAD_REJECTED`, `MALWARE_DETECTED`,
+`SECRET_MISSING`.
+
 ## Status codes
 
 | Code | Meaning |

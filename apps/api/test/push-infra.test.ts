@@ -94,10 +94,11 @@ describe('Push routing (PRD §42)', () => {
 describe('FCM sender (Android)', () => {
   let stub: ReturnType<typeof startStub>;
   let endpoint = '';
+  let serviceAccountJson = '';
 
   beforeAll(async () => {
     const account = generateKeyPairSync('rsa', { modulusLength: 2048 });
-    const serviceAccountJson = JSON.stringify({
+    serviceAccountJson = JSON.stringify({
       client_email: 'push@qisso.test',
       private_key: account.privateKey.export({ type: 'pkcs8', format: 'pem' }),
     });
@@ -120,9 +121,7 @@ describe('FCM sender (Android)', () => {
       res.writeHead(404).end();
     });
     await new Promise<void>((resolve) => stub.server.listen(0, resolve));
-    const port = (stub.server.address() as AddressInfo).port;
-    endpoint = `http://127.0.0.1:${port}`;
-    (globalThis as { __fcm?: unknown }).__fcm = { endpoint, serviceAccountJson };
+    endpoint = `http://127.0.0.1:${(stub.server.address() as AddressInfo).port}`;
   });
 
   afterAll(async () => {
@@ -130,10 +129,12 @@ describe('FCM sender (Android)', () => {
   });
 
   it('mints an OAuth token from the service account and sends the message', async () => {
-    const { endpoint: base, serviceAccountJson } = (globalThis as {
-      __fcm: { endpoint: string; serviceAccountJson: string };
-    }).__fcm;
-    const sender = createFcmSender({ projectId: 'qisso', serviceAccountJson, endpoint: base, tokenUrl: `${base}/token` });
+    const sender = createFcmSender({
+      projectId: 'qisso',
+      serviceAccountJson,
+      endpoint,
+      tokenUrl: `${endpoint}/token`,
+    });
     expect(sender.configured()).toBe(true);
 
     const outcome = await sender.send(
@@ -153,10 +154,12 @@ describe('FCM sender (Android)', () => {
   });
 
   it('calls a 404 an invalid token so the row can be pruned', async () => {
-    const { endpoint: base, serviceAccountJson } = (globalThis as {
-      __fcm: { endpoint: string; serviceAccountJson: string };
-    }).__fcm;
-    const sender = createFcmSender({ projectId: 'qisso', serviceAccountJson, endpoint: base, tokenUrl: `${base}/token` });
+    const sender = createFcmSender({
+      projectId: 'qisso',
+      serviceAccountJson,
+      endpoint,
+      tokenUrl: `${endpoint}/token`,
+    });
     const outcome = await sender.send(
       { id: 't2', userId: 'u1', token: 'dead-device', platform: 'android' },
       { title: 'a', body: 'b' },
@@ -174,12 +177,12 @@ describe('FCM sender (Android)', () => {
 describe('APNs sender (iOS)', () => {
   let server: http2.Http2Server;
   let endpoint = '';
+  let apnsKey = '';
   const captured: { path: string; headers: http2.IncomingHttpHeaders; body: string }[] = [];
 
   beforeAll(async () => {
     const key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-    const privateKey = key.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
-    (globalThis as { __apns?: unknown }).__apns = { privateKey };
+    apnsKey = key.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
 
     server = http2.createServer();
     server.on('stream', (stream, headers) => {
@@ -206,12 +209,11 @@ describe('APNs sender (iOS)', () => {
   });
 
   it('signs an ES256 provider token and posts the alert', async () => {
-    const { privateKey } = (globalThis as { __apns: { privateKey: string } }).__apns;
     const sender = createApnsSender({
       keyId: 'KEY123456',
       teamId: 'TEAM123456',
       bundleId: 'app.qisso',
-      privateKey,
+      privateKey: apnsKey,
       endpoint,
     });
     expect(sender.configured()).toBe(true);
@@ -227,14 +229,22 @@ describe('APNs sender (iOS)', () => {
     expect(request.headers['apns-topic']).toBe('app.qisso');
     const [scheme, jwt] = String(request.headers.authorization).split(' ');
     expect(scheme).toBe('bearer');
-    const header = JSON.parse(Buffer.from(jwt.split('.')[0]!, 'base64url').toString()) as { alg: string; kid: string };
+    const header = JSON.parse(Buffer.from(jwt!.split('.')[0]!, 'base64url').toString()) as {
+      alg: string;
+      kid: string;
+    };
     expect(header).toMatchObject({ alg: 'ES256', kid: 'KEY123456' });
     expect(JSON.parse(request.body).aps.alert.title).toBe('सदस्यता');
   });
 
   it('treats a 410 Unregistered as a dead device', async () => {
-    const { privateKey } = (globalThis as { __apns: { privateKey: string } }).__apns;
-    const sender = createApnsSender({ keyId: 'k', teamId: 't', bundleId: 'app.qisso', privateKey, endpoint });
+    const sender = createApnsSender({
+      keyId: 'k',
+      teamId: 't',
+      bundleId: 'app.qisso',
+      privateKey: apnsKey,
+      endpoint,
+    });
     const outcome = await sender.send(
       { id: 'a2', userId: 'u1', token: 'gone-device', platform: 'ios' },
       { title: 'a', body: 'b' },
@@ -285,7 +295,7 @@ describe('Web Push sender', () => {
         p256dh: keys.publicKey.toString('base64url'),
         auth,
       },
-      { title: 'नया अध्याय', body: 'अध्याय 4 प्रकाशित', url: '/read/1/4', category: 'content' },
+      { title: 'नया अध्याय', body: 'अध्याय 4 प्रकाशित', url: '/read/1/4', category: 'chapter' },
     );
     expect(outcome.ok).toBe(true);
 
@@ -429,7 +439,7 @@ describe('Delivery fan-out, pruning and preferences', () => {
     const result = await sendPush([user.id], {
       title: 'नई कहानी',
       body: 'पढ़ने के लिए तैयार',
-      category: 'content',
+      category: 'chapter',
     });
 
     expect(result.sent).toBe(4);
@@ -437,7 +447,7 @@ describe('Delivery fan-out, pruning and preferences', () => {
     expect(logs).toHaveLength(4);
     expect(logs.every((row) => row.status === 'SENT')).toBe(true);
     expect(logs.map((row) => row.provider).sort()).toEqual(['APNS', 'EXPO', 'FCM', 'WEBPUSH']);
-    expect(logs.every((row) => row.category === 'content')).toBe(true);
+    expect(logs.every((row) => row.category === 'chapter')).toBe(true);
   });
 
   it('deletes a token the provider calls gone and keeps the PRUNED receipt', async () => {
@@ -445,7 +455,7 @@ describe('Delivery fan-out, pruning and preferences', () => {
     await prisma.pushToken.create({ data: { userId: user.id, token: 'dead-device', platform: 'android' } });
     setPushSendersForTests(senders);
 
-    const result = await sendPush([user.id], { title: 'a', body: 'b', category: 'content' });
+    const result = await sendPush([user.id], { title: 'a', body: 'b', category: 'chapter' });
 
     expect(result.pruned).toBe(1);
     expect(await prisma.pushToken.count({ where: { userId: user.id } })).toBe(0);
@@ -463,14 +473,14 @@ describe('Delivery fan-out, pruning and preferences', () => {
       data: { userId: muted.id, pushEnabled: false, categories: '{}' },
     });
     await prisma.notificationPreference.create({
-      data: { userId: categoryMuted.id, categories: JSON.stringify({ content: { push: false } }) },
+      data: { userId: categoryMuted.id, categories: JSON.stringify({ chapter: { push: false } }) },
     });
     setPushSendersForTests(senders);
 
     const result = await sendPush([muted.id, categoryMuted.id], {
       title: 'a',
       body: 'b',
-      category: 'content',
+      category: 'chapter',
     });
 
     expect(result.sent).toBe(0);
@@ -485,7 +495,7 @@ describe('Delivery fan-out, pruning and preferences', () => {
     const unconfigured = createApnsSender({ keyId: undefined, teamId: undefined, bundleId: undefined, privateKey: undefined });
     setPushSendersForTests([unconfigured]);
 
-    const result = await sendPush([user.id], { title: 'a', body: 'b', category: 'content' });
+    const result = await sendPush([user.id], { title: 'a', body: 'b', category: 'chapter' });
 
     expect(result.sent).toBe(0);
     expect(result.skipped).toBe(1);
@@ -574,7 +584,7 @@ describe('Device management and delivery logs over HTTP', () => {
         platform: 'android',
         status: 'SENT',
         statusCode: 200,
-        category: 'content',
+        category: 'chapter',
       },
     });
 
