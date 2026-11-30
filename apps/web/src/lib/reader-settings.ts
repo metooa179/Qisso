@@ -39,12 +39,8 @@ function read(): ReaderSettings {
     const background = BACKGROUNDS.includes(parsed.background ?? '')
       ? (parsed.background as ReaderBackground)
       : (legacy ?? DEFAULTS.background);
-    const theme: ReaderTheme =
-      parsed.theme === 'dark' || parsed.theme === 'light'
-        ? parsed.theme
-        : background === 'night'
-          ? 'dark'
-          : DEFAULTS.theme;
+    // Night paper and dark mode are one choice, so they can never disagree.
+    const theme: ReaderTheme = background === 'night' ? 'dark' : 'light';
 
     return {
       theme,
@@ -71,7 +67,12 @@ export function useReaderSettings() {
   }, [settings]);
 
   const setTheme = useCallback((theme: ReaderTheme) => {
-    setSettings((current) => ({ ...current, theme }));
+    setSettings((current) => ({
+      ...current,
+      theme,
+      background:
+        theme === 'dark' ? 'night' : current.background === 'night' ? 'paper' : current.background,
+    }));
   }, []);
 
   const setFontSize = useCallback((fontSize: number) => {
@@ -82,7 +83,11 @@ export function useReaderSettings() {
   }, []);
 
   const setBackground = useCallback((background: ReaderBackground) => {
-    setSettings((current) => ({ ...current, background }));
+    setSettings((current) => ({
+      ...current,
+      background,
+      theme: background === 'night' ? 'dark' : 'light',
+    }));
   }, []);
 
   const setLineHeight = useCallback((lineHeight: ReaderLineHeight) => {

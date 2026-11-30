@@ -150,7 +150,10 @@ export function Reader() {
   }, [searchParams]);
 
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    // Instant, not smooth: a smooth animation would leave the window at the old
+    // offset while the progress listener is already attached, and the new
+    // chapter would be recorded as read up to wherever the last one ended.
+    window.scrollTo({ top: 0, behavior: 'auto' });
     setChaptersRead((count) => count + 1);
   }, [chapterIndex]);
 
@@ -191,7 +194,10 @@ export function Reader() {
       });
     }
 
+    let attachedAt = Date.now();
+
     function onScroll() {
+      if (Date.now() - attachedAt < 400) return;
       const doc = document.documentElement;
       const scrollable = doc.scrollHeight - window.innerHeight;
       const percent =
@@ -204,6 +210,7 @@ export function Reader() {
 
     // A chapter with a resume point keeps its saved percentage until the reader
     // scrolls; the opening write would otherwise reset it to the top.
+    attachedAt = Date.now();
     if (chapter.progressPercent < 5) flush(1);
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => {
@@ -429,9 +436,19 @@ export function Reader() {
     try {
       await navigator.clipboard.writeText(text);
       setNotice(t('copied'));
+      return;
     } catch {
-      setNotice(t('copyOff'));
+      // No clipboard permission (an embed, an older browser): fall through.
     }
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.cssText = 'position:fixed;top:-1000px;opacity:0';
+    document.body.appendChild(area);
+    area.select();
+    const copied = document.execCommand('copy');
+    area.remove();
+    setNotice(copied ? t('copied') : t('copyBlocked'));
   }
 
   const shareUrl = chapter ? `${window.location.origin}/story/${chapter.storySlug}` : '';

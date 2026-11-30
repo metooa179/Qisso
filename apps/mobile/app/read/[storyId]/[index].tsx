@@ -3,6 +3,7 @@ import {
   Alert,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -22,6 +23,7 @@ import {
   type ChapterFeedbackKind,
   type ReaderAlign,
   type ReaderBackground,
+  type ReaderPolicy,
 } from '@qisso/shared';
 import { api, errorMessage } from '../../../src/api';
 import { AdBanner, useInterstitial, useRewardedAd } from '../../../src/ads';
@@ -100,12 +102,19 @@ export default function ReaderScreen() {
   const [rating, setRating] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [offlineCopy, setOfflineCopy] = useState(false);
+  const [policy, setPolicy] = useState<ReaderPolicy | null>(null);
   const scrollRef = useRef<ScrollView>(null);
   const viewport = useRef({ height: 0, content: 0 });
   const restoredFor = useRef<string | null>(null);
   const savedPercent = useRef(1);
 
   const paper = PAPERS[background];
+
+  useEffect(() => {
+    void api.readerPolicy().then(setPolicy).catch(() => {
+      // The chapter payload already says whether a copy is allowed.
+    });
+  }, []);
 
   useEffect(() => {
     void AsyncStorage.getItem(SETTINGS_KEY).then((raw) => {
@@ -125,7 +134,10 @@ export default function ReaderScreen() {
         } else if (saved.theme === 'sepia') {
           setBackground('sepia');
         }
-        if (saved.background && saved.background in PAPERS) setBackground(saved.background);
+        if (saved.background && saved.background in PAPERS) {
+          setBackground(saved.background);
+          setMode(saved.background === 'night' ? 'dark' : 'light');
+        }
         if (typeof saved.fontSize === 'number') {
           setFontSize(Math.min(READER.fontMax, Math.max(READER.fontMin, saved.fontSize)));
         }
@@ -150,6 +162,11 @@ export default function ReaderScreen() {
   function chooseMode(next: ReaderMode) {
     setMode(next);
     setBackground(next === 'dark' ? 'night' : background === 'night' ? 'paper' : background);
+  }
+
+  function chooseBackground(next: ReaderBackground) {
+    setBackground(next);
+    setMode(next === 'night' ? 'dark' : 'light');
   }
 
   const load = useCallback(async () => {
@@ -178,6 +195,8 @@ export default function ReaderScreen() {
     setChapter(null);
     setError('');
     setRating(0);
+    // A new chapter starts at its own top, not where the last one ended.
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
     void load();
   }, [load]);
 
@@ -236,6 +255,17 @@ export default function ReaderScreen() {
       setBookmarked(result.bookmarked);
     } catch (err) {
       Alert.alert(t('error'), errorMessage(err));
+    }
+  }
+
+  /** The share sheet is the phone's copy: it can copy, paste into notes, send. */
+  async function copyChapter() {
+    if (!chapter || !chapter.copyAllowed) return;
+    const limit = policy?.copy.maxChars ?? 600;
+    try {
+      await Share.share({ message: chapter.body.slice(0, limit), title: chapter.title });
+    } catch {
+      Alert.alert(t('error'), t('copyBlocked'));
     }
   }
 
@@ -379,7 +409,7 @@ export default function ReaderScreen() {
               {READER.backgrounds.map((value) => (
                 <Pressable
                   key={value}
-                  onPress={() => setBackground(value)}
+                  onPress={() => chooseBackground(value)}
                   style={[
                     styles.swatch,
                     { backgroundColor: PAPERS[value].bg },
@@ -546,6 +576,14 @@ export default function ReaderScreen() {
               </Text>
             ))
         )}
+
+        {!chapter.locked ? (
+          <Pressable onPress={() => void copyChapter()} style={styles.copyRow}>
+            <Text style={[styles.copyText, { color: paper.muted }]}>
+              {chapter.copyAllowed ? t('copyChapter') : t('copyOff')}
+            </Text>
+          </Pressable>
+        ) : null}
 
         <AdBanner placement="chapter-end" storyId={String(storyId)} />
 
@@ -741,6 +779,8 @@ const styles = StyleSheet.create({
   swatch: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, borderColor: 'transparent' },
   swatchActive: { borderColor: colors.accent },
   resumeNote: { fontSize: 11, textAlign: 'center' },
+  copyRow: { alignItems: 'center', paddingVertical: space(2) },
+  copyText: { fontSize: 12, fontWeight: '600' },
   feedbackRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space(1.5) },
   feedbackInput: {
     borderWidth: 1,

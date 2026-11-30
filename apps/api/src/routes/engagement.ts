@@ -227,11 +227,20 @@ export async function engagementRoutes(app: FastifyInstance): Promise<void> {
     });
     if (!chapter) throw notFound('Chapter not found');
 
-    await prisma.readProgress.upsert({
-      where: { userId_storyId: { userId: auth.id, storyId: id } },
-      create: { userId: auth.id, storyId: id, chapterId, percent: safePercent },
-      update: { chapterId, percent: safePercent },
-    });
+    await prisma.$transaction([
+      prisma.readProgress.upsert({
+        where: { userId_storyId: { userId: auth.id, storyId: id } },
+        create: { userId: auth.id, storyId: id, chapterId, percent: safePercent },
+        update: { chapterId, percent: safePercent },
+      }),
+      // The history keeps a per-chapter percentage, so a chapter reopened later
+      // shows how far it was read rather than just that it was opened.
+      prisma.readingHistory.upsert({
+        where: { userId_chapterId: { userId: auth.id, chapterId } },
+        create: { userId: auth.id, storyId: id, chapterId, percent: safePercent },
+        update: { percent: safePercent, readAt: new Date() },
+      }),
+    ]);
     return { saved: true, percent: safePercent };
   });
 

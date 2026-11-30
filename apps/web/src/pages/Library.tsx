@@ -96,14 +96,7 @@ export function Library() {
 
       {bookmarks.length > 0 && (
         <section className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-base font-semibold text-ink-900">
-              {t('bookmarksTitle')}
-            </h2>
-            <Link to="/history" className="text-xs font-semibold text-saffron-600">
-              {t('readingHistory')}
-            </Link>
-          </div>
+          <h2 className="font-display text-base font-semibold text-ink-900">{t('bookmarksTitle')}</h2>
           <ul className="space-y-2">
             {bookmarks.map((mark) => (
               <li key={mark.chapterId}>

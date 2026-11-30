@@ -79,7 +79,9 @@ export function History() {
                 </div>
                 <div className="shrink-0 text-right">
                   <p className="text-[11px] text-ink-400">{relativeDate(row.readAt)}</p>
-                  <p className="text-[11px] text-ink-400">{row.percent}%</p>
+                  {row.percent > 0 && (
+                    <p className="text-[11px] text-ink-400">{row.percent}%</p>
+                  )}
                 </div>
               </Link>
             </li>
