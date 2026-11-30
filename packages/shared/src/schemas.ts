@@ -2,7 +2,9 @@ import { z } from 'zod';
 import {
   MAX_CATEGORIES_PER_STORY,
   MAX_TAGS_PER_STORY,
+  READING_LIST_LIMITS,
   CATEGORY_GROUP_SLUGS,
+  COIN_TX_TYPES,
   BOT_LOCALES,
   SYSTEM_LOCALES,
   MESSAGE_PRIVACY,
@@ -13,9 +15,13 @@ import {
   STORY_STATUS,
   STORY_WRITER_STATUS,
   STORE_PLATFORMS,
+  PAYMENT_ORDER_STATUS,
+  PAYMENT_PROVIDERS,
+  REFUND_REQUEST_STATUS,
   TICK_TIERS,
   CHAPTER_FEEDBACK_KINDS,
   CHAPTER_WRITER_STATUS,
+  NOTIFICATION_CATEGORIES,
   USERNAME_PATTERN,
 } from './constants.js';
 import { RICH_ALIGNS, RICH_BLOCK_TYPES, RICH_LIMITS, RICH_MARKS } from './richText.js';
@@ -206,7 +212,11 @@ export const discoverQuerySchema = z.object({
 
 export const ratingSchema = z.object({ stars: z.number().int().min(1).max(5) });
 
-export const commentSchema = z.object({ body: z.string().trim().min(1).max(1000) });
+export const commentSchema = z.object({
+  body: z.string().trim().min(1).max(1000),
+  /** Answers another comment in the same thread (PRD §26 "नई रिप्लाई"). */
+  parentId: z.string().trim().max(40).optional(),
+});
 
 export const giftSchema = z
   .object({
@@ -214,12 +224,73 @@ export const giftSchema = z
     giftId: z.string().trim().min(1).max(60).optional(),
     coins: z.number().int().min(1).max(ECONOMY.maxGiftCoins).optional(),
     message: z.string().trim().max(200).optional(),
+    /** Stable per gift sheet so a retried tap sends one gift, not two. */
+    idempotencyKey: z.string().trim().min(8).max(120).optional(),
   })
   .refine((value) => Boolean(value.giftId || value.coins), {
     message: 'giftId or coins is required',
   });
 
-export const createOrderSchema = z.object({ packId: z.string().min(1).max(60) });
+export const createOrderSchema = z.object({
+  packId: z.string().min(1).max(60),
+  /** ISO country the buyer is billing from; the server routes the rail on it. */
+  country: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]{2}$/)
+    .optional(),
+  /** `android` / `ios` ask the server for a store-priced checkout instead. */
+  platform: z.enum(STORE_PLATFORMS).optional(),
+});
+
+export const paymentMethodsQuerySchema = z.object({
+  country: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]{2}$/)
+    .default('IN'),
+  platform: z.enum(STORE_PLATFORMS).optional(),
+});
+
+export const paymentHistoryQuerySchema = z.object({
+  status: z.enum(PAYMENT_ORDER_STATUS).optional(),
+  cursor: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+/** A buyer's own refund request; approval stays with finance. */
+export const refundRequestSchema = z.object({
+  reason: z.string().trim().min(3).max(200),
+});
+
+/** A declined attempt the client saw; the rail's own code is kept for support. */
+export const paymentFailureSchema = z.object({
+  code: z.string().trim().max(60).optional(),
+  reason: z.string().trim().max(300).optional(),
+});
+
+export const refundDecisionSchema = z.object({
+  note: z.string().trim().max(200).optional(),
+});
+
+export const adminPaymentQuerySchema = z.object({
+  status: z.enum(PAYMENT_ORDER_STATUS).optional(),
+  provider: z.enum(PAYMENT_PROVIDERS).optional(),
+  refund: z.enum(REFUND_REQUEST_STATUS).optional(),
+  q: z.string().trim().max(120).optional(),
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+export const adminPaymentReportQuerySchema = z.object({
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+  /** Days of daily buckets to return, newest last. */
+  days: z.coerce.number().int().min(1).max(90).default(14),
+});
 
 export const kycSchema = z.object({
   pan: z.string().trim().toUpperCase().length(10),
@@ -287,7 +358,7 @@ export const followRequestActionSchema = z.object({
 });
 
 export const reportSchema = z.object({
-  targetType: z.enum(['STORY', 'CHAPTER', 'COMMENT', 'USER']),
+  targetType: z.enum(['STORY', 'CHAPTER', 'COMMENT', 'USER', 'GROUP']),
   targetId: z.string().min(1).max(60),
   reason: z.enum(['COPYRIGHT', 'ABUSE', 'SPAM', 'ADULT', 'OTHER']),
   details: z.string().trim().max(2000).optional(),
@@ -338,6 +409,37 @@ export const adminUserPatchSchema = z.object({
 export const adminCoinAdjustSchema = z.object({
   delta: z.number().int().min(-100000).max(100000).refine((v) => v !== 0, 'delta must not be 0'),
   reason: z.string().trim().min(3).max(200),
+  /** Replayed on a retried request so a double submit moves coins once. */
+  idempotencyKey: z.string().trim().min(8).max(120).optional(),
+});
+
+/** Promotional coins are a gift from the platform: credit only, with a campaign name. */
+export const adminCoinBonusSchema = z.object({
+  coins: z.number().int().min(1).max(100000),
+  reason: z.string().trim().min(3).max(200),
+  idempotencyKey: z.string().trim().min(8).max(120).optional(),
+});
+
+export const walletTxReviewSchema = z.object({
+  verdict: z.enum(['OK', 'SUSPICIOUS']),
+  note: z.string().trim().max(300).optional(),
+});
+
+export const walletHistoryQuerySchema = z.object({
+  type: z.enum(COIN_TX_TYPES).optional(),
+  cursor: z.string().trim().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+
+export const adminWalletQuerySchema = z.object({
+  q: z.string().trim().max(120).optional(),
+  userId: z.string().trim().min(1).optional(),
+  type: z.enum(COIN_TX_TYPES).optional(),
+  reference: z.string().trim().min(1).optional(),
+  from: z.string().trim().min(1).optional(),
+  to: z.string().trim().min(1).optional(),
+  cursor: z.string().trim().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
 export const adminCommentPatchSchema = z.object({
@@ -451,6 +553,57 @@ export const deleteAccountSchema = z.object({
   confirm: z.literal('DELETE'),
 });
 
+/** Each switch is optional: a settings screen sends only the row the reader tapped. */
+export const notificationPreferenceSchema = z
+  .object({
+    categories: z
+      .record(
+        z.enum(NOTIFICATION_CATEGORIES),
+        // One channel at a time is enough: the screen sends only the switch that
+        // moved and the server keeps the other one where it was.
+        z
+          .object({ inApp: z.boolean().optional(), push: z.boolean().optional() })
+          .refine((value) => value.inApp !== undefined || value.push !== undefined, {
+            message: 'nothing to update',
+          }),
+      )
+      .optional(),
+    pushEnabled: z.boolean().optional(),
+    emailEnabled: z.boolean().optional(),
+  })
+  .refine(
+    (input) =>
+      input.categories !== undefined ||
+      input.pushEnabled !== undefined ||
+      input.emailEnabled !== undefined,
+    { message: 'nothing to update' },
+  );
+
+const readingListName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(READING_LIST_LIMITS.nameChars);
+
+/** A reader's own shelf (PRD §27). The description is optional and short by design. */
+export const readingListSchema = z.object({
+  name: readingListName,
+  description: z.string().trim().max(READING_LIST_LIMITS.descriptionChars).optional(),
+});
+
+export const readingListUpdateSchema = z
+  .object({
+    name: readingListName.optional(),
+    description: z.string().trim().max(READING_LIST_LIMITS.descriptionChars).nullable().optional(),
+  })
+  .refine((input) => input.name !== undefined || input.description !== undefined, {
+    message: 'nothing to update',
+  });
+
+export const readingListItemSchema = z.object({
+  storyId: z.string().trim().min(1).max(60),
+});
+
 export const pushTokenSchema = z.object({
   token: z.string().trim().min(10).max(300),
   platform: z.enum(['android', 'ios', 'web']).default('android'),
@@ -484,11 +637,24 @@ export const createPostSchema = z.object({
 
 export const postCommentSchema = z.object({
   body: z.string().trim().min(1).max(600),
+  parentId: z.string().trim().max(40).optional(),
 });
 
-export const sendMessageSchema = z.object({
-  body: z.string().trim().min(1).max(1000),
-});
+/** Only media this server stored may be attached to a message. */
+const UPLOAD_PATH = /^\/api\/uploads\/[a-zA-Z0-9-]+\.(png|jpg|webp|gif|mp4|webm)$/;
+
+export const sendMessageSchema = z
+  .object({
+    body: z.string().trim().max(1000).default(''),
+    mediaUrl: z.string().trim().regex(UPLOAD_PATH).optional(),
+    mediaType: z.enum(['IMAGE', 'VIDEO']).optional(),
+  })
+  .refine((value) => value.body.length > 0 || Boolean(value.mediaUrl), {
+    message: 'A message needs text or media',
+  })
+  .refine((value) => !value.mediaUrl || Boolean(value.mediaType), {
+    message: 'mediaType is required with mediaUrl',
+  });
 
 export const openDirectSchema = z.object({
   userId: z.string().min(1).max(60),
@@ -506,14 +672,49 @@ export const callSignalSchema = z.object({
   payload: z.unknown(),
 });
 
+/**
+ * A creator's community room or any user's group. Groups are the only kind a
+ * plain reader may open; PUBLIC communities stay with creators (§23).
+ */
 export const createRoomSchema = z.object({
   name: z.string().trim().min(3).max(60),
   description: z.string().trim().max(300).optional(),
+  kind: z.enum(['PUBLIC', 'GROUP']).default('PUBLIC'),
+  avatarUrl: z.string().trim().regex(UPLOAD_PATH).optional(),
+  rules: z.string().trim().max(1500).optional(),
 });
 
 export const updateRoomSchema = z.object({
   name: z.string().trim().min(3).max(60).optional(),
   description: z.string().trim().max(300).nullable().optional(),
+  avatarUrl: z.string().trim().regex(UPLOAD_PATH).nullable().optional(),
+  rules: z.string().trim().max(1500).nullable().optional(),
+  inviteEnabled: z.boolean().optional(),
+});
+
+/** Owner-only: who in the group moderates alongside them. */
+export const groupMemberRoleSchema = z.object({
+  role: z.enum(['ADMIN', 'MEMBER']),
+});
+
+export const groupMemberSchema = z.object({
+  userId: z.string().min(1).max(60),
+});
+
+/** Muting is a timeout, never permanent: at most a week. */
+export const groupMuteSchema = z.object({
+  minutes: z.number().int().min(1).max(10_080),
+  reason: z.string().trim().max(200).optional(),
+});
+
+export const groupReportSchema = z.object({
+  reason: z.enum(['ABUSE', 'SPAM', 'ADULT', 'OTHER']),
+  details: z.string().trim().max(2000).optional(),
+});
+
+export const adminGroupActionSchema = z.object({
+  action: z.enum(['SUSPEND', 'REINSTATE']),
+  note: z.string().trim().max(500).optional(),
 });
 
 export const membershipSchema = z.object({
@@ -578,6 +779,25 @@ export const adminStoryPatchSchema = z.object({
 export const adminPayoutPatchSchema = z.object({
   status: z.enum(['PROCESSING', 'PAID', 'REJECTED']),
   note: z.string().trim().max(500).optional(),
+});
+
+/** Commercial terms (PRD §17.1). Basis points, so a 50:50 example stays exact. */
+export const revenueSettingSchema = z.object({
+  premiumShareBps: z.number().int().min(0).max(10_000),
+  giftShareBps: z.number().int().min(0).max(10_000),
+  adShareBps: z.number().int().min(0).max(10_000),
+  gatewayFeeBps: z.number().int().min(0).max(2_000),
+  holdDays: z.number().int().min(0).max(90),
+  minPayoutCoins: z.number().int().min(1).max(100_000),
+  note: z.string().trim().max(500).optional(),
+});
+
+/** Finance approving pending earnings, either by author or across the queue. */
+export const adminEarningApproveSchema = z.object({
+  authorId: z.string().trim().min(1).optional(),
+  /** Only rows older than this are touched; omitted means every pending row. */
+  olderThanDays: z.number().int().min(0).max(365).optional(),
+  limit: z.number().int().min(1).max(500).optional(),
 });
 
 export type SupportChatInput = z.infer<typeof supportChatSchema>;

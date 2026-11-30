@@ -1,13 +1,32 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { COIN_PACKS, createOrderSchema, hasRole, verifyPaymentSchema } from '@qisso/shared';
+import {
+  COIN_PACKS,
+  createOrderSchema,
+  hasRole,
+  paymentHistoryQuerySchema,
+  paymentFailureSchema,
+  paymentMethodsQuerySchema,
+  refundRequestSchema,
+  verifyPaymentSchema,
+  walletHistoryQuerySchema,
+} from '@qisso/shared';
 import { config } from '../config.js';
 import { hmacBase64, safeEqual } from '../lib/crypto.js';
 import { prisma } from '../lib/db.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
-import { toWalletView } from '../lib/serialize.js';
+import { toTransactionView, toWalletView } from '../lib/serialize.js';
+import { audit } from '../lib/admin.js';
 import { pendingPayoutCoins } from '../services/coins.js';
 import { fulfillPaymentOrder } from '../services/orderFulfillment.js';
+import {
+  checkoutProvider,
+  isRefundable,
+  markOrderFailed,
+  markOrderPending,
+  resolveCheckout,
+  toPaymentHistoryRow,
+} from '../services/payments.js';
 import { createProviderOrder } from '../services/razorpay.js';
 import { isUniqueViolation } from './chapters.js';
 
@@ -20,6 +39,9 @@ interface RazorpayWebhookBody {
         order_id?: string;
         amount?: number;
         status?: string;
+        method?: string;
+        error_code?: string;
+        error_description?: string;
       };
     };
   };
@@ -33,21 +55,26 @@ export async function commerceRoutes(app: FastifyInstance): Promise<void> {
     return toWalletView(wallet, pending);
   });
 
+  /**
+   * The ledger, newest first (PRD §15). Each row carries its own id, the balance
+   * it left behind and any admin review, so a reader can reconcile the history
+   * against the balance without asking support.
+   */
   app.get('/wallet/transactions', async (req) => {
     const auth = await app.authenticate(req);
+    const query = parse(walletHistoryQuerySchema, req.query);
+    const limit = query.limit ?? 30;
     const rows = await prisma.coinTransaction.findMany({
-      where: { userId: auth.id },
-      orderBy: { createdAt: 'desc' },
-      take: 50,
+      where: { userId: auth.id, ...(query.type ? { type: query.type } : {}) },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
+      ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
     });
-    return rows.map((row) => ({
-      id: row.id,
-      delta: row.delta,
-      type: row.type,
-      balanceAfter: row.balanceAfter,
-      reference: row.reference,
-      createdAt: row.createdAt.toISOString(),
-    }));
+    const page = rows.slice(0, limit);
+    return {
+      rows: page.map(toTransactionView),
+      nextCursor: rows.length > limit ? page[page.length - 1]?.id ?? null : null,
+    };
   });
 
   app.get('/coin-packs', async () => {
@@ -63,9 +90,44 @@ export async function commerceRoutes(app: FastifyInstance): Promise<void> {
     return COIN_PACKS.map((p) => ({ ...p }));
   });
 
+  /** Which rail and which methods this device in this country should see. */
+  app.get('/payments/methods', async (req) => {
+    const query = parse(paymentMethodsQuerySchema, req.query);
+    return resolveCheckout({ country: query.country, platform: query.platform });
+  });
+
+  /**
+   * Payment history for the buyer: every checkout they opened, what the rail
+   * said, and whether a refund can still be asked for (PRD §16).
+   */
+  app.get('/payments/orders', async (req) => {
+    const auth = await app.authenticate(req);
+    const query = parse(paymentHistoryQuerySchema, req.query);
+    const rows = await prisma.paymentOrder.findMany({
+      where: { userId: auth.id, ...(query.status ? { status: query.status } : {}) },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: query.limit + 1,
+      ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
+    });
+    const page = rows.slice(0, query.limit);
+    return {
+      rows: page.map(toPaymentHistoryRow),
+      nextCursor: rows.length > query.limit ? page[page.length - 1]?.id ?? null : null,
+    };
+  });
+
   app.post('/payments/orders', async (req, reply) => {
     const auth = await app.authenticate(req);
-    const { packId } = parse(createOrderSchema, req.body);
+    const input = parse(createOrderSchema, req.body);
+    const { packId } = input;
+    const checkout = resolveCheckout({ country: input.country, platform: input.platform });
+    if (checkout.storeRequired) {
+      throw badRequest(
+        'store_billing_required',
+        'This platform must sell the pack through its own store',
+      );
+    }
+    const provider = checkoutProvider(checkout);
 
     const stored = await prisma.coinPack.findUnique({ where: { id: packId } });
     const fallback = COIN_PACKS.find((p) => p.id === packId);
@@ -89,7 +151,9 @@ export async function commerceRoutes(app: FastifyInstance): Promise<void> {
         packId: pack.id,
         coins: pack.coins,
         amountInPaise: pack.priceInPaise,
-        provider: 'razorpay',
+        currency: checkout.currency,
+        country: checkout.country,
+        provider,
         providerOrderId: providerOrder.providerOrderId,
         status: 'CREATED',
       },
@@ -98,13 +162,14 @@ export async function commerceRoutes(app: FastifyInstance): Promise<void> {
     reply.code(201);
     return {
       orderId: order.id,
-      provider: 'razorpay' as const,
+      provider,
       providerOrderId: order.providerOrderId,
       amountInPaise: order.amountInPaise,
       coins: order.coins,
-      currency: 'INR' as const,
+      currency: order.currency,
       keyId: config.razorpay.keyId,
       status: 'CREATED' as const,
+      fallback: checkout.fallback,
     };
   });
 
@@ -126,6 +191,23 @@ export async function commerceRoutes(app: FastifyInstance): Promise<void> {
     const entity = body.payload?.payment?.entity;
     const event = body.event;
 
+    // A failure is a real record, not noise: the buyer sees why it failed and
+    // finance can tell a declined card from an abandoned checkout (PRD §16).
+    if (event === 'payment.failed') {
+      if (!entity?.order_id) {
+        throw badRequest('malformed_payload', 'Webhook is missing order id');
+      }
+      const failed = await prisma.paymentOrder.findUnique({
+        where: { providerOrderId: entity.order_id },
+      });
+      if (!failed) return { status: 'ignored', reason: 'unknown_order' };
+      const status = await markOrderFailed(failed.id, {
+        code: entity.error_code ?? null,
+        reason: entity.error_description ?? null,
+      });
+      return { status: status === 'FAILED' ? 'failed_recorded' : 'ignored', orderStatus: status };
+    }
+
     if (event !== 'payment.captured' && event !== 'order.paid') {
       return { status: 'ignored', reason: `unhandled_event:${event ?? 'unknown'}` };
     }
@@ -139,6 +221,13 @@ export async function commerceRoutes(app: FastifyInstance): Promise<void> {
     if (!order) return { status: 'ignored', reason: 'unknown_order' };
     if (typeof entity.amount === 'number' && entity.amount !== order.amountInPaise) {
       throw badRequest('amount_mismatch', 'Paid amount does not match the order');
+    }
+
+    if (entity.method) {
+      await prisma.paymentOrder.updateMany({
+        where: { id: order.id, method: null },
+        data: { method: entity.method.toUpperCase() },
+      });
     }
 
     try {
@@ -202,7 +291,68 @@ export async function commerceRoutes(app: FastifyInstance): Promise<void> {
       amountInPaise: order.amountInPaise,
       providerOrderId: order.providerOrderId,
       paidAt: order.paidAt?.toISOString() ?? null,
+      failureReason: order.failureReason,
     };
+  });
+
+  /** The checkout sheet is open; the order reads as pending from here on. */
+  app.post('/payments/orders/:id/pending', async (req) => {
+    const auth = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    const order = await prisma.paymentOrder.findUnique({ where: { id } });
+    if (!order) throw notFound('Order not found');
+    if (order.userId !== auth.id) throw forbidden('This order belongs to another account');
+    return { orderId: order.id, status: await markOrderPending(order.id) };
+  });
+
+  /**
+   * The browser saw the attempt fail (declined card, sheet dismissed after an
+   * error). The rail's own webhook may still confirm a payment, so a paid order
+   * is never downgraded here.
+   */
+  app.post('/payments/orders/:id/failed', async (req) => {
+    const auth = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    const input = parse(paymentFailureSchema, req.body);
+    const order = await prisma.paymentOrder.findUnique({ where: { id } });
+    if (!order) throw notFound('Order not found');
+    if (order.userId !== auth.id) throw forbidden('This order belongs to another account');
+    const status = await markOrderFailed(order.id, input);
+    return { orderId: order.id, status };
+  });
+
+  /**
+   * A buyer's refund request. Finance decides — the money only moves through
+   * the admin approval — but the request is recorded on the order so support
+   * can answer "where is my refund" without reading a mailbox.
+   */
+  app.post('/payments/orders/:id/refund', async (req) => {
+    const auth = await app.authenticate(req);
+    const { id } = req.params as { id: string };
+    const input = parse(refundRequestSchema, req.body);
+    const order = await prisma.paymentOrder.findUnique({ where: { id } });
+    if (!order) throw notFound('Order not found');
+    if (order.userId !== auth.id) throw forbidden('This order belongs to another account');
+    if (order.refundRequestStatus === 'REQUESTED') {
+      throw conflict('refund_request_open', 'A refund request for this order is already open');
+    }
+    if (!isRefundable(order)) {
+      throw conflict('not_refundable', 'This order can no longer be refunded');
+    }
+
+    const updated = await prisma.paymentOrder.update({
+      where: { id: order.id },
+      data: {
+        refundRequestStatus: 'REQUESTED',
+        refundRequestReason: input.reason,
+        refundRequestedAt: new Date(),
+      },
+    });
+    await audit(auth.id, 'REFUND_REQUESTED', 'ORDER', order.id, {
+      reason: input.reason,
+      amountInPaise: order.amountInPaise,
+    });
+    return toPaymentHistoryRow(updated);
   });
 
   /** Local-only shortcut so the coin flow can be exercised without a Razorpay account. */

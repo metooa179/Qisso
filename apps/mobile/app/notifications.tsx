@@ -1,21 +1,40 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { notificationBody, notificationTitle, type NotificationView } from '@qisso/shared';
+import {
+  NOTIFICATION_CATEGORIES,
+  notificationBody,
+  notificationCategoryLabel,
+  notificationTitle,
+  type NotificationCategory,
+  type NotificationView,
+} from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { BackBar, Page } from '../src/shell';
 import { usePrefs } from '../src/prefs';
-import { Empty, ErrorNote, Loading } from '../src/ui';
+import { Chip, Empty, ErrorNote, Loading } from '../src/ui';
 import { colors, radius, space, type } from '../src/theme';
 
 const ICONS: Record<string, string> = {
+  STORY_LIKE: '❤️',
   POST_LIKE: '❤️',
+  STORY_COMMENT: '💬',
   POST_COMMENT: '💬',
+  COMMENT_REPLY: '💬',
   FOLLOW: '➕',
   MESSAGE: '✉️',
+  CALL: '📞',
+  NEW_CHAPTER: '📖',
+  STORY_UPDATE: '📖',
+  PREMIUM_UNLOCK: '💎',
+  PAYMENT: '🪙',
+  PAYOUT: '🪙',
   MEMBERSHIP: '💎',
+  ADMIN_ANNOUNCEMENT: '📣',
   SYSTEM: '🔔',
 };
+
+type Filter = NotificationCategory | 'all';
 
 export default function NotificationsScreen() {
   const router = useRouter();
@@ -23,14 +42,22 @@ export default function NotificationsScreen() {
   const [items, setItems] = useState<NotificationView[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+  const [unreadOnly, setUnreadOnly] = useState(false);
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setLoading(true);
     void api
-      .notifications()
+      .notifications({
+        ...(filter === 'all' ? {} : { category: filter }),
+        ...(unreadOnly ? { unreadOnly: true } : {}),
+      })
       .then(setItems)
       .catch((err: unknown) => setError(errorMessage(err)))
       .finally(() => setLoading(false));
-  }, []);
+  }, [filter, unreadOnly]);
+
+  useEffect(load, [load]);
 
   async function open(item: NotificationView) {
     if (!item.readAt) {
@@ -51,6 +78,30 @@ export default function NotificationsScreen() {
     <Page unread={unread} scroll={false}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <BackBar title={t('notificationsTitle')} />
+      <Pressable onPress={() => router.push('/notification-settings')}>
+        <Text style={styles.settings}>{t('notifPrefsTitle')}</Text>
+      </Pressable>
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+        <Chip
+          label={t('notifFilterAll')}
+          active={filter === 'all'}
+          onPress={() => setFilter('all')}
+        />
+        {NOTIFICATION_CATEGORIES.map((category) => (
+          <Chip
+            key={category}
+            label={notificationCategoryLabel(locale, category)}
+            active={filter === category}
+            onPress={() => setFilter(category)}
+          />
+        ))}
+      </ScrollView>
+
+      <Pressable onPress={() => setUnreadOnly((current) => !current)}>
+        <Text style={[styles.markAll, !unreadOnly && styles.muted]}>{t('notifFilterUnread')}</Text>
+      </Pressable>
+
       {unread > 0 ? (
         <Pressable
           onPress={async () => {
@@ -95,6 +146,9 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.paper },
   content: { padding: space(4), gap: space(2) },
   markAll: { color: colors.saffron, fontSize: 13, fontWeight: '600', textAlign: 'right' },
+  muted: { color: colors.inkMuted },
+  settings: { color: colors.saffron, fontSize: 12, textAlign: 'left' },
+  chips: { gap: space(2), paddingVertical: space(1) },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

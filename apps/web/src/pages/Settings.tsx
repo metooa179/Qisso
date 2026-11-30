@@ -573,6 +573,10 @@ export function Settings() {
       </section>
 
       <section className="card mt-4 divide-y divide-ink-200 overflow-hidden">
+        <Link to="/notifications/settings" className="row text-sm text-ink-800">
+          {t('notifPrefsTitle')}
+          <Icon name="chevronRight" size={14} />
+        </Link>
         <button
           onClick={() => {
             signOut();

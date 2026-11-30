@@ -1,10 +1,10 @@
 import type { FastifyInstance } from 'fastify';
-import { adminCoinAdjustSchema, adminCommentPatchSchema } from '@qisso/shared';
+import { adminCoinAdjustSchema, adminCoinBonusSchema, adminCommentPatchSchema } from '@qisso/shared';
 import { audit, requireCapability } from '../lib/admin.js';
 import { prisma } from '../lib/db.js';
 import { notFound } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
-import { adjustCoins } from '../services/coins.js';
+import { adjustCoins, grantPromoBonus } from '../services/coins.js';
 import { writerBadgesFor } from '../services/writerBadge.js';
 
 const DEFAULT_LIMIT = 50;
@@ -191,7 +191,11 @@ export async function adminSupportRoutes(app: FastifyInstance): Promise<void> {
     };
   });
 
-  /** Wallet correction for a ticket: every rupee is traceable to a reason. */
+  /**
+   * Wallet correction for a ticket. The movement and its audit row land in one
+   * transaction, and the caller's idempotency key makes a double submit move
+   * coins once (PRD §15).
+   */
   app.post('/admin/users/:id/coins', async (req) => {
     const auth = await requireCapability(app, req, 'FINANCE');
     const { id } = req.params as { id: string };
@@ -204,11 +208,41 @@ export async function adminSupportRoutes(app: FastifyInstance): Promise<void> {
         userId: id,
         delta: input.delta,
         reason: input.reason,
-        idempotencyKey: `admin-adjust-${id}-${Date.now()}`,
+        actorId: auth.id,
+        idempotencyKey: input.idempotencyKey ?? `admin-adjust-${auth.id}-${id}-${Date.now()}`,
       }),
     );
-    await audit(auth.id, 'WALLET_ADJUSTED', 'USER', id, { delta: input.delta, reason: input.reason });
-    return { id, coinBalance: result.coinBalance, delta: input.delta };
+    return {
+      id,
+      coinBalance: result.coinBalance,
+      delta: input.delta,
+      transactionId: result.transactionId,
+    };
+  });
+
+  /** Promotional coins: credited as PROMO_BONUS with the campaign on the row. */
+  app.post('/admin/users/:id/coins/bonus', async (req) => {
+    const auth = await requireCapability(app, req, 'FINANCE');
+    const { id } = req.params as { id: string };
+    const input = parse(adminCoinBonusSchema, req.body);
+    const user = await prisma.user.findUnique({ where: { id }, include: { wallet: true } });
+    if (!user || !user.wallet) throw notFound('User or wallet not found');
+
+    const result = await prisma.$transaction((tx) =>
+      grantPromoBonus(tx, {
+        userId: id,
+        coins: input.coins,
+        reason: input.reason,
+        actorId: auth.id,
+        idempotencyKey: input.idempotencyKey ?? `admin-bonus-${auth.id}-${id}-${Date.now()}`,
+      }),
+    );
+    return {
+      id,
+      coinBalance: result.coinBalance,
+      coins: input.coins,
+      transactionId: result.transactionId,
+    };
   });
 
   /** Writers worth promoting: the same counters the लेखक badge is built from. */

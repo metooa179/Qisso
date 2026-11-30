@@ -142,6 +142,7 @@ describe('notifications', () => {
     const legacy: NotificationView = {
       id: 'legacy',
       type: 'SYSTEM',
+      category: 'system',
       titleKey: null,
       params: null,
       bodyKey: null,

@@ -1,4 +1,4 @@
-import { DEFAULT_LOCALE } from './constants.js';
+import { DEFAULT_LOCALE, type NotificationCategory } from './constants.js';
 import { t, type StringKey } from './i18n.js';
 import type { NotificationView } from './types.js';
 
@@ -105,6 +105,30 @@ export function localizedOr(
 export function notificationTitle(locale: string | undefined, row: NotificationView): string {
   if (!row.titleKey) return localizedOr(locale, row.title, 'notificationFallbackTitle');
   return t(locale, row.titleKey as StringKey, row.params ?? undefined);
+}
+
+/** The settings screen label for one switch, in the reader's language. */
+export const NOTIFICATION_CATEGORY_KEYS: Record<NotificationCategory, StringKey> = {
+  follow: 'notifCategoryFollow',
+  like: 'notifCategoryLike',
+  comment: 'notifCategoryComment',
+  reply: 'notifCategoryReply',
+  message: 'notifCategoryMessage',
+  chapter: 'notifCategoryChapter',
+  story: 'notifCategoryStory',
+  premium: 'notifCategoryPremium',
+  payment: 'notifCategoryPayment',
+  payout: 'notifCategoryPayout',
+  subscription: 'notifCategorySubscription',
+  system: 'notifCategorySystem',
+  announcement: 'notifCategoryAnnouncement',
+};
+
+export function notificationCategoryLabel(
+  locale: string | undefined,
+  category: NotificationCategory,
+): string {
+  return t(locale, NOTIFICATION_CATEGORY_KEYS[category]);
 }
 
 export function notificationBody(locale: string | undefined, row: NotificationView): string | null {

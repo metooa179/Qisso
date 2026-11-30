@@ -93,15 +93,13 @@ export async function toggleFollow(
     },
   });
 
-  if (isPrivate) {
-    void notify({
-      userId: target.id,
-      type: 'FOLLOW',
-      titleKey: 'notifFollowRequest',
-      params: { name: viewer.displayName },
-      href: '/settings',
-    });
-  }
+  void notify({
+    userId: target.id,
+    type: 'FOLLOW',
+    titleKey: isPrivate ? 'notifFollowRequest' : 'notifNewFollower',
+    params: { name: viewer.displayName },
+    href: isPrivate ? '/settings' : `/profile/${viewer.id}`,
+  });
 
   return {
     following: !isPrivate,

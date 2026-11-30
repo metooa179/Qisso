@@ -109,14 +109,60 @@ gets the header only (`canViewContent: false`).
 | POST | `/stories/:id/rating` | user | `{ stars: 1..5 }`, one per reader |
 | GET | `/stories/:id/comments` | — | Paginated comments |
 | POST | `/stories/:id/comments` | user | `{ body }` |
-| POST | `/stories/:id/gift` | user | `{ coins: 5\|10\|50, message? }` |
+| POST | `/stories/:id/gift` | user | `{ coins: 5\|10\|50, message?, idempotencyKey? }`; replaying the key sends one gift |
 | POST | `/stories/:id/progress` | user | `{ chapterId, percent? }` (0–100), drives "continue reading" |
-| POST | `/notifications/push-token` | user | `{ token, platform }`, upserted per device |
-| DELETE | `/notifications/push-token` | user | `{ token }`, called on sign-out |
 | GET | `/stories/:id/translations` | — | Story and free-chapter translations already produced |
 | POST | `/stories/:id/translate` | owner/admin | `{ locale, chapterId? }`; premium bodies stay untranslated |
-| GET | `/me/library` | user | Stories in progress with `lastChapter` |
+| GET | `/me/library` | user | Stories in progress with `lastChapter`, `percent`, `latestChapter`, `newChapters` |
 | GET | `/me/unlocks` | user | Purchased chapters |
+
+## Library, history and reading lists (§27)
+
+| Method | Path | Auth | Notes |
+| --- | --- | --- | --- |
+| GET | `/me/library` | user | Continue reading, newest first: story summary, `lastChapter`, `percent`, `latestChapter`, `newChapters` |
+| DELETE | `/me/library/:storyId` | user | Off the shelf only; history and save stay. `{ removed }` |
+| GET | `/me/saved` | user | Favourite stories (`SavedStory`), the shelf the story page toggles |
+| GET | `/me/history?limit=` | user | Opened chapters, newest first |
+| DELETE | `/me/history/:chapterId` | user | Forgets one opened chapter, `{ removed }` |
+| DELETE | `/me/history` | user | Clears the whole history, `{ removed }` |
+| GET | `/me/lists` | user | Reading lists with `itemCount`, `covers`, `updatedAt` |
+| POST | `/me/lists` | user | `{ name, description? }` → 201; capped at `READING_LIST_LIMITS.lists` (40) |
+| PATCH | `/me/lists/:id` | owner | `{ name?, description? }`; a foreign id answers 404 |
+| DELETE | `/me/lists/:id` | owner | The list goes, the stories stay |
+| GET | `/me/lists/:id` | owner | `{ list, items }`; each item carries the story summary, `lastChapter`, `percent`, `newChapters` |
+| POST | `/me/lists/:id/items` | owner | `{ storyId }` → `{ added, itemCount }`; adding twice is a no-op |
+| DELETE | `/me/lists/:id/items/:storyId` | owner | `{ removed, itemCount }` |
+
+`newChapters` counts published chapters after the reader's resume point, so the library card can
+say "3 new chapters" without opening the story. A story the reader never opened reports
+`lastChapter: null` and `newChapters: 0` — the list is a shelf, not a progress record. Draft
+stories cannot be added, and a list holds up to `READING_LIST_LIMITS.items` (200) stories.
+
+## Notifications (§26)
+
+| Method | Path | Auth | Notes |
+| --- | --- | --- | --- |
+| GET | `/notifications` | user | `category` (one of `NOTIFICATION_CATEGORIES`), `type`, `unreadOnly`, `cursor`, `limit` |
+| GET | `/notifications/summary` | user | `{ unread, total }` for the bell badge; no rows |
+| POST | `/notifications/:id/read` | user | Marks one row read, idempotent |
+| POST | `/notifications/read-all` | user | Marks every unread row read |
+| DELETE | `/notifications/read` | user | Removes the rows already read, `{ removed }` |
+| GET | `/notifications/preferences` | user | `{ categories: { <category>: { inApp, push } }, pushEnabled, emailEnabled }` |
+| PATCH | `/notifications/preferences` | user | Partial: send one category and one channel, the rest keeps its value |
+| POST | `/notifications/push-token` | user | `{ token, platform }`, upserted per device |
+| DELETE | `/notifications/push-token` | user | `{ token }`, called on sign-out |
+| GET | `/admin/broadcast/preview` | staff | `segment`, answers `{ segment, recipients }` before anything is sent |
+| GET | `/admin/broadcasts` | staff | Campaign history with `recipients` and `pushed` |
+
+Every row carries `type` (the event), `category` (the switch it obeys) and `titleKey`/`bodyKey` with
+`params`, so the copy renders in the reader's language instead of being frozen in Hindi. The
+mapping lives in `NOTIFICATION_TYPE_CATEGORY` (`packages/shared/src/constants.ts`); an admin
+announcement is free text and keeps `title`/`body` instead of keys.
+
+A row is written only when the reader's `inApp` switch for that category is on, and push goes out
+only when both the category's `push` switch and `pushEnabled` are on. `announceToUsers` honours the
+`announcement` category, so staff cannot override a mute.
 
 ## Home dashboard
 
@@ -132,10 +178,20 @@ gets the header only (`canViewContent: false`).
 | Method | Path | Auth | Notes |
 | --- | --- | --- | --- |
 | GET | `/wallet` | user | Balance and lifetime totals |
-| GET | `/wallet/transactions` | user | Ledger, newest first |
+| GET | `/wallet/transactions?type=&cursor=&limit=` | user | Ledger, newest first. Returns `{ rows, nextCursor }`; every row carries `id`, `delta`, `balanceAfter` and the review verdict |
 | GET | `/coin-packs` | — | Pack catalogue |
-| POST | `/payments/orders` | user | `{ packId }` → Razorpay order |
-| POST | `/payments/webhook` | signature | HMAC-verified capture; 403 on bad signature, 400 on amount mismatch |
+| GET | `/payments/methods?country=&platform=` | — | `{ country, currency, provider, configured, storeRequired, fallback, methods }`. India gets UPI/cards/netbanking/wallets through Razorpay; any other country uses `PAYMENT_INTL_PROVIDER` and falls back to Razorpay when that rail has no adapter or key; a `platform` of `android`/`ios` returns `store` with `storeRequired: true` |
+| GET | `/payments/orders?status=&cursor=&limit=` | user | The buyer's own payment history: status, method, failure reason, refund request state, and `refundable` |
+| POST | `/payments/orders` | user | `{ packId, country?, platform? }` → order. `country` picks the rail; `platform` of `android`/`ios` is refused with `store_billing_required` (400). Card fields are never accepted |
+| POST | `/payments/orders/:id/pending` | user | Checkout sheet opened; CREATED → PENDING |
+| POST | `/payments/orders/:id/failed` | user | `{ code?, reason? }` records a declined/dismissed attempt. A paid order is never downgraded |
+| POST | `/payments/orders/:id/refund` | user | `{ reason }` opens a refund request on a PAID order within 7 days; one open request per order |
+| GET | `/payments/orders/:id` | user | `{ status, coins, amountInPaise, providerOrderId, paidAt, failureReason }` |
+| POST | `/payments/webhook` | signature | HMAC-verified `payment.captured`, `order.paid` and `payment.failed`; 403 on bad signature, 400 on amount mismatch |
+| GET | `/admin/payments?status=&provider=&refund=&q=&from=&to=&limit=` | admin (FINANCE) | Order list with rail, method, country, failure and refund request on each row |
+| GET | `/admin/payments/report?days=&from=&to=` | admin (FINANCE) | Collected, refunded, net, failure rate, open refund requests, split by provider, method and day |
+| POST | `/admin/payments/:id/refund-request/approve` | admin (FINANCE) | `{ note? }`; refunds through the rail and closes the request |
+| POST | `/admin/payments/:id/refund-request/reject` | admin (FINANCE) | `{ note? }`; closes the request without moving money |
 | POST | `/payments/dev-capture` | user | Dev-only shortcut, 403 unless `ALLOW_DEV_PAYMENTS` |
 | GET | `/payments/store?platform=` | — | `{ enabled, reason?, products }`; the product id each pack must use in Play or the App Store |
 | POST | `/payments/store/verify` | user | `{ packId, platform, productId, token }` → verifies the receipt with Google/Apple, then credits. Replays return `already_paid` |
@@ -164,9 +220,43 @@ gets the header only (`canViewContent: false`).
 | PATCH | `/admin/kyc/:id` | admin | `{ status: VERIFIED\|REJECTED, note? }`, writes an audit entry |
 | GET | `/admin/moderation/queue` | admin | Stories waiting for publication review |
 | PATCH | `/admin/stories/:id/review` | admin | `{ status: APPROVED\|REJECTED, note? }`; approval publishes |
+| GET | `/admin/wallet/transactions?q=&type=&userId=&reference=&from=&to=&cursor=&limit=` | admin (SUPPORT) | Coin ledger with the account on each row, `{ rows, nextCursor, total }` |
+| GET | `/admin/wallet/transactions/:id` | admin (SUPPORT) | One movement with its order, unlock or gift, the five rows either side, and related audit entries |
+| POST | `/admin/wallet/transactions/:id/review` | admin (FINANCE) | `{ verdict: OK\|SUSPICIOUS, note? }`; the ledger row is never edited, the verdict sits beside it and is audited |
+| POST | `/admin/users/:id/coins` | admin (FINANCE) | `{ delta, reason, idempotencyKey? }`; writes an `ADMIN_ADJUSTMENT` row plus audit, refuses to go below zero |
+| POST | `/admin/users/:id/coins/bonus` | admin (SUPPORT) | `{ coins, reason, idempotencyKey? }`; writes a `PROMO_BONUS` row plus audit |
 | GET | `/admin/payouts` | admin | Payout queue with gross, TDS and net amounts |
 | POST | `/admin/payouts/:id/pay` | admin | `{ utr? }`; without a rail it returns `needsManualUtr: true` |
 | POST | `/admin/payouts/run` | admin | Re-runs the monthly settlement by hand |
+
+## Chat and groups (§23)
+
+| Method | Path | Auth | Notes |
+| --- | --- | --- | --- |
+| GET | `/chat/rooms` | user | Every room the caller can see: public, superfan and the groups and threads they belong to |
+| POST | `/chat/rooms` | user | `{ name, kind?: PUBLIC\|GROUP, description?, rules?, avatarUrl? }`. A `GROUP` is open to any reader; a public community still needs `CREATOR`, `WRITER` or `ADMIN` |
+| GET | `/chat/rooms/:id` | user | `canRead` is `false` for a group the caller has not joined, and the view still carries name, rules and member count for the join screen |
+| PATCH | `/chat/rooms/:id` | owner/admin | `{ name?, description?, rules?, avatarUrl?, inviteEnabled? }`; `inviteEnabled` is owner-only |
+| DELETE | `/chat/rooms/:id` | owner/admin | Closes a community room |
+| GET | `/chat/rooms/:id/members` | member/admin | Roster with `role`, `joinedAt`, `mutedUntil`; owner first |
+| POST | `/chat/rooms/:id/members` | group admin | `{ userId }`; only follows in either direction are offered as contacts |
+| DELETE | `/chat/rooms/:id/members/:userId` | group admin | Removing the owner is refused; an admin cannot remove another admin |
+| PATCH | `/chat/rooms/:id/members/:userId` | group owner | `{ role: ADMIN\|MEMBER }` |
+| POST | `/chat/rooms/:id/members/:userId/mute` | group admin | `{ minutes, reason? }`; the owner cannot be muted, an admin cannot mute an admin |
+| DELETE | `/chat/rooms/:id/members/:userId/mute` | group admin | Lifts a mute |
+| POST | `/chat/rooms/:id/leave` | member | The owner must close or hand over the group instead |
+| GET | `/chat/rooms/:id/invite` | member | `{ code, url, enabled }` — the door key |
+| POST | `/chat/rooms/:id/invite/rotate` | group owner | New code, invites back on |
+| GET | `/chat/invites/:code` | user | Join screen: name, description, rules, member count, owner name, `joined` |
+| POST | `/chat/invites/:code/join` | user | `403 group_suspended` / `invites_disabled` when the door is shut |
+| POST | `/chat/rooms/:id/report` | member | `{ reason, details? }`; one open report per member per group |
+| GET | `/chat/contacts?q=&roomId=` | user | Follows in either direction, minus the people already in the room |
+| GET | `/chat/rooms/:id/messages` | member | `403 not_a_member`, `membership_required` or a private-thread refusal |
+| POST | `/chat/rooms/:id/messages` | member | `{ body, mediaUrl?, mediaType?: IMAGE\|VIDEO }`; `403 group_suspended` or `muted` |
+| DELETE | `/chat/messages/:messageId` | author/admin | Leaves a tombstone; group admins moderate their own room |
+| POST | `/chat/direct` | user | Opens or reuses a one-to-one thread |
+| GET | `/admin/groups?status=` | admin (MODERATION) | Groups with member count, message count, owner and open reports |
+| POST | `/admin/groups/:id/action` | admin (MODERATION) | `{ action: SUSPEND\|REINSTATE, note? }`; suspending stops new messages and keeps the history |
 
 ## Status codes
 

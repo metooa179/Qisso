@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ADMIN_ROLES,
+  PAYMENT_ORDER_STATUS,
   PAYOUT,
   STORY_STATUS,
   canAdmin,
+  revenueSplit,
   storyStatusLabel,
   type AdminCapability,
   type StringKey,
@@ -15,11 +17,13 @@ import type {
   AdminKycRow,
   AdminModerationRow,
   AdminOverview,
+  AdminPaymentReport,
   AdminPaymentRow,
   AdminPayoutRow,
   AdminReportRow,
   AdminStoryRow,
   AdminUserRow,
+  RevenueSettingView,
 } from '@qisso/shared';
 import { Icon, type IconName } from '../components/Icon';
 import { Alert, EmptyState, Spinner } from '../components/UI';
@@ -28,6 +32,7 @@ import {
   AuditPanel,
   BroadcastPanel,
   CallsPanel,
+  GroupsPanel,
   CategoriesPanel,
   CommentsPanel,
   SettlementsPanel,
@@ -36,6 +41,7 @@ import {
   SystemPanel,
   UserDrawer,
   WritersPanel,
+  WalletPanel,
 } from '../components/AdminPanels';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -52,9 +58,11 @@ type Tab =
   | 'users'
   | 'stories'
   | 'reports'
+  | 'groups'
   | 'calls'
   | 'comments'
   | 'writers'
+  | 'wallet'
   | 'broadcast'
   | 'audit'
   | 'ads'
@@ -75,9 +83,11 @@ const TABS: Array<{ id: Tab; key: StringKey; icon: IconName; capability: AdminCa
   { id: 'stories', key: 'tabStories', icon: 'book', capability: 'CONTENT' },
   { id: 'categories', key: 'tabCategories', icon: 'book', capability: 'CONTENT' },
   { id: 'reports', key: 'tabReports', icon: 'alert', capability: 'MODERATION' },
+  { id: 'groups', key: 'tabGroups', icon: 'users', capability: 'MODERATION' },
   { id: 'calls', key: 'tabCalls', icon: 'send', capability: 'MODERATION' },
   { id: 'comments', key: 'tabComments', icon: 'help', capability: 'MODERATION' },
   { id: 'writers', key: 'tabWriters', icon: 'pen', capability: 'FINANCE' },
+  { id: 'wallet', key: 'tabWallet', icon: 'coin', capability: 'FINANCE' },
   { id: 'broadcast', key: 'tabBroadcast', icon: 'bell', capability: 'CONTENT' },
   { id: 'audit', key: 'tabAudit', icon: 'shield', capability: 'AUDIT' },
   { id: 'ads', key: 'tabAds', icon: 'chart', capability: 'FINANCE' },
@@ -121,6 +131,8 @@ function Kpi({
   );
 }
 
+const PAYMENT_STATUSES = PAYMENT_ORDER_STATUS;
+
 /** Status colours for the content panel: live, paused, and out of the catalogue. */
 const ADMIN_STATUS_TONE: Record<string, string> = {
   DRAFT: 'bg-ink-300 text-ink-600',
@@ -138,7 +150,22 @@ export function Admin() {
   const [tab, setTab] = useState<Tab>('overview');
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [payments, setPayments] = useState<AdminPaymentRow[]>([]);
+  const [payReport, setPayReport] = useState<AdminPaymentReport | null>(null);
+  const [payNote, setPayNote] = useState('');
+  const [payFilter, setPayFilter] = useState<{ status: string; provider: string; refund: string; q: string }>({
+    status: '',
+    provider: '',
+    refund: '',
+    q: '',
+  });
   const [payouts, setPayouts] = useState<AdminPayoutRow[]>([]);
+  const [revenue, setRevenue] = useState<RevenueSettingView | null>(null);
+  const [revenueDraft, setRevenueDraft] = useState<Record<string, string>>({});
+  const [revenueNote, setRevenueNote] = useState('');
+  const [payoutNotes, setPayoutNotes] = useState<Record<string, string>>({});
+  const [utrFor, setUtrFor] = useState<string | null>(null);
+  const [utrDraft, setUtrDraft] = useState('');
+  const [notice, setNotice] = useState('');
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [stories, setStories] = useState<AdminStoryRow[]>([]);
   const [reports, setReports] = useState<AdminReportRow[]>([]);
@@ -162,8 +189,36 @@ export function Admin() {
       setError('');
       try {
         if (target === 'overview') setOverview(await api.adminOverview());
-        if (target === 'payments') setPayments(await api.adminPayments());
-        if (target === 'payouts') setPayouts(await api.adminPayouts());
+        if (target === 'payments') {
+          const [rows, report] = await Promise.all([
+            api.adminPaymentQuery({
+              ...(payFilter.status ? { status: payFilter.status } : {}),
+              ...(payFilter.provider ? { provider: payFilter.provider } : {}),
+              ...(payFilter.refund ? { refund: payFilter.refund } : {}),
+              ...(payFilter.q ? { q: payFilter.q } : {}),
+            }),
+            api.adminPaymentReport({ days: 14 }),
+          ]);
+          setPayments(rows);
+          setPayReport(report);
+        }
+        if (target === 'payouts') {
+          const [rows, terms] = await Promise.all([
+            api.adminPayouts(),
+            api.adminRevenueSettings(),
+          ]);
+          setPayouts(rows);
+          setRevenue(terms);
+          setRevenueNote(terms.note ?? '');
+          setRevenueDraft({
+            premiumShareBps: String(terms.premiumShareBps / 100),
+            giftShareBps: String(terms.giftShareBps / 100),
+            adShareBps: String(terms.adShareBps / 100),
+            gatewayFeeBps: String(terms.gatewayFeeBps / 100),
+            holdDays: String(terms.holdDays),
+            minPayoutCoins: String(terms.minPayoutCoins),
+          });
+        }
         if (target === 'users') setUsers(await api.adminUsers({ q: query || undefined }));
         if (target === 'stories') setStories(await api.adminStories());
         if (target === 'reports') setReports(await api.adminReports());
@@ -173,7 +228,7 @@ export function Admin() {
         setError(errorMessage(err));
       }
     },
-    [query],
+    [query, payFilter],
   );
 
   useEffect(() => {
@@ -220,20 +275,95 @@ export function Admin() {
     }
   }
 
+  /** The draft rates applied to a ₹100 chapter, so the effect is visible before saving. */
+  function revenuePreview() {
+    const bps = (value: string | undefined) => Math.round(Number(value || '0') * 100);
+    return revenueSplit(100, {
+      shareBps: bps(revenueDraft.premiumShareBps),
+      gatewayFeeBps: bps(revenueDraft.gatewayFeeBps),
+    });
+  }
+
+  /** Percent boxes are typed as percent and stored as basis points. */
+  async function saveRevenue() {
+    const toBps = (value: string) => Math.round(Number(value || '0') * 100);
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const updated = await api.adminUpdateRevenueSettings({
+        premiumShareBps: toBps(revenueDraft.premiumShareBps ?? ''),
+        giftShareBps: toBps(revenueDraft.giftShareBps ?? ''),
+        adShareBps: toBps(revenueDraft.adShareBps ?? ''),
+        gatewayFeeBps: toBps(revenueDraft.gatewayFeeBps ?? ''),
+        holdDays: Math.round(Number(revenueDraft.holdDays || '0')),
+        minPayoutCoins: Math.round(Number(revenueDraft.minPayoutCoins || '0')),
+        ...(revenueNote.trim() ? { note: revenueNote.trim() } : {}),
+      });
+      setRevenue(updated);
+      setNotice(t('admRevenueSaved'));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function approveEarnings() {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api.adminApproveEarnings({});
+      setNotice(
+        result.approved === 0
+          ? t('admEarningsNothing')
+          : t('admEarningsApproved', { count: result.approved, coins: result.coins }),
+      );
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Approve, reject or park a payout, always with the note the writer will see. */
+  async function decidePayout(id: string, status: 'PROCESSING' | 'PAID' | 'REJECTED') {
+    const note = (payoutNotes[id] ?? '').trim();
+    if (status === 'REJECTED' && !note) {
+      setError(t('admPayoutNeedsNote'));
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await api.adminUpdatePayout(id, status, note || undefined);
+      setPayoutNotes((prev) => ({ ...prev, [id]: '' }));
+      setNotice(t('admPayoutDecided'));
+      await loadTab(tab);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   /**
    * Releases a payout. With a live rail the money moves; otherwise ops paste the
    * bank reference, which is the only proof the transfer actually happened.
    */
-  async function releasePayout(id: string) {
+  async function releasePayout(id: string, utr?: string) {
     setBusy(true);
     setError('');
+    setNotice('');
     try {
-      const result = await api.adminPayPayout(id);
+      const result = await api.adminPayPayout(id, utr ? { utr } : undefined);
       if (result.needsManualUtr) {
-        const utr = window.prompt(t('promptUtr'));
-        if (utr && utr.trim().length >= 6) {
-          await api.adminPayPayout(id, { utr: utr.trim() });
-        }
+        setUtrFor(id);
+        setUtrDraft('');
+      } else {
+        setUtrFor(null);
       }
       await loadTab(tab);
     } catch (err) {
@@ -416,147 +546,499 @@ export function Admin() {
         ))}
 
       {tab === 'payments' && (
-        <section className="card overflow-hidden">
-          <div className="flex items-center justify-between px-4 pt-4">
-            <h2 className="font-display text-base font-semibold text-ink-900">{t('paymentOrders')}</h2>
-            <span className="text-[11px] text-ink-500">{t('ordersCount', { count: payments.length })}</span>
-          </div>
-          <div className="mt-2 divide-y divide-ink-200">
-            {payments.length === 0 && (
-              <p className="px-4 py-8 text-center text-sm text-ink-500">{t('noOrders')}</p>
-            )}
-            {payments.map((order) => (
-              <div key={order.id} className="flex items-center gap-3 px-4 py-3">
-                <span
-                  className={`grid h-8 w-8 shrink-0 place-items-center rounded-full ${
-                    order.status === 'PAID'
-                      ? 'bg-emerald-500/15 text-emerald-400'
-                      : order.status === 'FAILED'
-                        ? 'bg-coral-500/15 text-coral-400'
-                        : 'bg-ink-300 text-ink-600'
-                  }`}
-                >
-                  <Icon name="coin" size={14} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm text-ink-800">
-                    {order.user.displayName} · {t('coinCount', { count: order.coins })}
+        <div className="space-y-4">
+          {payReport && (
+            <section className="card p-4">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-base font-semibold text-ink-900">
+                  {t('admPayReport')}
+                </h2>
+                <span className="text-[11px] text-ink-500">{t('admPayRange', { days: 14 })}</span>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+                <Kpi label={t('admPayCollected')} value={rupees(payReport.collectedPaise)} />
+                <Kpi label={t('admPayRefunded')} value={rupees(payReport.refundedPaise)} />
+                <Kpi label={t('admPayNet')} value={rupees(payReport.netPaise)} tone="gold" />
+                <Kpi
+                  label={t('admPayFailureRate')}
+                  value={`${Math.round(payReport.failureRate * 100)}%`}
+                  tone="coral"
+                />
+                <Kpi
+                  label={t('admPayOpenRefunds')}
+                  value={String(payReport.openRefundRequests)}
+                  tone="aqua"
+                />
+              </div>
+
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <div>
+                  <p className="text-[10px] uppercase tracking-[0.16em] text-ink-400">
+                    {t('admPayByProvider')}
                   </p>
-                  <p className="truncate text-[11px] text-ink-500">
-                    {order.providerOrderId} · {relativeDate(order.createdAt)}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className="text-sm font-semibold text-ink-900">{rupees(order.amountInPaise)}</p>
-                  <p
-                    className={`text-[10px] ${
-                      order.status === 'PAID' ? 'text-emerald-400' : 'text-ink-500'
-                    }`}
-                  >
-                    {order.status}
-                  </p>
-                  {order.status === 'PAID' && (
-                    <button
-                      onClick={() => {
-                        const reason = window.prompt(t('promptRefundReason'));
-                        if (!reason || reason.trim().length < 3) return;
-                        void act(async () => {
-                          const result = await api.adminRefundPayment(order.id, reason.trim());
-                          setError(
-                            result.shortfallCoins > 0
-                              ? t('refundClawback', { back: result.coinsClawedBack, short: result.shortfallCoins })
-                              : '',
-                          );
-                        });
-                      }}
-                      disabled={busy}
-                      className="mt-1 text-[10px] font-semibold text-coral-400"
-                    >
-                      {t('refund')}
-                    </button>
+                  {payReport.byProvider.length === 0 && (
+                    <p className="mt-1 text-[11px] text-ink-500">{t('admPayEmpty')}</p>
                   )}
+                  {payReport.byProvider.map((row) => (
+                    <p key={row.provider} className="mt-1 flex justify-between text-[11px] text-ink-600">
+                      <span className="font-mono">{row.provider}</span>
+                      <span>
+                        {rupees(row.collectedPaise)} · {row.count}
+                      </span>
+                    </p>
+                  ))}
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase tracking-[0.16em] text-ink-400">
+                    {t('admPayByMethod')}
+                  </p>
+                  {payReport.byMethod.map((row) => (
+                    <p key={row.method} className="mt-1 flex justify-between text-[11px] text-ink-600">
+                      <span>{row.method}</span>
+                      <span>
+                        {rupees(row.collectedPaise)} · {row.count}
+                      </span>
+                    </p>
+                  ))}
                 </div>
               </div>
-            ))}
-          </div>
-        </section>
+
+              {payReport.byDay.length > 0 && (
+                <div className="mt-3">
+                  <p className="text-[10px] uppercase tracking-[0.16em] text-ink-400">
+                    {t('admPayByDay')}
+                  </p>
+                  <div className="mt-2 flex h-16 items-end gap-1">
+                    {payReport.byDay.map((day) => (
+                      <div
+                        key={day.day}
+                        className="flex-1 rounded-t bg-gradient-to-t from-emerald-500/30 to-emerald-500"
+                        style={{
+                          height: `${Math.max(
+                            3,
+                            (day.collectedPaise /
+                              Math.max(1, ...payReport.byDay.map((item) => item.collectedPaise))) *
+                              56,
+                          )}px`,
+                        }}
+                        title={`${day.day}: ${rupees(day.collectedPaise)}`}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
+          <section className="card overflow-hidden">
+            <div className="flex items-center justify-between px-4 pt-4">
+              <h2 className="font-display text-base font-semibold text-ink-900">
+                {t('admPayQueue')}
+              </h2>
+              <span className="text-[11px] text-ink-500">{payReport?.openRefundRequests ?? 0}</span>
+            </div>
+            <div className="px-4 pt-2">
+              <input
+                value={payNote}
+                onChange={(event) => setPayNote(event.target.value)}
+                placeholder={t('admPayDecisionNote')}
+                className="field w-full py-1 text-[11px]"
+              />
+            </div>
+            <div className="divide-y divide-ink-200">
+              {payments.filter((order) => order.refundRequestStatus === 'REQUESTED').length === 0 && (
+                <p className="px-4 py-6 text-center text-sm text-ink-500">{t('admPayQueueEmpty')}</p>
+              )}
+              {payments
+                .filter((order) => order.refundRequestStatus === 'REQUESTED')
+                .map((order) => (
+                  <div key={`req-${order.id}`} className="px-4 py-3">
+                    <p className="text-sm text-ink-800">
+                      {order.user.displayName} · {rupees(order.amountInPaise)} ·{' '}
+                      {t('coinCount', { count: order.coins })}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-ink-600">{order.refundRequestReason}</p>
+                    <p className="text-[10px] text-ink-500">
+                      {order.user.email} · {relativeDate(order.createdAt)}
+                    </p>
+                    <div className="mt-2 flex gap-2">
+                      <button
+                        disabled={busy}
+                        onClick={() => {
+                          void act(async () => {
+                            const result = await api.adminRefundRequestDecide(
+                              order.id,
+                              'approve',
+                              payNote.trim() || undefined,
+                            );
+                            setError(
+                              t('admPayApproved', { coins: result.coinsClawedBack ?? 0 }),
+                            );
+                          });
+                        }}
+                        className="btn-primary px-3 py-1 text-[11px]"
+                      >
+                        {t('admPayApprove')}
+                      </button>
+                      <button
+                        disabled={busy}
+                        onClick={() => {
+                          void act(async () => {
+                            await api.adminRefundRequestDecide(
+                              order.id,
+                              'reject',
+                              payNote.trim() || undefined,
+                            );
+                            setError(t('admPayRejected'));
+                          });
+                        }}
+                        className="btn-ghost px-3 py-1 text-[11px]"
+                      >
+                        {t('admPayReject')}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          </section>
+
+          <section className="card overflow-hidden">
+            <div className="flex items-center justify-between px-4 pt-4">
+              <h2 className="font-display text-base font-semibold text-ink-900">
+                {t('paymentOrders')}
+              </h2>
+              <span className="text-[11px] text-ink-500">
+                {t('ordersCount', { count: payments.length })}
+              </span>
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-2 px-4">
+              <select
+                value={payFilter.status}
+                onChange={(event) =>
+                  setPayFilter((prev) => ({ ...prev, status: event.target.value }))
+                }
+                className="field w-auto py-1 text-[11px]"
+                aria-label={t('admPayFilterStatus')}
+              >
+                <option value="">{t('admPayFilterStatus')}</option>
+                {PAYMENT_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {status}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={payFilter.provider}
+                onChange={(event) =>
+                  setPayFilter((prev) => ({ ...prev, provider: event.target.value }))
+                }
+                className="field w-auto py-1 text-[11px]"
+                aria-label={t('pmProvider')}
+              >
+                <option value="">{t('pmProvider')}</option>
+                {['razorpay', 'stripe', 'paddle', 'store'].map((provider) => (
+                  <option key={provider} value={provider}>
+                    {provider}
+                  </option>
+                ))}
+              </select>
+              <button
+                onClick={() =>
+                  setPayFilter((prev) => ({
+                    ...prev,
+                    refund: prev.refund === 'REQUESTED' ? '' : 'REQUESTED',
+                  }))
+                }
+                className={`chip ${payFilter.refund === 'REQUESTED' ? 'chip-active' : ''}`}
+              >
+                {t('admPayRefundRequested')}
+              </button>
+              <input
+                value={payFilter.q}
+                onChange={(event) => setPayFilter((prev) => ({ ...prev, q: event.target.value }))}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void loadTab('payments');
+                }}
+                placeholder={t('admPaySearch')}
+                className="field w-48 py-1 text-[11px]"
+              />
+              <button
+                onClick={() => void loadTab('payments')}
+                disabled={busy}
+                className="btn-ghost px-3 py-1 text-[11px]"
+              >
+                {t('admPayApply')}
+              </button>
+            </div>
+
+            <div className="mt-2 divide-y divide-ink-200">
+              {payments.length === 0 && (
+                <p className="px-4 py-8 text-center text-sm text-ink-500">{t('admPayEmpty')}</p>
+              )}
+              {payments.map((order) => (
+                <div key={order.id} className="flex items-center gap-3 px-4 py-3">
+                  <span
+                    className={`grid h-8 w-8 shrink-0 place-items-center rounded-full ${
+                      order.status === 'PAID'
+                        ? 'bg-emerald-500/15 text-emerald-400'
+                        : order.status === 'FAILED'
+                          ? 'bg-coral-500/15 text-coral-400'
+                          : 'bg-ink-300 text-ink-600'
+                    }`}
+                  >
+                    <Icon name="coin" size={14} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm text-ink-800">
+                      {order.user.displayName} · {t('coinCount', { count: order.coins })}
+                    </p>
+                    <p className="truncate text-[11px] text-ink-500">
+                      {order.provider}
+                      {order.method ? ` · ${order.method}` : ''} · {order.country} ·{' '}
+                      {relativeDate(order.createdAt)}
+                    </p>
+                    {order.status === 'FAILED' && order.failureReason && (
+                      <p className="truncate text-[11px] text-coral-400">
+                        {t('admPayFailedReason', { reason: order.failureReason })}
+                      </p>
+                    )}
+                    {order.refundRequestStatus !== 'NONE' && (
+                      <p className="text-[10px] text-amber-400">
+                        {t('admPayRefundRequested')}: {order.refundRequestStatus}
+                      </p>
+                    )}
+                  </div>
+                  <div className="text-right">
+                    <p className="text-sm font-semibold text-ink-900">
+                      {rupees(order.amountInPaise)}
+                    </p>
+                    <p
+                      className={`text-[10px] ${
+                        order.status === 'PAID' ? 'text-emerald-400' : 'text-ink-500'
+                      }`}
+                    >
+                      {order.status}
+                    </p>
+                    {order.status === 'PAID' && (
+                      <button
+                        onClick={() => {
+                          const reason = window.prompt(t('promptRefundReason'));
+                          if (!reason || reason.trim().length < 3) return;
+                          void act(async () => {
+                            const result = await api.adminRefundPayment(order.id, reason.trim());
+                            setError(
+                              result.shortfallCoins > 0
+                                ? t('refundClawback', {
+                                    back: result.coinsClawedBack,
+                                    short: result.shortfallCoins,
+                                  })
+                                : '',
+                            );
+                          });
+                        }}
+                        disabled={busy}
+                        className="mt-1 text-[10px] font-semibold text-coral-400"
+                      >
+                        {t('refund')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
       )}
 
       {tab === 'payouts' && (
-        <section className="card overflow-hidden">
-          <div className="px-4 pt-4">
-            <h2 className="font-display text-base font-semibold text-ink-900">{t('authorPayouts')}</h2>
-            <p className="text-[11px] text-ink-500">{t('payoutsTransferNote')}</p>
-            <div className="mt-3 flex items-center gap-2 rounded-xl bg-ink-100 px-3 py-2">
-              <p className="flex-1 text-[11px] text-ink-600">
-                {t('settlementNote', { min: PAYOUT.minCoins })}
-              </p>
-              <button
-                onClick={() => void act(() => api.adminRunSettlement())}
-                disabled={busy}
-                className="btn-ghost shrink-0 px-3 py-1.5 text-[11px]"
-              >
-                {t('runSettlement')}
-              </button>
-            </div>
-          </div>
-          <div className="mt-2 divide-y divide-ink-200">
-            {payouts.length === 0 && (
-              <p className="px-4 py-8 text-center text-sm text-ink-500">{t('noPayouts')}</p>
-            )}
-            {payouts.map((payout) => (
-              <div key={payout.id} className="px-4 py-3">
-                <div className="flex items-center gap-2">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm text-ink-800">{payout.author.displayName}</p>
-                    <p className="truncate text-[11px] text-ink-500">
-                      {payout.bankAccountMasked} · {payout.ifsc} · {relativeDate(payout.createdAt)}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-sm font-semibold text-gold-400">
-                      {coinRupees(payout.netCoins)}
-                    </p>
-                    <p className="text-[10px] text-ink-500">
-                      {t('payoutTdsLine', { gross: coinRupees(payout.grossCoins), tds: coinRupees(payout.tdsCoins) })}
-                    </p>
-                    <p className="text-[10px] text-ink-500">
-                      {PAYOUT_LABEL[payout.status] ? t(PAYOUT_LABEL[payout.status]!) : payout.status}
-                      {payout.utr ? ` · ${payout.utr}` : ''}
-                    </p>
-                  </div>
-                </div>
-                {(payout.status === 'REQUESTED' || payout.status === 'PROCESSING') && (
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {payout.status === 'REQUESTED' && (
-                      <button
-                        onClick={() => void act(() => api.adminUpdatePayout(payout.id, 'PROCESSING'))}
-                        disabled={busy}
-                        className="btn-ghost px-3 py-1.5 text-[11px]"
-                      >
-                        {t('markProcessing')}
-                      </button>
-                    )}
-                    <button
-                      onClick={() => void releasePayout(payout.id)}
-                      disabled={busy}
-                      className="btn-primary px-3 py-1.5 text-[11px]"
-                    >
-                      {t('releasePayment')}
-                    </button>
-                    <button
-                      onClick={() => void act(() => api.adminUpdatePayout(payout.id, 'REJECTED'))}
-                      disabled={busy}
-                      className="btn-quiet px-3 py-1.5 text-[11px] text-coral-400"
-                    >
-                      {t('rejectAction')}
-                    </button>
-                  </div>
-                )}
+        <div className="space-y-4">
+          <section className="card p-4">
+            <h2 className="font-display text-base font-semibold text-ink-900">
+              {t('admRevenueTitle')}
+            </h2>
+            <p className="text-[11px] text-ink-500">{t('admRevenueSub')}</p>
+
+            {revenue && (
+              <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                {(
+                  [
+                    ['premiumShareBps', 'admRevenuePremium'],
+                    ['giftShareBps', 'admRevenueGift'],
+                    ['adShareBps', 'admRevenueAd'],
+                    ['gatewayFeeBps', 'admRevenueGateway'],
+                    ['holdDays', 'admRevenueHold'],
+                    ['minPayoutCoins', 'admRevenueMinPayout'],
+                  ] as const
+                ).map(([field, label]) => (
+                  <label key={field} className="block">
+                    <span className="text-[11px] text-ink-600">{t(label)}</span>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      step={field.endsWith('Bps') ? '0.01' : '1'}
+                      value={revenueDraft[field] ?? ''}
+                      onChange={(event) =>
+                        setRevenueDraft((prev) => ({ ...prev, [field]: event.target.value }))
+                      }
+                      className="input mt-1 w-full"
+                    />
+                  </label>
+                ))}
               </div>
-            ))}
-          </div>
-        </section>
+            )}
+
+            <label className="mt-2 block">
+              <span className="text-[11px] text-ink-600">{t('admRevenueNote')}</span>
+              <input
+                value={revenueNote}
+                maxLength={500}
+                onChange={(event) => setRevenueNote(event.target.value)}
+                className="input mt-1 w-full"
+              />
+            </label>
+
+            {revenue && (
+              <p className="mt-2 rounded-xl bg-ink-100 px-3 py-2 text-[11px] text-ink-600">
+                {t('admRevenuePreview', {
+                  gross: revenuePreview().grossCoins,
+                  writer: revenuePreview().authorCoins,
+                  platform: revenuePreview().platformCoins,
+                  fee: revenuePreview().gatewayFeeCoins,
+                })}
+                <span className="block text-ink-400">{t('admRevenueExampleNote')}</span>
+              </p>
+            )}
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => void saveRevenue()}
+                disabled={busy}
+                className="btn-primary px-3 py-1.5 text-[11px]"
+              >
+                {t('admRevenueSave')}
+              </button>
+              <button
+                onClick={() => void approveEarnings()}
+                disabled={busy}
+                className="btn-ghost px-3 py-1.5 text-[11px]"
+              >
+                {t('admApproveEarnings', { days: revenue?.holdDays ?? 0 })}
+              </button>
+              <span className="text-[10px] text-ink-400">{t('admPayoutAudit')}</span>
+            </div>
+            {notice && <p className="mt-2 text-[11px] text-emerald-600">{notice}</p>}
+          </section>
+
+          <section className="card overflow-hidden">
+            <div className="px-4 pt-4">
+              <h2 className="font-display text-base font-semibold text-ink-900">
+                {t('authorPayouts')}
+              </h2>
+              <p className="text-[11px] text-ink-500">{t('payoutsTransferNote')}</p>
+              <div className="mt-3 flex items-center gap-2 rounded-xl bg-ink-100 px-3 py-2">
+                <p className="flex-1 text-[11px] text-ink-600">
+                  {t('settlementNote', { min: revenue?.minPayoutCoins ?? PAYOUT.minCoins })}
+                </p>
+                <button
+                  onClick={() => void act(() => api.adminRunSettlement())}
+                  disabled={busy}
+                  className="btn-ghost shrink-0 px-3 py-1.5 text-[11px]"
+                >
+                  {t('runSettlement')}
+                </button>
+              </div>
+            </div>
+            <div className="mt-2 divide-y divide-ink-200">
+              {payouts.length === 0 && (
+                <p className="px-4 py-8 text-center text-sm text-ink-500">{t('noPayouts')}</p>
+              )}
+              {payouts.map((payout) => (
+                <div key={payout.id} className="px-4 py-3">
+                  <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm text-ink-800">{payout.author.displayName}</p>
+                      <p className="truncate text-[11px] text-ink-500">
+                        {payout.bankAccountMasked} · {payout.ifsc} · {relativeDate(payout.createdAt)}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-sm font-semibold text-gold-400">
+                        {coinRupees(payout.netCoins)}
+                      </p>
+                      <p className="text-[10px] text-ink-500">
+                        {t('payoutTdsLine', { gross: coinRupees(payout.grossCoins), tds: coinRupees(payout.tdsCoins) })}
+                      </p>
+                      <p className="text-[10px] text-ink-500">
+                        {PAYOUT_LABEL[payout.status] ? t(PAYOUT_LABEL[payout.status]!) : payout.status}
+                        {payout.utr ? ` · ${payout.utr}` : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  {(payout.status === 'REQUESTED' || payout.status === 'PROCESSING') && (
+                    <div className="mt-2 space-y-2">
+                      <input
+                        value={payoutNotes[payout.id] ?? ''}
+                        maxLength={500}
+                        placeholder={t('admPayoutNotePlaceholder')}
+                        onChange={(event) =>
+                          setPayoutNotes((prev) => ({ ...prev, [payout.id]: event.target.value }))
+                        }
+                        className="input w-full text-[11px]"
+                        aria-label={t('admPayoutNote')}
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        {payout.status === 'REQUESTED' && (
+                          <button
+                            onClick={() => void decidePayout(payout.id, 'PROCESSING')}
+                            disabled={busy}
+                            className="btn-ghost px-3 py-1.5 text-[11px]"
+                          >
+                            {t('markProcessing')}
+                          </button>
+                        )}
+                        <button
+                          onClick={() => void releasePayout(payout.id)}
+                          disabled={busy}
+                          className="btn-primary px-3 py-1.5 text-[11px]"
+                        >
+                          {t('releasePayment')}
+                        </button>
+                        <button
+                          onClick={() => void decidePayout(payout.id, 'REJECTED')}
+                          disabled={busy}
+                          className="btn-quiet px-3 py-1.5 text-[11px] text-coral-400"
+                        >
+                          {t('rejectAction')}
+                        </button>
+                      </div>
+                      {utrFor === payout.id && (
+                        <div className="flex items-center gap-2">
+                          <input
+                            value={utrDraft}
+                            maxLength={40}
+                            placeholder={t('promptUtr')}
+                            onChange={(event) => setUtrDraft(event.target.value)}
+                            className="input flex-1 text-[11px]"
+                          />
+                          <button
+                            onClick={() => void releasePayout(payout.id, utrDraft.trim())}
+                            disabled={busy || utrDraft.trim().length < 6}
+                            className="btn-primary px-3 py-1.5 text-[11px]"
+                          >
+                            {t('releasePayment')}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
       )}
 
       {tab === 'kyc' && (
@@ -898,11 +1380,13 @@ export function Admin() {
       {tab === 'audit' && <AuditPanel />}
       {tab === 'comments' && <CommentsPanel />}
       {tab === 'writers' && <WritersPanel />}
+      {tab === 'wallet' && <WalletPanel />}
       {tab === 'settlements' && <SettlementsPanel />}
       {tab === 'broadcast' && <BroadcastPanel />}
       {tab === 'system' && <SystemPanel />}
       {tab === 'languages' && <LanguagesPanel />}
       {tab === 'categories' && <CategoriesPanel />}
+      {tab === 'groups' && <GroupsPanel />}
       {tab === 'calls' && <CallsPanel />}
       {tab === 'roles' && <RolesPanel />}
 

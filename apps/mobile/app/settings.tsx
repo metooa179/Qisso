@@ -55,6 +55,11 @@ export default function SettingsScreen() {
     <Page unread={unread} scroll={false}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <BackBar title={t('settings')} />
+      <Pressable onPress={() => router.push('/notification-settings')} style={styles.row}>
+        <Text style={{ color: colors.saffron, fontSize: 13, fontWeight: '600' }}>
+          {t('notifPrefsTitle')}
+        </Text>
+      </Pressable>
       <Text style={type.title}>{t('language')}</Text>
       <View style={styles.row}>
         {SYSTEM_LANGUAGES.map((language) => (

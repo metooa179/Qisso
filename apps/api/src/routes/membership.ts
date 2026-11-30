@@ -154,16 +154,6 @@ export async function membershipRoutes(app: FastifyInstance): Promise<void> {
     const order = await openOrder(viewer.id, plan);
     await fulfillPaymentOrder(order.id, `dev_${order.id}`);
 
-    void notify({
-      userId: viewer.id,
-      type: 'MEMBERSHIP',
-      titleKey: 'notifMembershipActive',
-      params: { plan: plan.label },
-      bodyKey: 'notifMembershipFor',
-      bodyParams: { days: plan.days, perk: plan.perks[0] ?? '' },
-      href: '/membership',
-    });
-
     reply.code(before ? 200 : 201);
     return currentView(viewer.id);
   });
@@ -180,6 +170,14 @@ export async function membershipRoutes(app: FastifyInstance): Promise<void> {
     await prisma.user.update({
       where: { id: viewer.id },
       data: { verified: false, verifiedTier: null },
+    });
+    void notify({
+      userId: viewer.id,
+      type: 'MEMBERSHIP',
+      titleKey: 'notifSubscriptionCancelled',
+      bodyKey: 'notifSubscriptionCancelledBody',
+      bodyParams: { date: updated.expiresAt.toISOString().slice(0, 10) },
+      href: '/membership',
     });
     return toView(updated);
   });

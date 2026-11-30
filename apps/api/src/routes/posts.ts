@@ -23,9 +23,25 @@ const postInclude = {
   },
 } satisfies Prisma.PostInclude;
 
+/** The parent's author name is resolved separately: a self-relation is not in the include. */
+async function replyNames(parentIds: string[]): Promise<Map<string, string>> {
+  const ids = parentIds.filter(Boolean);
+  if (ids.length === 0) return new Map();
+  const rows = await prisma.postComment.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, user: { select: { displayName: true } } },
+  });
+  return new Map(rows.map((row) => [row.id, row.user.displayName]));
+}
+
 type PostWithRelations = Prisma.PostGetPayload<{ include: typeof postInclude }>;
 
-function toPostView(post: PostWithRelations, viewerId: string | null, likedIds: Set<string>) {
+function toPostView(
+  post: PostWithRelations,
+  viewerId: string | null,
+  likedIds: Set<string>,
+  parents: Map<string, string> = new Map(),
+) {
   return {
     id: post.id,
     body: post.body,
@@ -46,6 +62,8 @@ function toPostView(post: PostWithRelations, viewerId: string | null, likedIds: 
       id: comment.id,
       body: comment.body,
       createdAt: comment.createdAt.toISOString(),
+      parentId: comment.parentId ?? null,
+      replyTo: comment.parentId ? (parents.get(comment.parentId) ?? null) : null,
       author: {
         id: comment.user.id,
         displayName: comment.user.displayName,
@@ -90,8 +108,11 @@ export async function postRoutes(app: FastifyInstance): Promise<void> {
         })
       : [];
 
+    const parents = await replyNames(
+      posts.flatMap((post) => post.comments.map((comment) => comment.parentId ?? '')),
+    );
     return posts.map((post) =>
-      toPostView(post, viewer?.id ?? null, new Set(liked.map((row) => row.postId))),
+      toPostView(post, viewer?.id ?? null, new Set(liked.map((row) => row.postId)), parents),
     );
   });
 
@@ -171,15 +192,33 @@ export async function postRoutes(app: FastifyInstance): Promise<void> {
     const post = await prisma.post.findUnique({ where: { id } });
     if (!post || post.deletedAt) throw notFound('Post not found');
 
+    // A reply must answer a comment on this same post; anything else is a new thread.
+    const parent = input.parentId
+      ? await prisma.postComment.findFirst({
+          where: { id: input.parentId, postId: id, deletedAt: null },
+          select: { id: true, userId: true, user: { select: { displayName: true } } },
+        })
+      : null;
+    if (input.parentId && !parent) throw notFound('Comment not found');
+
     const comment = await prisma.postComment.create({
-      data: { postId: id, userId: viewer.id, body: input.body },
+      data: { postId: id, userId: viewer.id, body: input.body, parentId: parent?.id ?? null },
       include: {
         user: { select: { id: true, displayName: true, avatarUrl: true, verifiedTier: true } },
       },
     });
     await prisma.post.update({ where: { id }, data: { commentCount: { increment: 1 } } });
 
-    if (post.authorId !== viewer.id) {
+    if (parent && parent.userId !== viewer.id) {
+      void notify({
+        userId: parent.userId,
+        type: 'COMMENT_REPLY',
+        titleKey: 'notifCommentReply',
+        params: { name: viewer.displayName },
+        body: input.body.slice(0, 80),
+        href: '/feed',
+      });
+    } else if (!parent && post.authorId !== viewer.id) {
       void notify({
         userId: post.authorId,
         type: 'POST_COMMENT',
@@ -195,6 +234,8 @@ export async function postRoutes(app: FastifyInstance): Promise<void> {
       id: comment.id,
       body: comment.body,
       createdAt: comment.createdAt.toISOString(),
+      parentId: comment.parentId ?? null,
+      replyTo: parent?.user.displayName ?? null,
       author: {
         id: comment.user.id,
         displayName: comment.user.displayName,

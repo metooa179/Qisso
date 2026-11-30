@@ -3,17 +3,33 @@ import { ECONOMY, commentSchema, findGiftSticker, giftSchema, ratingSchema } fro
 import { prisma } from '../lib/db.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { encodeCursor, parse } from '../lib/http.js';
-import { toStorySummary, ratingAverage } from '../lib/serialize.js';
+import { toStorySummary, toWalletView, ratingAverage } from '../lib/serialize.js';
 import { debitCoins, recordAuthorEarning } from '../services/coins.js';
+import { libraryViews } from '../services/library.js';
+import { notify } from '../services/notify.js';
 import { storyInclude } from '../services/stories.js';
 
 const commentAuthor = { id: true, displayName: true, avatarUrl: true } as const;
+
+/** Reply targets are looked up in one query so a page of comments stays two round trips. */
+async function parentNames(parentIds: (string | null)[]): Promise<Map<string, string>> {
+  const ids = parentIds.filter((id): id is string => Boolean(id));
+  if (ids.length === 0) return new Map();
+  const rows = await prisma.comment.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, user: { select: { displayName: true } } },
+  });
+  return new Map(rows.map((row) => [row.id, row.user.displayName]));
+}
 
 export async function engagementRoutes(app: FastifyInstance): Promise<void> {
   app.post('/stories/:id/like', async (req) => {
     const auth = await app.authenticate(req);
     const { id } = req.params as { id: string };
-    const story = await prisma.story.findUnique({ where: { id }, select: { id: true } });
+    const story = await prisma.story.findUnique({
+      where: { id },
+      select: { id: true, authorId: true, slug: true, title: true },
+    });
     if (!story) throw notFound('Story not found');
 
     const existing = await prisma.like.findUnique({
@@ -36,6 +52,17 @@ export async function engagementRoutes(app: FastifyInstance): Promise<void> {
       where: { id },
       select: { likeCount: true },
     });
+    // A withdrawn like is not news; only the tap that adds one rings the bell.
+    if (!existing && story.authorId !== auth.id) {
+      void notify({
+        userId: story.authorId,
+        type: 'STORY_LIKE',
+        titleKey: 'notifStoryLike',
+        params: { name: auth.displayName },
+        body: story.title,
+        href: `/story/${story.slug}`,
+      });
+    }
     return { liked: !existing, likeCount: updated.likeCount };
   });
 
@@ -92,11 +119,14 @@ export async function engagementRoutes(app: FastifyInstance): Promise<void> {
       take: limit + 1,
     });
 
+    const parents = await parentNames(rows.map((row) => row.parentId));
     return {
       items: rows.slice(0, limit).map((c) => ({
         id: c.id,
         body: c.body,
         createdAt: c.createdAt.toISOString(),
+        parentId: c.parentId ?? null,
+        replyTo: c.parentId ? (parents.get(c.parentId) ?? null) : null,
         author: c.user,
       })),
       nextCursor: rows.length > limit ? encodeCursor(offset + limit) : null,
@@ -106,25 +136,59 @@ export async function engagementRoutes(app: FastifyInstance): Promise<void> {
   app.post('/stories/:id/comments', async (req, reply) => {
     const auth = await app.authenticate(req);
     const { id } = req.params as { id: string };
-    const { body } = parse(commentSchema, req.body);
+    const { body, parentId } = parse(commentSchema, req.body);
 
-    const story = await prisma.story.findUnique({ where: { id }, select: { id: true } });
+    const story = await prisma.story.findUnique({
+      where: { id },
+      select: { id: true, authorId: true, slug: true, title: true },
+    });
     if (!story) throw notFound('Story not found');
+
+    // A reply answers a live comment on this story; a stale id becomes a new thread
+    // rather than a notification to somebody the reader did not mean to ping.
+    const parent = parentId
+      ? await prisma.comment.findFirst({
+          where: { id: parentId, storyId: id, deletedAt: null },
+          select: { id: true, userId: true, user: { select: { displayName: true } } },
+        })
+      : null;
 
     const comment = await prisma.$transaction(async (tx) => {
       const created = await tx.comment.create({
-        data: { userId: auth.id, storyId: id, body },
+        data: { userId: auth.id, storyId: id, body, parentId: parent?.id ?? null },
         include: { user: { select: commentAuthor } },
       });
       await tx.story.update({ where: { id }, data: { commentCount: { increment: 1 } } });
       return created;
     });
 
+    if (parent && parent.userId !== auth.id) {
+      void notify({
+        userId: parent.userId,
+        type: 'COMMENT_REPLY',
+        titleKey: 'notifCommentReply',
+        params: { name: auth.displayName },
+        body: body.slice(0, 80),
+        href: `/story/${story.slug}`,
+      });
+    } else if (!parent && story.authorId !== auth.id) {
+      void notify({
+        userId: story.authorId,
+        type: 'STORY_COMMENT',
+        titleKey: 'notifStoryComment',
+        params: { name: auth.displayName },
+        body: body.slice(0, 80),
+        href: `/story/${story.slug}`,
+      });
+    }
+
     reply.code(201);
     return {
       id: comment.id,
       body: comment.body,
       createdAt: comment.createdAt.toISOString(),
+      parentId: comment.parentId ?? null,
+      replyTo: parent?.user.displayName ?? null,
       author: comment.user,
     };
   });
@@ -147,13 +211,17 @@ export async function engagementRoutes(app: FastifyInstance): Promise<void> {
     if (story.authorId === auth.id) throw conflict('self_gift', 'You cannot gift your own story');
 
     const wallet = await prisma.$transaction(async (tx) => {
-      await debitCoins(tx, {
+      const spend = await debitCoins(tx, {
         userId: auth.id,
         amount: coins,
         type: 'GIFT',
         reference: id,
-        idempotencyKey: `gift:${auth.id}:${id}:${Date.now()}`,
+        idempotencyKey:
+          input.idempotencyKey ?? `gift:${auth.id}:${id}:${sticker?.id ?? coins}:${Date.now()}`,
       });
+      // A retried tap replays the same key: the coins moved once, so the gift row
+      // and the author's cut must not be written a second time.
+      if (!spend.applied) return tx.wallet.findUniqueOrThrow({ where: { userId: auth.id } });
       await tx.gift.create({
         data: {
           fromUserId: auth.id,
@@ -171,19 +239,12 @@ export async function engagementRoutes(app: FastifyInstance): Promise<void> {
         source: 'GIFT',
         grossCoins: coins,
         referenceId: id,
+        storyId: id,
       });
       return tx.wallet.findUniqueOrThrow({ where: { userId: auth.id } });
     });
 
-    return {
-      wallet: {
-        coinBalance: wallet.coinBalance,
-        lifetimePurchased: wallet.lifetimePurchased,
-        lifetimeSpent: wallet.lifetimeSpent,
-        lifetimeEarned: wallet.lifetimeEarned,
-        pendingPayoutCoins: 0,
-      },
-    };
+    return { wallet: toWalletView(wallet, 0) };
   });
 
   /** Supporters wall: who sent which sticker, newest first. */
@@ -246,21 +307,22 @@ export async function engagementRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/me/library', async (req) => {
     const auth = await app.authenticate(req);
-    const rows = await prisma.readProgress.findMany({
-      where: { userId: auth.id },
-      include: {
-        story: { include: storyInclude },
-        chapter: { select: { index: true, title: true } },
-      },
-      orderBy: { updatedAt: 'desc' },
-      take: 50,
-    });
+    return libraryViews(auth.id);
+  });
 
-    return rows.map((row) => ({
-      ...toStorySummary(row.story),
-      lastChapter: { index: row.chapter.index, title: row.chapter.title },
-      lastReadAt: row.updatedAt.toISOString(),
-    }));
+  /**
+   * Off the continue-reading shelf only. The history row and the save stay, so a
+   * reader who removes a story by mistake can still find it in both places.
+   */
+  app.delete('/me/library/:storyId', async (req) => {
+    const auth = await app.authenticate(req);
+    const { storyId } = req.params as { storyId: string };
+    const existing = await prisma.readProgress.findUnique({
+      where: { userId_storyId: { userId: auth.id, storyId } },
+    });
+    if (!existing) return { removed: false };
+    await prisma.readProgress.delete({ where: { id: existing.id } });
+    return { removed: true };
   });
 
   app.get('/me/unlocks', async (req) => {

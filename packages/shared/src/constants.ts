@@ -223,6 +223,17 @@ export const MAX_CATEGORIES_PER_STORY = 5;
 /** Tags are a writer's own keywords, shown on the story page and searchable. */
 export const MAX_TAGS_PER_STORY = 10;
 
+/**
+ * A reader's own shelves (PRD §27). The caps keep a list a shelf and not a
+ * second catalogue; anything bigger belongs in a saved search.
+ */
+export const READING_LIST_LIMITS = {
+  lists: 40,
+  items: 200,
+  nameChars: 60,
+  descriptionChars: 200,
+} as const;
+
 export const ROLES = [
   'READER',
   'WRITER',
@@ -318,6 +329,29 @@ export const STORY_IN_PROGRESS_STATUS = ['ONGOING', 'ON_HOLD'] as const;
 export const CHAPTER_STATUS = ['DRAFT', 'PUBLISHED'] as const;
 export type ChapterStatus = (typeof CHAPTER_STATUS)[number];
 
+/**
+ * The wallet ledger's whole vocabulary (PRD §15). Every coin movement is one row
+ * of one of these kinds; the API rejects anything else, so a typo at a call site
+ * cannot invent a new movement that admin filters and labels would not know.
+ */
+export const COIN_TX_TYPES = [
+  'PURCHASE',
+  'UNLOCK',
+  'GIFT',
+  'PROMO_BONUS',
+  'REFUND',
+  'ADMIN_ADJUSTMENT',
+  'PAYOUT',
+] as const;
+export type CoinTxType = (typeof COIN_TX_TYPES)[number];
+
+/**
+ * Declared expiry policy: coins stay in the wallet until they are spent. Nothing
+ * expires, so the ledger carries no expiry rows. The wallet screen states this
+ * rather than leaving the reader to guess.
+ */
+export const COIN_EXPIRY_POLICY = { expires: false, months: 0 } as const;
+
 /** Coin packs. Prices are in paise so no floating point ever touches money. */
 export const COIN_PACKS = [
   { id: 'pack-50', coins: 50, priceInPaise: 4900, label: '50 कॉइन' },
@@ -344,6 +378,39 @@ export function storeProductId(packId: string): string {
 /** Which store a build must use; the web keeps the normal gateway. */
 export const STORE_PLATFORMS = ['android', 'ios'] as const;
 export type StorePlatform = (typeof STORE_PLATFORMS)[number];
+
+/**
+ * Payment rails (PRD §16). A checkout is routed by the country it bills in and
+ * the platform it runs on: the native apps must sell digital goods through the
+ * store, India goes to Razorpay for UPI, and the rest of the world uses the
+ * international provider an operator configures.
+ */
+export const PAYMENT_PROVIDERS = ['razorpay', 'stripe', 'paddle', 'store'] as const;
+export type PaymentProvider = (typeof PAYMENT_PROVIDERS)[number];
+
+/** Countries Razorpay serves with the full Indian method set. */
+export const RAZORPAY_COUNTRIES = ['IN'] as const;
+
+export const PAYMENT_METHODS = ['UPI', 'CARD', 'NETBANKING', 'WALLET', 'STORE'] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+/** CREATED → PENDING → PAID, or → FAILED; PAID → REFUNDING → REFUNDED. */
+export const PAYMENT_ORDER_STATUS = [
+  'CREATED',
+  'PENDING',
+  'PAID',
+  'FAILED',
+  'REFUNDING',
+  'REFUNDED',
+  'CONSUMED',
+] as const;
+export type PaymentOrderStatus = (typeof PAYMENT_ORDER_STATUS)[number];
+
+export const REFUND_REQUEST_STATUS = ['NONE', 'REQUESTED', 'APPROVED', 'REJECTED'] as const;
+export type RefundRequestStatus = (typeof REFUND_REQUEST_STATUS)[number];
+
+/** How long after payment a buyer may raise a refund request. */
+export const REFUND_REQUEST_WINDOW_DAYS = 7;
 
 export const ECONOMY = {
   /** Author's share of every coin a reader spends, in basis points (70.00%). */
@@ -578,10 +645,60 @@ export const KYC = {
 } as const;
 
 /** Split a coin amount into the author's and the platform's share. */
-export function splitCoins(grossCoins: number): { authorCoins: number; platformCoins: number } {
+export function splitCoins(
+  grossCoins: number,
+  shareBps: number = ECONOMY.authorShareBps,
+): { authorCoins: number; platformCoins: number } {
   const safe = Math.max(0, Math.trunc(grossCoins));
-  const authorCoins = Math.floor((safe * ECONOMY.authorShareBps) / 10_000);
+  const authorCoins = Math.floor((safe * shareBps) / 10_000);
   return { authorCoins, platformCoins: safe - authorCoins };
+}
+
+/** Earnings lifecycle (PRD §17): only APPROVED money can be withdrawn. */
+export const EARNING_STATUSES = ['PENDING', 'APPROVED', 'PAID'] as const;
+export type EarningStatus = (typeof EARNING_STATUSES)[number];
+
+/**
+ * Commercial terms the platform starts with (PRD §17.1). Admin edits these;
+ * every split reads the stored row, never these numbers.
+ */
+export const REVENUE_DEFAULTS = {
+  premiumShareBps: 7000,
+  giftShareBps: 7000,
+  adShareBps: 6000,
+  /** Gateway charge incl. GST, taken off the gross before the split. */
+  gatewayFeeBps: 236,
+  holdDays: 7,
+  minPayoutCoins: 100,
+} as const;
+
+/**
+ * The one split calculation both sides of the product use: the gateway charge
+ * comes off the top, the rest is shared at `shareBps`. Integers throughout, so
+ * no paisa is invented or lost — the writer's rounding remainder stays with the
+ * platform and is visible in the numbers the writer is shown.
+ */
+export function revenueSplit(
+  grossCoins: number,
+  terms: { shareBps: number; gatewayFeeBps?: number },
+): {
+  grossCoins: number;
+  gatewayFeeCoins: number;
+  distributableCoins: number;
+  authorCoins: number;
+  platformCoins: number;
+} {
+  const gross = Math.max(0, Math.trunc(grossCoins));
+  const gatewayFeeCoins = Math.floor((gross * Math.max(0, terms.gatewayFeeBps ?? 0)) / 10_000);
+  const distributableCoins = gross - gatewayFeeCoins;
+  const authorCoins = Math.floor((distributableCoins * Math.max(0, terms.shareBps)) / 10_000);
+  return {
+    grossCoins: gross,
+    gatewayFeeCoins,
+    distributableCoins,
+    authorCoins,
+    platformCoins: distributableCoins - authorCoins,
+  };
 }
 
 export function isValidChapterPrice(price: number): boolean {
@@ -649,3 +766,71 @@ export type ChapterWriterStatus = (typeof CHAPTER_WRITER_STATUS)[number];
 
 export const CHAPTER_FEEDBACK_KINDS = ['LOVED', 'CONFUSED', 'TYPO'] as const;
 export type ChapterFeedbackKind = (typeof CHAPTER_FEEDBACK_KINDS)[number];
+
+/**
+ * The notification centre (§26). One category per PRD line, so the settings
+ * screen can switch each one off without the inbox growing a knob per event.
+ */
+export const NOTIFICATION_CATEGORIES = [
+  'follow',
+  'like',
+  'comment',
+  'reply',
+  'message',
+  'chapter',
+  'story',
+  'premium',
+  'payment',
+  'payout',
+  'subscription',
+  'system',
+  'announcement',
+] as const;
+export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
+
+export const NOTIFICATION_TYPES = [
+  'FOLLOW',
+  'STORY_LIKE',
+  'POST_LIKE',
+  'STORY_COMMENT',
+  'POST_COMMENT',
+  'COMMENT_REPLY',
+  'MESSAGE',
+  'CALL',
+  'NEW_CHAPTER',
+  'STORY_UPDATE',
+  'PREMIUM_UNLOCK',
+  'PAYMENT',
+  'PAYOUT',
+  'MEMBERSHIP',
+  'SYSTEM',
+  'ADMIN_ANNOUNCEMENT',
+] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
+/** Which switch in the settings screen owns each event. */
+export const NOTIFICATION_TYPE_CATEGORY: Record<NotificationType, NotificationCategory> = {
+  FOLLOW: 'follow',
+  STORY_LIKE: 'like',
+  POST_LIKE: 'like',
+  STORY_COMMENT: 'comment',
+  POST_COMMENT: 'comment',
+  COMMENT_REPLY: 'reply',
+  MESSAGE: 'message',
+  CALL: 'message',
+  NEW_CHAPTER: 'chapter',
+  STORY_UPDATE: 'story',
+  PREMIUM_UNLOCK: 'premium',
+  PAYMENT: 'payment',
+  PAYOUT: 'payout',
+  MEMBERSHIP: 'subscription',
+  SYSTEM: 'system',
+  ADMIN_ANNOUNCEMENT: 'announcement',
+};
+
+export function notificationCategory(type: string): NotificationCategory {
+  return NOTIFICATION_TYPE_CATEGORY[type as NotificationType] ?? 'system';
+}
+
+/** Channels a reader can switch off per category, plus the master switches. */
+export type NotificationChannel = 'inApp' | 'push';

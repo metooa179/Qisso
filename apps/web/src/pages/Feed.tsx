@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { hasRole } from '@qisso/shared';
 import type { ChatRoomView, PostView, StorySummary, StringKey } from '@qisso/shared';
 import { AdSlot } from '../components/AdSlot';
 import { Icon } from '../components/Icon';
-import { Avatar, EmptyState, Spinner, TextArea } from '../components/UI';
+import { Avatar, EmptyState, Modal, Spinner, TextArea } from '../components/UI';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { api, errorMessage } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -76,6 +76,7 @@ const MAX_VIDEO_BYTES = 8 * 1024 * 1024;
 export function Feed() {
   const { user } = useAuth();
   const { t } = usePrefs();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') as Tab | null) ?? 'posts';
 
@@ -83,6 +84,13 @@ export function Feed() {
   const [rooms, setRooms] = useState<ChatRoomView[]>([]);
   const [communityOpen, setCommunityOpen] = useState(false);
   const [communityName, setCommunityName] = useState('');
+  const [groupOpen, setGroupOpen] = useState(false);
+  const [groupName, setGroupName] = useState('');
+  const [groupAbout, setGroupAbout] = useState('');
+  const [groupRules, setGroupRules] = useState('');
+  const [groupAvatar, setGroupAvatar] = useState<string | null>(null);
+  const [groupBusy, setGroupBusy] = useState(false);
+  const [joinCode, setJoinCode] = useState('');
   const [communityAbout, setCommunityAbout] = useState('');
   const [communityBusy, setCommunityBusy] = useState(false);
   const [works, setWorks] = useState<StorySummary[]>([]);
@@ -92,6 +100,8 @@ export function Feed() {
   const [draft, setDraft] = useState('');
   const [posting, setPosting] = useState(false);
   const [commentDraft, setCommentDraft] = useState<Record<string, string>>({});
+  // Reply targets are keyed by post so switching posts never carries a stale parent.
+  const [replyTo, setReplyTo] = useState<Record<string, { id: string; name: string } | null>>({});
   const [media, setMedia] = useState<{
     url: string;
     kind: 'image' | 'video';
@@ -153,6 +163,73 @@ export function Feed() {
       setError(errorMessage(err));
     } finally {
       setCommunityBusy(false);
+    }
+  }
+
+  async function uploadGroupAvatar(file: File) {
+    if (!file.type.startsWith('image/')) {
+      setError(t('mediaOnly'));
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setError(t('photoTooBig'));
+      return;
+    }
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error ?? new Error('file_read_failed'));
+        reader.readAsDataURL(file);
+      });
+      const uploaded = await api.uploadMedia(dataUrl);
+      setGroupAvatar(uploaded.url);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  async function createGroup() {
+    if (groupName.trim().length < 3) return;
+    setGroupBusy(true);
+    setError('');
+    try {
+      const room = await api.createRoom({
+        name: groupName.trim(),
+        kind: 'GROUP',
+        ...(groupAbout.trim() ? { description: groupAbout.trim() } : {}),
+        ...(groupRules.trim() ? { rules: groupRules.trim() } : {}),
+        ...(groupAvatar ? { avatarUrl: groupAvatar } : {}),
+      });
+      setRooms((current) => [room, ...current]);
+      setGroupOpen(false);
+      setGroupName('');
+      setGroupAbout('');
+      setGroupRules('');
+      setGroupAvatar(null);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setGroupBusy(false);
+    }
+  }
+
+  async function joinByCode() {
+    const raw = joinCode.trim();
+    if (!raw) return;
+    // A pasted link and a bare code both work: take the last path segment.
+    const code = raw.split('/').filter(Boolean).pop() ?? raw;
+    setGroupBusy(true);
+    setError('');
+    try {
+      const room = await api.joinChatInvite(code);
+      setRooms((current) => [room, ...current.filter((row) => row.id !== room.id)]);
+      setJoinCode('');
+      navigate(`/chat/${room.id}`);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setGroupBusy(false);
     }
   }
 
@@ -222,8 +299,9 @@ export function Feed() {
   async function sendComment(postId: string) {
     const body = commentDraft[postId]?.trim();
     if (!body) return;
+    const parent = replyTo[postId] ?? null;
     try {
-      const comment = await api.commentOnPost(postId, body);
+      const comment = await api.commentOnPost(postId, body, parent?.id);
       setPosts((current) =>
         current.map((post) =>
           post.id === postId
@@ -236,6 +314,7 @@ export function Feed() {
         ),
       );
       setCommentDraft((current) => ({ ...current, [postId]: '' }));
+      setReplyTo((current) => ({ ...current, [postId]: null }));
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -461,17 +540,46 @@ export function Feed() {
                           className="flex items-start gap-2 text-[12px] text-ink-600"
                         >
                           <Avatar name={comment.author.displayName} size={22} />
-                          <p className="min-w-0 flex-1">
-                            <span className="mr-1 font-semibold text-ink-800">
-                              {comment.author.displayName}
-                            </span>
-                            {comment.body}
-                          </p>
+                          <div className="min-w-0 flex-1">
+                            <p>
+                              <span className="mr-1 font-semibold text-ink-800">
+                                {comment.author.displayName}
+                              </span>
+                              {comment.replyTo && (
+                                <span className="mr-1 text-ink-400">
+                                  {t('replyingTo', { name: comment.replyTo })}
+                                </span>
+                              )}
+                              {comment.body}
+                            </p>
+                            <button
+                              onClick={() =>
+                                setReplyTo((current) => ({
+                                  ...current,
+                                  [post.id]: { id: comment.id, name: comment.author.displayName },
+                                }))
+                              }
+                              className="mt-0.5 text-[10px] text-coral-500 hover:underline"
+                            >
+                              {t('replyAction')}
+                            </button>
+                          </div>
                         </li>
                       ))}
                     </ul>
                   )}
 
+                  {replyTo[post.id] && (
+                    <p className="mt-2 flex items-center gap-2 text-[10px] text-ink-500">
+                      {t('replyingTo', { name: replyTo[post.id]!.name })}
+                      <button
+                        onClick={() => setReplyTo((current) => ({ ...current, [post.id]: null }))}
+                        className="text-coral-500 hover:underline"
+                      >
+                        {t('cancel')}
+                      </button>
+                    </p>
+                  )}
                   <div className="mt-2 flex items-center gap-2">
                     <input
                       value={commentDraft[post.id] ?? ''}
@@ -543,6 +651,86 @@ export function Feed() {
             </Link>
           )}
 
+          <div className="card p-4">
+            <button
+              onClick={() => setGroupOpen(true)}
+              className="flex w-full items-center gap-2 text-left text-sm font-semibold text-ink-900"
+            >
+              <Icon name="users" size={16} />
+              {t('groupNew')}
+            </button>
+          </div>
+
+          <div className="card p-4">
+            <p className="text-sm font-semibold text-ink-900">{t('groupJoinByLink')}</p>
+            <div className="mt-2 flex gap-2">
+              <input
+                value={joinCode}
+                onChange={(event) => setJoinCode(event.target.value)}
+                placeholder={t('groupJoinPlaceholder')}
+                className="field"
+              />
+              <button
+                onClick={() => void joinByCode()}
+                disabled={groupBusy || !joinCode.trim()}
+                className="btn-primary shrink-0 px-3 py-2 text-xs"
+              >
+                {t('groupJoin')}
+              </button>
+            </div>
+          </div>
+
+          <Modal open={groupOpen} title={t('groupNew')} onClose={() => setGroupOpen(false)}>
+            <div className="space-y-2">
+              <label className="flex items-center gap-3">
+                <Avatar name={groupName || 'Q'} size={48} src={groupAvatar} />
+                <span className="text-[11px] text-ink-500">{t('groupAvatar')}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="ml-auto w-28 text-[10px] text-ink-500"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void uploadGroupAvatar(file);
+                  }}
+                />
+              </label>
+              <input
+                value={groupName}
+                onChange={(event) => setGroupName(event.target.value)}
+                placeholder={t('groupNamePlaceholder')}
+                maxLength={60}
+                className="field"
+              />
+              <textarea
+                value={groupAbout}
+                onChange={(event) => setGroupAbout(event.target.value)}
+                placeholder={t('groupDescription')}
+                maxLength={300}
+                className="field min-h-16"
+              />
+              <textarea
+                value={groupRules}
+                onChange={(event) => setGroupRules(event.target.value)}
+                placeholder={t('groupRulesPlaceholder')}
+                maxLength={1500}
+                className="field min-h-24"
+              />
+              <div className="flex gap-2">
+                <button
+                  onClick={() => void createGroup()}
+                  disabled={groupBusy || groupName.trim().length < 3}
+                  className="btn-primary flex-1 py-2 text-xs"
+                >
+                  {t('groupCreate')}
+                </button>
+                <button onClick={() => setGroupOpen(false)} className="btn-ghost px-3 py-2 text-xs">
+                  {t('cancel')}
+                </button>
+              </div>
+            </div>
+          </Modal>
+
           {canCreateCommunity && (
             <div className="card p-4">
               {communityOpen ? (
@@ -594,7 +782,7 @@ export function Feed() {
                 to={`/chat/${room.id}`}
                 className="flex items-center gap-3 px-4 py-3 transition hover:bg-ink-200/50"
               >
-                <Avatar name={room.name} size={44} />
+                <Avatar name={room.name} size={44} src={room.avatarUrl} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <p className="truncate text-sm font-semibold text-ink-900">{room.name}</p>
@@ -607,7 +795,7 @@ export function Feed() {
                   </div>
                   <p className="mt-0.5 truncate text-[12px] text-ink-500">
                     {room.lastMessage
-                      ? `${room.kind === 'PUBLIC' ? `${room.lastMessage.authorName}: ` : ''}${room.lastMessage.body}`
+                      ? `${room.kind === 'PUBLIC' || room.kind === 'GROUP' ? `${room.lastMessage.authorName}: ` : ''}${room.lastMessage.body}`
                       : (room.description ?? t('newChat'))}
                   </p>
                 </div>

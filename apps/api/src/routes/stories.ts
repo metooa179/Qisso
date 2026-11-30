@@ -18,6 +18,7 @@ import { toggleFollow } from '../services/follows.js';
 import { assertCategories } from '../services/categories.js';
 import { assertContentLanguage } from '../services/languages.js';
 import { notify } from '../services/notify.js';
+import { announceStoryUpdate } from '../services/storyFanout.js';
 import { forYouFeed } from '../services/ranking.js';
 import { translateConfigured, translateText } from '../services/translate.js';
 import { writerBadgesFor, writerStanding } from '../services/writerBadge.js';
@@ -277,6 +278,10 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
       },
       include: storyInclude,
     });
+    // A story that just went live is news; an edit to a draft is not.
+    if (isStoryReadable(updated.status) && !isStoryReadable(story.status)) {
+      void announceStoryUpdate(id);
+    }
     return toStorySummary(updated);
   });
 
@@ -314,6 +319,8 @@ export async function storyRoutes(app: FastifyInstance): Promise<void> {
         bodyKey: 'notifStoryReviewBody',
         href: `/story/${updated.slug}`,
       });
+    } else if (!isStoryReadable(story.status)) {
+      void announceStoryUpdate(id);
     }
     return toStorySummary(updated);
   });

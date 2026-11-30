@@ -167,6 +167,23 @@ export async function readingRoutes(app: FastifyInstance): Promise<void> {
     }));
   });
 
+  /** Forgets one opened chapter; the library's resume point is untouched. */
+  app.delete('/me/history/:chapterId', async (req) => {
+    const auth = await app.authenticate(req);
+    const { chapterId } = req.params as { chapterId: string };
+    const result = await prisma.readingHistory.deleteMany({
+      where: { userId: auth.id, chapterId },
+    });
+    return { removed: result.count };
+  });
+
+  /** Clearing the history is one tap on the screen, so it is one request here. */
+  app.delete('/me/history', async (req) => {
+    const auth = await app.authenticate(req);
+    const result = await prisma.readingHistory.deleteMany({ where: { userId: auth.id } });
+    return { removed: result.count };
+  });
+
   app.get('/chapters/:id/feedback', async (req) => {
     const { id } = req.params as { id: string };
     const viewer = await loadUserFromRequest(req);

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ADMIN_ROLES, SYSTEM_LANGUAGES, roleLabel, type StringKey } from '@qisso/shared';
 import { api } from '../lib/api';
+import { useNotificationCenter } from '../lib/notifications';
 import { useAuth } from '../lib/auth';
 import { THEMES, usePrefs } from '../lib/prefs';
 import { Icon, type IconName } from './Icon';
@@ -30,7 +31,7 @@ export function Layout() {
   const isStaff = Boolean(user && (ADMIN_ROLES as readonly string[]).includes(user.role));
   const { t, theme, setTheme, locale } = usePrefs();
   const [coins, setCoins] = useState<number | null>(null);
-  const [unread, setUnread] = useState(0);
+  const { unread } = useNotificationCenter();
   const [menu, setMenu] = useState(false);
   const [themeMenu, setThemeMenu] = useState(false);
   const [langSheet, setLangSheet] = useState(false);
@@ -42,6 +43,24 @@ export function Layout() {
   const openSheet = useCallback(() => setLangSheet(true), []);
   useLanguageSheetShortcut(openSheet);
 
+  // The Electron menu cannot route; it asks the page to open the inbox.
+  useEffect(() => {
+    function openInbox() {
+      navigate('/notifications');
+    }
+    // The desktop menu owns its own routes; the renderer is the only side that
+    // can navigate, so the menu forwards a request and this listens for it.
+    function openLibrary() {
+      navigate('/library');
+    }
+    window.addEventListener('qisso:open-notifications', openInbox);
+    window.addEventListener('qisso:open-library', openLibrary);
+    return () => {
+      window.removeEventListener('qisso:open-notifications', openInbox);
+      window.removeEventListener('qisso:open-library', openLibrary);
+    };
+  }, [navigate]);
+
   useEffect(() => {
     if (!user) {
       setCoins(null);
@@ -51,10 +70,6 @@ export function Layout() {
       .wallet()
       .then((wallet) => setCoins(wallet.coinBalance))
       .catch(() => setCoins(null));
-    void api
-      .notifications()
-      .then((items) => setUnread(items.filter((item) => !item.readAt).length))
-      .catch(() => setUnread(0));
   }, [user, location.pathname]);
 
   // Spending screens (unlock, gift, membership) announce the new balance.

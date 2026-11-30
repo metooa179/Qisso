@@ -7,7 +7,7 @@ Repository notes for future sessions on the Qisso monorepo.
 ```bash
 npm install
 npm run build -w @qisso/shared   # required before typechecking any client
-npm test                         # API suite, 199 tests, real Fastify + SQLite
+npm test                         # API suite, 449 tests, real Fastify + SQLite
 npm run typecheck                # all workspaces
 npm run lint                     # ESLint flat config at the repo root
 npm run db:push && npm run db:seed
@@ -24,8 +24,13 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 
 - Views returned to clients must match `packages/shared/src/types.ts`. Add the type there first, then
   the service, then the client method in `QissoClient`.
-- Money only moves through `apps/api/src/services/commerce.ts`, always inside a `prisma.$transaction`
-  with a matching `CoinTransaction` row.
+- Money only moves through `apps/api/src/services/coins.ts` (`postCoins` and the intents built on
+  it), always inside a `prisma.$transaction`, so every balance change carries its `CoinTransaction`
+  row. No route writes `Wallet.coinBalance` itself. `commerce.ts` decides prices and orders, the
+  ledger moves the coins.
+- Every ledger entry carries a unique `idempotencyKey`; a replay returns the original row and moves
+  nothing. Callers that write a second row beside the movement (a gift, an author earning) must check
+  the returned `applied` flag first, or a retried tap duplicates the side effect.
 - Tests hit real endpoints through `buildApp()` and `test/helpers.ts`; do not introduce database
   mocks.
 - Web styling uses the night theme in `apps/web/tailwind.config.js`: the `ink` scale is inverted
@@ -74,8 +79,25 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 - Membership + ticks: `apps/api/src/routes/membership.ts` sells `SILVER` / `GOLD` / `DIAMOND` (tick,
   ad-free, coins included); ad suppression reads `adFree` from the session user, premium chapters
   read `unlockedChapterIds`.
-- Notifications: `apps/api/src/routes/notifications.ts` plus `services/notify.ts`; every social write
-  fans out through it, so new endpoints should call `notify()` rather than writing rows by hand.
+- Notifications (§26): `apps/api/src/routes/notifications.ts` plus `services/notify.ts`; every social
+  write fans out through it, so new endpoints should call `notify()` rather than writing rows by hand.
+  A notification is `{ type, category, titleKey, bodyKey, params, href }`: `NOTIFICATION_TYPE_CATEGORY`
+  decides which of the thirteen reader switches gates it, and the row is dropped entirely when that
+  category's `inApp` switch is off. Never store a finished Hindi sentence — add `notif*` keys to
+  `packages/shared/src/i18n.ts` for both locales. `PATCH /notifications/preferences` is channel-wise
+  partial (one category, one channel is enough); merging is done in the route, so keep it that way.
+  `services/storyFanout.ts` rings followers on new chapters and published stories and swallows its own
+  errors — a bell must never fail the publish.
+- Library + reading lists (§27): `services/library.ts` is the one place that decorates a story with
+  reader progress — `percent`, `latestChapter` and `newChapters` (published chapters after the
+  resume point). `GET /me/library` and `GET /me/lists/:id` both use it, so a card never needs a
+  second request. `ReadProgress` (continue reading) and `ReadingHistory` (opened chapters) are
+  different tables on purpose: `DELETE /me/library/:storyId` drops only the progress row, and the
+  history endpoints never touch it. `ReadingList`/`ReadingListItem` are the reader's own shelves,
+  capped by `READING_LIST_LIMITS` (40 lists, 200 items, 60-char name). A foreign list id answers 404,
+  never 403, so ids are not confirmed. Web: `pages/{Library,History,ReadingListDetail}.tsx` and the
+  "add to list" sheet on `StoryPage`; mobile: `app/library.tsx` and `app/reading-list/[id].tsx`;
+  desktop adds a `qisso:open-library` menu event that `Layout.tsx` turns into a route.
 - Meera (help bot) is rule-based in `apps/api/src/services/support.ts`; each reply carries
   `actions` (deep links) and `suggestions` (next questions). The UI renders the sponsored card after
   two answers — keep the API contract stable when adding topics.
@@ -283,6 +305,11 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   in `apps/web/src/pages/Membership.tsx`). The server copy is still used for Razorpay order notes and
   membership notifications, which stay Hindi on every locale.
 - Header carries the wallet chip (`बटुआ` + balance, top row); the bottom nav ends with Profile.
+- `apps/web/src/lib/notifications.ts` owns the bell: `useNotificationCenter()` reads
+  `/notifications/summary`, listens for `notification.new` on the socket, raises a browser
+  `Notification` only when the tab is hidden, and mirrors the count onto the Electron dock badge
+  (`window.qissoDesktop.setBadge`). Any page that marks something read must call
+  `notifyInboxChanged()` so every mounted bell catches up.
 - `Layout` owns every global action (notifications, search, wallet, theme, language, avatar menu), so
   pages must not repeat them in their own title rows. The header keeps one right-aligned control
   cluster (`ml-auto`, `gap-1.5 sm:gap-2`, `h-8 sm:h-9` controls) so it stays true from 320 px up;
@@ -370,8 +397,16 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 - Suspensions carry a reason and an optional expiry (`User.banReason`, `bannedUntil`, `bannedBy`).
   `lib/auth.ts#isSuspended` treats a past `bannedUntil` as lifted, so no job has to clear the flag;
   login shows the reason inside the 403 message.
+- Payment rails: `services/payments.ts` owns the routing (`resolveCheckout`), the state moves
+  (`markOrderPending`, `markOrderFailed`) and the refund claim (`refundOrder`). India → Razorpay,
+  other countries → `PAYMENT_INTL_PROVIDER` with a Razorpay fallback, native platforms → store
+  billing only. A rail joins `GATEWAYS_WITH_ADAPTER` together with its order adapter; until then the
+  preference falls back instead of pretending. Never accept card fields — the order schema strips
+  them and `PaymentOrder` has no card column.
 - Money ops: `POST /admin/payments/:id/refund` calls the rail first (`services/razorpay.ts`), then
-  claws coins back inside a transaction — never below zero, and the shortfall is reported. Payouts
+  claws coins back inside a transaction — never below zero, and the shortfall is reported. The same
+  `refundOrder` serves a buyer's approved request (`/admin/payments/:id/refund-request/approve`), so
+  both paths share one claim guard and one idempotency key. Payouts
   can be reconciled against RazorpayX with `GET /admin/payouts/:id/status`; without a configured
   rail it answers `synced: false` plus a note instead of guessing.
 - `SettlementRun` logs every settlement attempt (`payouts.ts` wraps the run in try/catch), and
@@ -384,9 +419,10 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   `reviewStatus: APPROVED` and whose `publishAt` has passed; the server sweeps every 5 minutes.
   `GET /stories/featured` returns stories pinned by `featuredRank`; the discover page renders them
   as the editors' shelf.
-- `Broadcast` stores each announcement with its segment and recipient count; the route writes
-  `Notification` rows for the segment and one push per device, so a resend is a new row, not a
-  duplicate push.
+- `Broadcast` stores each announcement with its segment, recipient count and `pushed` count; the route
+  writes `Notification` rows for the segment and one push per device, so a resend is a new row, not a
+  duplicate push. `GET /admin/broadcast/preview` answers the reach first; the panel shows it before
+  the send button is pressed. Announcements obey the `announcement` category switch.
 - The user drawer (`GET /admin/users/:id`) answers profile, wallet, counts, KYC, devices, coin
   ledger, payouts and account audit in one call — keep it one call, support uses it mid-conversation.
 
@@ -397,6 +433,11 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
 - The committed Prisma migration is SQLite SQL. Before a Postgres deploy, generate a migration
   against a real Postgres (`prisma migrate dev`) and switch the entrypoint from `db push` to
   `migrate deploy`; until then the container pushes the schema on boot, which keeps no history.
+- The history is still incomplete: tables added by `db push` (ads, calls, translations, settlements)
+  have no migration, so `migrate deploy` on an empty database stops early. Each PRD item that adds
+  a table still gets its own migration folder (e.g. `20261216000000_reading_lists`), written by
+  hand when `migrate dev` cannot run, and `20261215000000_notification_center` now creates the
+  missing `Broadcast` table before altering it so a replay from scratch gets that far.
 - Deployment is `docker-compose.yml` (Postgres + API + nginx-served web). The API image flips the
   Prisma provider at boot from `DB_PROVIDER`, so `dist/server.js` must stay the build output —
   `apps/api/tsconfig.build.json` emits from `src/` only, while `tsconfig.json` stays wide for tests.
@@ -690,3 +731,33 @@ Demo logins: `lekhak@qisso.app` (writer), `pathak@qisso.app` (reader, 120 coins)
   carries `isSaved` so the details page renders the toggle without a second call. `resetDb()` clears
   `savedStory`.
 - Tests: `apps/api/test/story-details.test.ts`.
+
+## User-run groups (§23)
+
+- A group is a `ChatRoom` with `kind: 'GROUP'`. Any signed-in reader may open one; the creator's
+  `ChatMember.role` is `OWNER`. The community path (`kind: 'PUBLIC'`) still needs `CREATOR`,
+  `WRITER` or `ADMIN`, so the two live in the same route with different gates.
+- The invite link is the only door: `ChatRoom.inviteCode` + `inviteEnabled`, `/chat/invites/:code`
+  for the join screen and `/chat/invites/:code/join` for the join. `POST /chat/rooms/:id/join`
+  answers `403 invite_required` for a group, so the old open-join button can never sneak someone in.
+- `roomView()` returns `canRead: false` for a group the caller has not joined but still fills name,
+  rules and member count — the join screen needs those, and the thread route is what refuses
+  (`403 not_a_member`). Do not turn the whole view into a 403 or the invite page goes blank.
+- Role ladder is `MEMBER < ADMIN < OWNER` (`ChatMemberRole`). Only the owner promotes; an admin
+  cannot remove or mute another admin, and nobody can remove or mute the owner
+  (`owner_protected`, `owner_only`). The owner also cannot leave (`owner_cannot_leave`); they close
+  the group instead.
+- Mutes are `ChatMember.mutedUntil` + `mutedBy` + `mutedReason`. A muted member still reads; only
+  `assertCanPost` refuses (`403 muted`). `ChatRoom.status = SUSPENDED` refuses with
+  `group_suspended` and keeps the history readable.
+- Media messages are `ChatMessage.mediaUrl` + `mediaType`, and `sendMessageSchema` only accepts a
+  path on `UPLOAD_PATH`, so a message can never point at another host.
+- Staff moderation: `GET /admin/groups`, `POST /admin/groups/:id/action` (`SUSPEND` / `REINSTATE`,
+  note shown to members), plus `hideTarget()` in `moderation.ts` suspending the group when a GROUP
+  report is resolved — the moderator's note becomes `suspendedReason`.
+- Client surfaces: web `pages/Chat.tsx` (thread, members drawer, invite drawer, report), web
+  `pages/GroupJoin.tsx` at `/chat/join/:code`, `GroupsPanel` in `components/AdminPanels.tsx`, mobile
+  `app/chat/[roomId].tsx`, `app/group/[roomId].tsx` (roster, invites, rules, report) and
+  `app/chat/join/[code].tsx`. Group creation lives in the messages tab of both feeds.
+- Tests: `apps/api/test/group-chat.test.ts` (18). `resetDb()` already clears `chatRoom`,
+  `chatMember`, `chatMessage` and `report`.

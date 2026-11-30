@@ -3,6 +3,7 @@ import {
   ADMIN_CAPABILITIES,
   STORY_READABLE_STATUS,
   ROLES,
+  adminPaymentQuerySchema,
   adminPayoutPatchSchema,
   adminStoryPatchSchema,
   adminUserPatchSchema,
@@ -13,6 +14,7 @@ import {
 import { prisma } from '../lib/db.js';
 import { audit, requireCapability } from '../lib/admin.js';
 import { runScheduledPayouts, executePayout, markPayoutPaid } from '../services/payouts.js';
+import { releasePayoutEarnings, settlePayoutEarnings } from '../services/revenue.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
 
@@ -296,13 +298,41 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     return { id: updated.id, status: updated.status };
   });
 
+  /**
+   * The payment list finance works from: filter by status, rail, refund request
+   * or a buyer (email, name, order id), and see the failure or the refund
+   * request on the row itself (PRD §16).
+   */
   app.get('/admin/payments', async (req) => {
     await requireCapability(app, req, 'FINANCE');
-    const query = req.query as { status?: string };
+    const query = parse(adminPaymentQuerySchema, req.query);
+    const search = query.q?.trim();
     const orders = await prisma.paymentOrder.findMany({
-      where: query.status ? { status: query.status } : {},
+      where: {
+        ...(query.status ? { status: query.status } : {}),
+        ...(query.provider ? { provider: query.provider } : {}),
+        ...(query.refund ? { refundRequestStatus: query.refund } : {}),
+        ...(query.from || query.to
+          ? {
+              createdAt: {
+                ...(query.from ? { gte: new Date(query.from) } : {}),
+                ...(query.to ? { lte: new Date(query.to) } : {}),
+              },
+            }
+          : {}),
+        ...(search
+          ? {
+              OR: [
+                { id: search },
+                { providerOrderId: search },
+                { user: { email: { contains: search } } },
+                { user: { displayName: { contains: search } } },
+              ],
+            }
+          : {}),
+      },
       orderBy: { createdAt: 'desc' },
-      take: 50,
+      take: query.limit,
       include: { user: { select: { id: true, displayName: true, email: true } } },
     });
 
@@ -311,9 +341,17 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       coins: order.coins,
       amountInPaise: order.amountInPaise,
       status: order.status,
+      provider: order.provider,
+      method: order.method,
+      country: order.country,
+      currency: order.currency,
       providerOrderId: order.providerOrderId,
       createdAt: order.createdAt.toISOString(),
       paidAt: order.paidAt?.toISOString() ?? null,
+      failedAt: order.failedAt?.toISOString() ?? null,
+      failureReason: order.failureReason,
+      refundRequestStatus: order.refundRequestStatus,
+      refundRequestReason: order.refundRequestReason,
       user: order.user,
     }));
   });
@@ -359,7 +397,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.patch('/admin/payouts/:id', async (req) => {
-    await requireCapability(app, req, 'FINANCE');
+    const auth = await requireCapability(app, req, 'FINANCE');
     const { id } = req.params as { id: string };
     const input = parse(adminPayoutPatchSchema, req.body);
     const payout = await prisma.payoutRequest.findUnique({ where: { id } });
@@ -368,13 +406,28 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     if (input.status === 'PAID' && !payout.utr) {
       throw conflict('utr_required', 'Record the bank reference before marking a payout paid');
     }
-    const updated = await prisma.payoutRequest.update({
-      where: { id },
-      data: {
-        status: input.status,
-        ...(input.status === 'REJECTED' ? { failureReason: input.note ?? null } : {}),
-        processedAt: input.status === 'PROCESSING' ? null : new Date(),
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      const row = await tx.payoutRequest.update({
+        where: { id },
+        data: {
+          status: input.status,
+          reviewNote: input.note ?? payout.reviewNote,
+          reviewedBy: auth.id,
+          reviewedAt: new Date(),
+          ...(input.status === 'REJECTED' ? { failureReason: input.note ?? null } : {}),
+          processedAt: input.status === 'PROCESSING' ? null : new Date(),
+        },
+      });
+      // Rejected money goes back to the writer's withdrawable balance; paid money
+      // closes the earnings it covered so it can never be withdrawn twice.
+      if (input.status === 'REJECTED') await releasePayoutEarnings(tx, id);
+      if (input.status === 'PAID') await settlePayoutEarnings(tx, id);
+      return row;
+    });
+    await audit(auth.id, `PAYOUT_${input.status}`, 'PAYOUT', id, {
+      coins: payout.coins,
+      authorId: payout.authorId,
+      note: input.note ?? null,
     });
     return { id: updated.id, status: updated.status };
   });

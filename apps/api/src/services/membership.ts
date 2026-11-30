@@ -87,7 +87,7 @@ export async function applyMembership(
     const credit = await creditCoins(tx, {
       userId: order.userId,
       amount: 100,
-      type: 'ADJUSTMENT',
+      type: 'PROMO_BONUS',
       reference: `membership:${order.id}`,
       idempotencyKey: `membership-bonus:${order.id}`,
     });

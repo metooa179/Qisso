@@ -17,7 +17,7 @@ that is what the PRD calls "असली फ़ोन पर जाँचना 
 | खोज, भाषा (18) और श्रेणी (10) फ़िल्टर | Code complete, tested | `apps/api/src/services/ranking.ts`, `apps/api/src/routes/categories.ts`, `languages.test.ts`, `language-catalogue.test.ts` |
 | बहुभाषी मंच: 18 भाषाएँ, ऐप की भाषा और कहानी की भाषा अलग, एडमिन नई भाषा जोड़ सके, मीरा हर भाषा में | Code complete, tested | `packages/shared/src/constants.ts` (`LANGUAGES`, `CONTENT_LANGUAGES`), `apps/api/src/routes/languages.ts`, `apps/api/src/services/languages.ts`, `apps/web/src/lib/languages.ts`, `apps/mobile/src/languages.ts`, `languages.test.ts`, `language-catalogue.test.ts` |
 | विज्ञापन (AdMob) | Code complete, test units | `apps/api/src/routes/ads.ts`, `apps/mobile/src/ads.native.tsx`, `apps/web/src/components/AdSlot.tsx` |
-| कॉइन: प्रीमियम अनलॉक, लेखक को भेंट | Code complete, tested | `apps/api/src/routes/commerce.ts`, `monetization.test.ts` |
+| कॉइन: प्रीमियम अनलॉक, लेखक को भेंट | Code complete, tested | `apps/api/src/routes/commerce.ts`, `apps/api/src/services/coins.ts`, `monetization.test.ts` |
 | कॉइन ख़रीदना (Razorpay) | Code complete, sandbox only | `apps/api/src/routes/commerce.ts`, `membership-payment.test.ts` |
 | कॉइन और सदस्यता, ऐप के अंदर (Play Billing / App Store IAP) | Code complete, tested; products must be created in both consoles | `apps/api/src/routes/storeBilling.ts`, `apps/api/src/services/storeBilling.ts`, `apps/mobile/src/iap/`, `store-billing.test.ts` |
 | KYC: PAN (ज़रूरी), आधार DigiLocker (वैकल्पिक) | Code complete, sandbox only | `apps/api/src/routes/authors.ts`, `platform-hardening.test.ts` |
@@ -33,6 +33,9 @@ that is what the PRD calls "असली फ़ोन पर जाँचना 
 | कहानी विवरण पेज (§11): स्थिति (जारी/पूर्ण/रुकी/बंद), कवर, शीर्षक, लेखक, सारांश, भाषा, श्रेणी, टैग, कुल पाठ, लाइक, रेटिंग, अध्याय, अंतिम अपडेट, लाइब्रेरी में जोड़ें, पढ़ना शुरू करें, साझा, फ़ॉलो, समीक्षा | Code complete, tested | `packages/shared/src/constants.ts` (`STORY_STATUS`), `apps/api/src/routes/{stories,analytics}.ts`, `apps/web/src/pages/StoryPage.tsx`, `apps/mobile/app/story/[slug].tsx`, `story-details.test.ts` |
 | पढ़ने की प्रणाली (§12): पाँच पेपर, अक्षर/पंक्ति/संरेखण, बुकमार्क, भाग प्रतिक्रिया, ऑफ़लाइन शेल्फ़, पढ़ने का इतिहास, वहीं से पढ़ें | Code complete, tested | `apps/api/src/routes/reading.ts`, `apps/api/src/routes/chapters.ts`, `packages/shared/src/{constants,types,schemas,client}.ts`, `apps/web/src/{pages/Reader.tsx,pages/History.tsx,pages/Library.tsx,lib/reader-settings.ts,lib/offline.ts}`, `apps/mobile/app/read/[storyId]/[index].tsx`, `apps/mobile/src/offline.ts`, `reader-system.test.ts` |
 | लेखक स्टूडियो (§13): कहानी विवरण में टैग, रिच एडिटर (बोल्ड/इटैलिक/अंडरलाइन, H2/H3, उद्धरण, संरेखण, तस्वीर), भाग सूची, भाग एडिटर, ऑटोसेभ, ड्राफ़्ट/प्रकाशन, प्रकाशन समय, कॉइन क़ीमत, संस्करण | Code complete on web and desktop; mobile writer still on the plain chapter form | `apps/api/src/services/writerStudio.ts`, `apps/api/src/routes/{stories,chapters}.ts`, `packages/shared/src/{richText,richTextHtml,types,schemas,client}.ts`, `apps/web/src/{pages/StoryEditor.tsx,pages/ChapterEditor.tsx,components/RichTextEditor.tsx,components/TagInput.tsx}`, `apps/mobile/app/write.tsx`, `writer-studio.test.ts` |
+| यूज़र-चलाए समूह चैटरूम (§23): कोई भी पाठक समूह बना सके, नाम/तस्वीर/विवरण/नियम, एडमिन नियुक्ति, सदस्य जोड़ना-हटाना, आमंत्रण लिंक, टेक्स्ट और मीडिया संदेश, म्यूट/हटाना, रिपोर्ट, स्टाफ़ निलंबन | Code complete, tested | `apps/api/src/routes/{chat,moderation}.ts`, `packages/shared/src/{types,schemas,client,i18n}.ts`, `apps/web/src/pages/{Chat,GroupJoin,Feed}.tsx`, `apps/web/src/components/AdminPanels.tsx` (`GroupsPanel`), `apps/mobile/app/chat/[roomId].tsx`, `apps/mobile/app/group/[roomId].tsx`, `apps/mobile/app/chat/join/[code].tsx`, `group-chat.test.ts` |
+| सूचना (§26): इनबॉक्स, श्रेणी-वार सेटिंग, पुश, कमेंट/जवाब/लाइक/फ़ॉलो/सदस्यता/भुगतान की सूचना, एडमिन ब्रॉडकास्ट, ब्राउज़र सूचना | Code complete, tested; iOS/Android push needs store credentials | `apps/api/src/services/{notify,storyFanout}.ts`, `apps/api/src/routes/notifications.ts`, `packages/shared/src/{constants,types,schemas,client,i18n,errors}.ts`, `apps/web/src/{lib/notifications.ts,pages/Notifications.tsx,pages/NotificationSettings.tsx}`, `apps/mobile/app/{notifications,notification-settings}.tsx`, `apps/mobile/src/push.ts`, `apps/desktop/src/{main,preload}.cjs`, `notification-center.test.ts` |
+| लाइब्रेरी और पढ़ने का इतिहास (§27): लाइब्रेरी में कहानी सहेजना, पसंदीदा कहानियाँ, पढ़ने का इतिहास, पढ़ना जारी रखें, अपनी रीडिंग लिस्ट, कहानी हटाना, पढ़ने की प्रगति, कहानी की स्थिति और नए अध्याय | Code complete, tested | `apps/api/src/services/library.ts`, `apps/api/src/routes/{readingLists,engagement,reading}.ts`, `packages/shared/src/{constants,types,schemas,client,i18n}.ts`, `apps/web/src/pages/{Library,History,ReadingListDetail,StoryPage}.tsx`, `apps/mobile/app/{library,reading-list/[id]}.tsx`, `apps/desktop/src/main.cjs`, `reading-library.test.ts` |
 | शिकायत, मॉडरेशन, कॉपीराइट हटाने की व्यवस्था | Reports and admin review done; takedown workflow still open | `apps/api/src/routes/moderation.ts`, `apps/web/src/pages/Admin.tsx` |
 
 ## Registration and sign-in (§6)
@@ -81,6 +84,138 @@ The PRD was written before this repository existed in its current shape. Four it
    provider key (`translateConfigured()` reports whether one is set).
 3. **एडमिन पन्ना** — moderation queue, user 360, wallet corrections, audit trail, ad manager.
 4. **शिकायत** — reader reports with reasons, admin triage, audit entries.
+
+## Coin wallet ledger (§15)
+
+Every coin movement in the product is one row in `CoinTransaction`, written by
+`apps/api/src/services/coins.ts` in the same database transaction that moves the balance. A caller
+states an intent — spend, credit, correction, campaign bonus — and never writes `Wallet.coinBalance`
+itself, so a balance without a matching row is not representable.
+
+- **Row shape.** Unique id, `userId`, signed `delta`, `type` (`PURCHASE`, `UNLOCK`, `GIFT`,
+  `PROMO_BONUS`, `REFUND`, `ADMIN_ADJUSTMENT`, `PAYOUT`), `balanceAfter`, `reference` (order id,
+  chapter id, story id or the correction's reason) and `createdAt`.
+- **Review.** Support can read any row with what it points at (`GET /admin/wallet/transactions/:id`
+  returns the order, unlock or gift plus the five rows either side); finance records a verdict on it
+  (`OK` / `SUSPICIOUS`) with a note. The verdict is audited and the row itself is never edited —
+  a wrong balance is fixed with a new `ADMIN_ADJUSTMENT` row, so history keeps its own mistakes.
+- **Idempotency.** Every entry carries a unique `idempotencyKey`; replaying it returns the original
+  row and moves nothing. Purchases key on `provider:paymentId`, unlocks on `user:chapter`, gifts on
+  the key the client generates per gift sheet, and admin corrections on the key the panel sends.
+- **Where readers see it.** `GET /wallet/transactions` is paged by cursor and filtered by type on the
+  server; the web coins page and the mobile coins screen show the id, the movement, the balance after
+  it and any review verdict. Expiry policy comes from `WalletSnapshot.expiryPolicy`.
+- **Tests.** `apps/api/test/coin-wallet.test.ts` — balance never drifts from the ledger, a repeated
+  tap charges once, a spend the balance cannot cover writes nothing, replays apply once, and the
+  admin list/detail/review path works with SUPPORT reading and FINANCE deciding.
+
+## Payment system (§16)
+
+`apps/api/src/services/payments.ts` is the single place that answers "how does this buyer pay".
+Nothing in a client picks a rail, and nothing in a route writes a payment status by hand.
+
+- **Methods follow country and device.** `GET /payments/methods?country=&platform=` returns the rail,
+  the methods and whether checkout can open at all. India is Razorpay with UPI, cards, netbanking and
+  wallets; every other country uses `PAYMENT_INTL_PROVIDER` (`stripe` or `paddle`) and falls back to
+  Razorpay, with `fallback: true` in the response, when that rail has no adapter or key. The native
+  apps get `provider: "store"` and `storeRequired: true` — Play and the App Store rules for digital
+  goods — and `POST /payments/orders` refuses a gateway order for those platforms with
+  `store_billing_required`.
+- **Order states are a real path, not a label.** `CREATED → PENDING` when the checkout sheet opens
+  (`POST /payments/orders/:id/pending`), `→ PAID` only from a verified payment (signature check or
+  receipt verification), `→ FAILED` from a declined attempt the client reports or a signed
+  `payment.failed` webhook, and `PAID → REFUNDING → REFUNDED`. A paid order is never downgraded by a
+  late failure report, because the rail's confirmation and the browser's error can race.
+- **Card data never reaches us.** `PaymentOrder` has no card column and the order schema strips
+  unknown fields; the rail's own PCI-DSS page collects the card. `payment-system.test.ts` asserts both.
+- **Refunds.** A buyer asks once per order inside a 7-day window (`POST /payments/orders/:id/refund`);
+  finance sees the queue on `/admin` → भुगतान, approves or rejects with a note, and an approval runs
+  the same claim-and-clawback path as a direct admin refund. The rail call carries an idempotency key
+  per payment, coins are clawed back never below zero, and the shortfall is reported rather than
+  hidden.
+- **Finance view.** `GET /admin/payments/report` gives collected, refunded, net, failure rate and open
+  requests, split by provider, method and day. The list filters by status, rail, refund state, buyer
+  and date range, and each row shows the failure reason or the refund request.
+- **Tests.** `apps/api/test/payment-system.test.ts` (18) — routing by country and platform, the
+  store-only refusal, pending/failure transitions, the webhook failure branch, the request → approve
+  and request → reject flows, the report totals, and the "no card data" guarantee.
+
+## User-run groups (§23)
+
+A group is a chatroom a reader opens themselves. Nothing about it needs a creator role: the person
+who opens it becomes its `OWNER`, and the server records that in `ChatMember.role` rather than in
+`ChatRoom`.
+
+- **The room.** Name (3-60 characters), photo, description and rules are stored on `ChatRoom`
+  (`avatarUrl`, `description`, `rules`). Anyone may open one; the owner and the admins the owner
+  appoints keep it presentable, and only the owner can switch the invite link off or rotate it.
+- **Who gets in.** Joining happens through `/chat/join/:code`. The join screen reads
+  `GET /chat/invites/:code` — name, rules, member count, owner — and only the join button needs a
+  session. A non-member sees the room's name, rules and member count but no messages (`canRead:
+  false`, `403 not_a_member` on the thread), so an invite link is the only door. The old
+  `/chat/rooms/:id/join` answers `403 invite_required` for groups.
+- **Roles inside.** `MEMBER` → `ADMIN` → `OWNER`. Only the owner promotes or demotes; an admin
+  answers to the owner, so an admin can neither remove nor mute another admin, and nobody can remove
+  or mute the owner. Removing a member closes their door but leaves the room and its history intact.
+- **Moderation.** A mute lasts 1 hour, 24 hours or 7 days (`mutedUntil`), and a muted member reads
+  but cannot post (`403 muted`). Any group admin can delete a message; the row stays as a tombstone.
+  A member reports the group itself (`POST /chat/rooms/:id/report`), once per open report.
+- **Messages.** Text and media share one thread: `mediaUrl` + `mediaType` on `ChatMessage`, with the
+  URL restricted to the upload path so a message cannot point at another host.
+- **Staff.** `GET /admin/groups` lists groups with their owner, member count, message count and open
+  reports; `POST /admin/groups/:id/action` suspends (`status: SUSPENDED`, a reason shown to members)
+  or reinstates. Suspension stops new messages and new joins but keeps the whole history readable,
+  and resolving a group report with "hide target" suspends the group with the moderator's note.
+
+## Library and reading lists (§27)
+
+The library answers one question — where was I — and the reading lists answer another: what did I
+mean to read. They are separate tables on purpose, because a story can sit on a shelf without ever
+being opened.
+
+- **Continue reading** is `ReadProgress`, one row per reader per story. `GET /me/library` decorates
+  each row with `percent`, the newest published chapter and `newChapters` (published chapters after
+  the resume point), so a card can show progress and freshness without a second request.
+- **Removing from the library** deletes only the progress row. The reading history and the
+  favourite stay, so a mistaken tap loses nothing.
+- **History** is `ReadingHistory`, one row per chapter opened. `DELETE /me/history/:chapterId`
+  forgets one, `DELETE /me/history` clears the lot — both scoped to the caller.
+- **Reading lists** are `ReadingList` + `ReadingListItem` (unique per list and story, cascade on
+  delete). A list shows its items with the same progress facts as the library; a story that was
+  never opened reports `lastChapter: null` and `percent: 0`.
+- **Limits** live in `READING_LIST_LIMITS`: 40 lists, 200 stories per list, 60-character name,
+  200-character description. Draft stories cannot be added.
+
+## Notifications (§26)
+
+One table, one writer, one switch per category. `notify()` is the only function that creates a
+notification: producers call it and forget it, because a bell that fails must never break the like
+or the payment the reader actually asked for.
+
+- **Types** live in `NOTIFICATION_TYPES`; `NOTIFICATION_TYPE_CATEGORY` maps each one to one of the
+  thirteen switches a reader can turn off (`follow`, `like`, `comment`, `reply`, `message`,
+  `chapter`, `story`, `premium`, `payment`, `payout`, `subscription`, `system`, `announcement`).
+- **Copy is keys, not sentences.** A row stores `titleKey`/`bodyKey` plus `params`, so the same row
+  reads in Hindi or English depending on the reader. Admin announcements are the exception: they
+  are typed by a person and stored as text.
+- **Preferences** are one `NotificationPreference` row per account: per-category `inApp` and `push`
+  switches plus a master `pushEnabled` and `emailEnabled`. No row means everything is on. The PATCH
+  is channel-wise partial, so moving one switch never resets the other.
+- **Delivery**: the row is written first, then `realtime.broadcast` rings the socket
+  (`notification.new`) and `sendPush` goes to Expo. A muted category writes no row at all, which is
+  what makes the inbox honest; muting only push still fills the inbox.
+- **Replies**: a comment or post comment may carry `parentId`. The parent's author gets
+  `COMMENT_REPLY` and the story/post author does not get a second bell for the same reply. A
+  `parentId` from another story is treated as a fresh thread rather than pinging a stranger.
+- **Fan-out**: `storyFanout.ts` rings every accepted follower on a new chapter or a story that
+  leaves draft. It is wrapped so a lookup failure cannot surface as an unhandled rejection.
+- **Clients**: the web and desktop bell polls `/notifications/summary`, mirrors the number onto the
+  Electron dock badge, and raises a browser `Notification` when the tab is hidden. The mobile app
+  registers an Expo token on sign-in, unregisters on sign-out, and shows a banner for a push that
+  arrives while the app is open. Every client has an inbox with category chips, an unread filter and
+  a settings screen with the same switches.
+- **Admin**: `/admin` → सूचना sends a campaign to a segment, previews the reach before sending, and
+  records how many inboxes and how many devices it reached.
 
 ## Beyond the PRD
 

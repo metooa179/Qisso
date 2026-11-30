@@ -12,6 +12,11 @@ import { api, errorMessage } from '../lib/api';
 import { usePrefs } from '../lib/prefs';
 import { stickerLabel } from '../lib/format';
 
+/** One id per gift attempt: a retry after a timeout sends one gift, not two. */
+function newGiftKey(): string {
+  return `gift-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 /**
  * Support stickers ("प्रोत्साहन"): the reader pays the sticker price in coins and
  * the author keeps their share. ₹1000 is the ceiling for one sticker.
@@ -37,6 +42,7 @@ export function GiftSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
+  const [giftKey, setGiftKey] = useState(newGiftKey);
 
   const loadBalance = useCallback(async () => {
     try {
@@ -51,6 +57,7 @@ export function GiftSheet({
     if (!open) return;
     setError('');
     setDone(false);
+    setGiftKey(newGiftKey());
     void loadBalance();
   }, [open, loadBalance]);
 
@@ -71,10 +78,11 @@ export function GiftSheet({
     setBusy(true);
     setError('');
     try {
-      const result = await api.gift(storyId, { giftId: sticker.id });
+      const result = await api.gift(storyId, { giftId: sticker.id, idempotencyKey: giftKey });
       setBalance(result.wallet.coinBalance);
       setGifters(null);
       setDone(true);
+      setGiftKey(newGiftKey());
       onSent(result.wallet);
       window.dispatchEvent(new CustomEvent('qisso:wallet-changed', { detail: result.wallet }));
     } catch (err) {

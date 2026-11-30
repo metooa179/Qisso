@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Link, useFocusEffect, useRouter } from 'expo-router';
+import { storyStatusLabel } from '@qisso/shared';
 import { api, errorMessage } from '../src/api';
 import { Page, useUnreadCount } from '../src/shell';
 import { useAuth } from '../src/auth';
 import { usePrefs } from '../src/prefs';
 import { relativeDate } from '../src/format';
-import { Button, Cover, Empty, ErrorNote, Loading } from '../src/ui';
+import { Button, Cover, Empty, ErrorNote, Field, Loading } from '../src/ui';
 import { AdBanner } from '../src/ads';
 import { useAdRules } from '../src/adConfig';
 import { colors, radius, serif, space, type } from '../src/theme';
@@ -16,11 +17,12 @@ type LibraryItem = Awaited<ReturnType<typeof api.library>>[number];
 type SavedStory = Awaited<ReturnType<typeof api.savedStories>>[number];
 type Bookmark = Awaited<ReturnType<typeof api.bookmarks>>[number];
 type HistoryRow = Awaited<ReturnType<typeof api.readingHistory>>[number];
+type ReadingList = Awaited<ReturnType<typeof api.readingLists>>[number];
 type OfflineChapter = Awaited<ReturnType<typeof offlineShelf>>[number];
 
 export default function LibraryScreen() {
   const { user, loading: authLoading } = useAuth();
-  const { t } = usePrefs();
+  const { t, locale } = usePrefs();
   const listAdEvery = useAdRules('explore').everyN;
   const unread = useUnreadCount();
   const router = useRouter();
@@ -29,6 +31,9 @@ export default function LibraryScreen() {
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [history, setHistory] = useState<HistoryRow[]>([]);
   const [offline, setOffline] = useState<OfflineChapter[]>([]);
+  const [lists, setLists] = useState<ReadingList[]>([]);
+  const [listName, setListName] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
 
@@ -38,18 +43,20 @@ export default function LibraryScreen() {
       return;
     }
     try {
-      const [progress, shelf, marks, recent, kept] = await Promise.all([
+      const [progress, shelf, marks, recent, kept, named] = await Promise.all([
         api.library(),
         api.savedStories(),
         api.bookmarks(),
         api.readingHistory(20),
         offlineShelf(),
+        api.readingLists(),
       ]);
       setItems(progress);
       setSaved(shelf);
       setBookmarks(marks);
       setHistory(recent);
       setOffline(kept);
+      setLists(named);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -66,6 +73,65 @@ export default function LibraryScreen() {
   useEffect(() => {
     if (!authLoading && !user) setLoading(false);
   }, [authLoading, user]);
+
+  async function createList() {
+    const name = listName.trim();
+    if (!name) return;
+    setBusy('new-list');
+    try {
+      const list = await api.createReadingList({ name });
+      setLists((current) => [list, ...current]);
+      setListName('');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function removeFromShelf(storyId: string) {
+    setBusy(`library-${storyId}`);
+    try {
+      await api.removeFromLibrary(storyId);
+      setItems((rows) => rows.filter((row) => row.id !== storyId));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function removeHistory(chapterId: string) {
+    setBusy(`history-${chapterId}`);
+    try {
+      await api.clearReadingHistory(chapterId);
+      setHistory((rows) => rows.filter((row) => row.chapterId !== chapterId));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function clearHistory() {
+    Alert.alert(t('historyClear'), t('historyClearConfirm'), [
+      { text: t('cancel'), style: 'cancel' },
+      {
+        text: t('historyClear'),
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            try {
+              await api.clearReadingHistory();
+              setHistory([]);
+            } catch (err) {
+              setError(errorMessage(err));
+            }
+          })();
+        },
+      },
+    ]);
+  }
 
   if (loading || authLoading) return <Loading />;
 
@@ -113,6 +179,50 @@ export default function LibraryScreen() {
               </View>
             ) : null}
 
+            <View style={{ gap: space(2) }}>
+              <Text style={styles.sectionTitle}>{t('readingListsTitle')}</Text>
+              <View style={styles.createRow}>
+                <Field
+                  value={listName}
+                  onChangeText={setListName}
+                  placeholder={t('readingListNamePlaceholder')}
+                  maxLength={60}
+                  style={{ flex: 1 }}
+                />
+                <Button
+                  label={t('readingListCreate')}
+                  onPress={() => void createList()}
+                  disabled={!listName.trim()}
+                  busy={busy === 'new-list'}
+                  compact
+                />
+              </View>
+              {lists.length === 0 ? (
+                <Text style={type.caption}>{t('readingListCreateHint')}</Text>
+              ) : (
+                lists.map((list) => (
+                  <Link
+                    key={list.id}
+                    href={{ pathname: '/reading-list/[id]', params: { id: list.id } }}
+                    asChild
+                  >
+                    <Pressable style={styles.row}>
+                      <Text style={styles.markGlyph}>❏</Text>
+                      <View style={{ flex: 1, flexBasis: 0 }}>
+                        <Text style={styles.title} numberOfLines={1}>
+                          {list.name}
+                        </Text>
+                        <Text style={type.caption} numberOfLines={1}>
+                          {t('readingListCount', { count: list.itemCount })}
+                          {list.description ? ` · ${list.description}` : ''}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  </Link>
+                ))
+              )}
+            </View>
+
             {bookmarks.length > 0 ? (
               <View style={{ gap: space(2) }}>
                 <Text style={styles.sectionTitle}>{t('bookmarksTitle')}</Text>
@@ -143,7 +253,12 @@ export default function LibraryScreen() {
 
             {history.length > 0 ? (
               <View style={{ gap: space(2) }}>
-                <Text style={styles.sectionTitle}>{t('readingHistory')}</Text>
+                <View style={styles.sectionHead}>
+                  <Text style={styles.sectionTitle}>{t('readingHistory')}</Text>
+                  <Pressable onPress={clearHistory} hitSlop={8}>
+                    <Text style={styles.clearText}>{t('historyClear')}</Text>
+                  </Pressable>
+                </View>
                 {history.slice(0, 5).map((row) => (
                   <Link
                     key={row.chapterId}
@@ -165,6 +280,13 @@ export default function LibraryScreen() {
                       <Text style={styles.readMeta}>
                         {relativeDate(row.readAt)} · {row.percent}%
                       </Text>
+                      <Pressable
+                        onPress={() => void removeHistory(row.chapterId)}
+                        disabled={busy === `history-${row.chapterId}`}
+                        hitSlop={10}
+                      >
+                        <Text style={styles.removeText}>✕</Text>
+                      </Pressable>
                     </Pressable>
                   </Link>
                 ))}
@@ -219,15 +341,31 @@ export default function LibraryScreen() {
                     {item.title}
                   </Text>
                   <Text style={type.caption} numberOfLines={1}>
-                    {t('chapter')} {item.lastChapter.index} · {item.lastChapter.title}
+                    {storyStatusLabel(locale, item.status)} · {t('chapter')}{' '}
+                    {item.lastChapter.index} · {item.lastChapter.title}
                   </Text>
-                  <Text style={styles.readMeta}>
-                    {t('readBadge')} · {relativeDate(item.lastReadAt)}
+                  <View style={styles.progressTrack}>
+                    <View style={[styles.progressFill, { width: `${Math.min(100, Math.max(0, item.percent))}%` }]} />
+                  </View>
+                  <Text style={styles.readMeta} numberOfLines={1}>
+                    {t('libraryProgress', { percent: item.percent })} ·{' '}
+                    {item.newChapters > 0
+                      ? t('libraryNewChapters', { count: item.newChapters })
+                      : t('libraryUpToDate')}
                   </Text>
                 </View>
-                <Text style={styles.resume} numberOfLines={1}>
-                  {t('continueReading')}
-                </Text>
+                <View style={{ alignItems: 'flex-end', gap: space(1) }}>
+                  <Text style={styles.resume} numberOfLines={1}>
+                    {t('continueReading')}
+                  </Text>
+                  <Pressable
+                    onPress={() => void removeFromShelf(item.id)}
+                    disabled={busy === `library-${item.id}`}
+                    hitSlop={10}
+                  >
+                    <Text style={styles.removeText}>{t('remove')}</Text>
+                  </Pressable>
+                </View>
               </Pressable>
             </Link>
             {(index + 1) % listAdEvery === 0 ? <AdBanner placement="explore" /> : null}
@@ -262,6 +400,18 @@ const styles = StyleSheet.create({
   headTitle: { fontFamily: serif, fontSize: 24, fontWeight: '700', color: colors.text, marginTop: space(1) },
   title: { fontSize: 15, fontWeight: '600', color: colors.text },
   readMeta: { fontSize: 11, color: colors.dim },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  clearText: { fontSize: 12, fontWeight: '600', color: colors.danger },
+  removeText: { fontSize: 12, color: colors.dim },
+  createRow: { flexDirection: 'row', alignItems: 'flex-end', gap: space(2) },
+  progressTrack: {
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: colors.line,
+    overflow: 'hidden',
+    marginTop: 2,
+  },
+  progressFill: { height: 3, borderRadius: 2, backgroundColor: colors.accent },
   resume: {
     flexShrink: 0,
     maxWidth: '46%',

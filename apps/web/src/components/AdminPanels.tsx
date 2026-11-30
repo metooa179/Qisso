@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   AdminBroadcastRow,
   AdminCallRow,
+  AdminGroupRow,
   AdminRoleView,
   AdminChatRow,
   AdminCommentRow,
@@ -10,16 +11,20 @@ import type {
   AdminUserDetail,
   AdminWriterRow,
   AdminAuditRow,
+  AdminWalletTransactionDetailView,
+  AdminWalletTransactionView,
+  StringKey,
   LanguageView,
   CategoryCatalogueView,
   CategoryView,
 } from '@qisso/shared';
-import { ROLES, canAdmin, roleLabel } from '@qisso/shared';
+import { COIN_TX_TYPES, ROLES, canAdmin, roleLabel } from '@qisso/shared';
 import { Icon } from './Icon';
 import { Alert, Spinner } from './UI';
 import { api, errorMessage } from '../lib/api';
 import { refreshCategories } from '../lib/categories';
 import { usePrefs } from '../lib/prefs';
+import { useAuth } from '../lib/auth';
 import { compactNumber, relativeDate, rupees } from '../lib/format';
 
 function PanelHeader({ title, hint, action }: { title: string; hint?: string; action?: React.ReactNode }) {
@@ -371,6 +376,7 @@ export function BroadcastPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState('');
+  const [reach, setReach] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -383,6 +389,16 @@ export function BroadcastPanel() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function preview() {
+    setError('');
+    try {
+      const { recipients } = await api.adminBroadcastPreview(segment);
+      setReach(recipients);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
 
   async function send() {
     setBusy(true);
@@ -444,6 +460,9 @@ export function BroadcastPanel() {
               <option value="tier:GOLD">{t('segmentGold')}</option>
               <option value="tier:DIAMOND">{t('segmentDiamond')}</option>
             </select>
+            <button onClick={() => void preview()} className="btn-quiet px-3 py-2 text-xs">
+              {t('broadcastPreviewAction')}
+            </button>
             <button
               onClick={() => void send()}
               disabled={busy || title.trim().length < 3 || body.trim().length < 3}
@@ -452,6 +471,11 @@ export function BroadcastPanel() {
               {t('sendAction')}
             </button>
           </div>
+          {reach !== null && (
+            <p className="text-[11px] text-ink-500">
+              {t('broadcastPreview', { count: reach })}
+            </p>
+          )}
           {result && <Alert tone="info">{result}</Alert>}
           {error && <Alert>{error}</Alert>}
         </div>
@@ -465,7 +489,8 @@ export function BroadcastPanel() {
             <Row key={row.id}>
               <p className="text-sm text-ink-800">{row.title}</p>
               <p className="text-[11px] text-ink-500">
-                {row.segment} · {t('broadcastRowMeta', { people: row.recipients })} · {relativeDate(row.createdAt)}
+                {row.segment} · {t('broadcastRowMeta', { people: row.recipients })} ·{' '}
+                {t('broadcastPushedMeta', { pushed: row.pushed })} · {relativeDate(row.createdAt)}
               </p>
               <p className="mt-0.5 text-xs text-ink-600">{row.body}</p>
             </Row>
@@ -1409,6 +1434,626 @@ export function CategoriesPanel() {
           </button>
         </div>
       </div>
+    </section>
+  );
+}
+
+const TX_LABEL: Record<string, StringKey> = {
+  PURCHASE: 'wTxPurchase',
+  UNLOCK: 'wTxUnlock',
+  GIFT: 'wTxGift',
+  PROMO_BONUS: 'wTxPromo',
+  REFUND: 'wTxRefund',
+  ADMIN_ADJUSTMENT: 'wTxAdminAdjust',
+  PAYOUT: 'wTxPayout',
+};
+
+function txLabel(type: string, t: (key: StringKey) => string): string {
+  const key = TX_LABEL[type];
+  return key ? t(key) : type;
+}
+
+/**
+ * The coin ledger from the support side (PRD §15): find a movement, see what it
+ * points at, record a verdict. Rows are never edited — a wrong balance is fixed
+ * with a new ADMIN_ADJUSTMENT row, so the history keeps its own mistakes.
+ */
+export function WalletPanel() {
+  const { t } = usePrefs();
+  const [q, setQ] = useState('');
+  const [type, setType] = useState('');
+  const [rows, setRows] = useState<AdminWalletTransactionView[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [total, setTotal] = useState(0);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  const load = useCallback(
+    async (cursor?: string) => {
+      setBusy(true);
+      setError('');
+      try {
+        const page = await api.adminWalletTransactions({
+          ...(q.trim() ? { q: q.trim() } : {}),
+          ...(type ? { type } : {}),
+          ...(cursor ? { cursor } : {}),
+          limit: 25,
+        });
+        setRows((prev) => (cursor ? [...prev, ...page.rows] : page.rows));
+        setNextCursor(page.nextCursor);
+        setTotal(page.total);
+      } catch (err) {
+        setError(errorMessage(err));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [q, type],
+  );
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  return (
+    <section className="card overflow-hidden">
+      <PanelHeader
+        title={t('tabWallet')}
+        hint={t('admWalletHint')}
+        action={<span className="text-[11px] text-ink-500">{t('admWalletTotal', { n: total })}</span>}
+      />
+      <div className="flex flex-wrap gap-2 px-4 pt-3">
+        <input
+          value={q}
+          onChange={(event) => setQ(event.target.value)}
+          placeholder={t('admWalletSearch')}
+          className="min-w-0 flex-1 rounded-lg border border-ink-300 bg-ink-100 px-2 py-1.5 text-xs text-ink-900"
+        />
+        <select
+          value={type}
+          onChange={(event) => setType(event.target.value)}
+          className="rounded-lg border border-ink-300 bg-ink-100 px-2 py-1.5 text-xs text-ink-900"
+        >
+          <option value="">{t('admWalletAllTypes')}</option>
+          {COIN_TX_TYPES.map((option) => (
+            <option key={option} value={option}>
+              {txLabel(option, t)}
+            </option>
+          ))}
+        </select>
+      </div>
+      {error && (
+        <div className="px-4 pt-3">
+          <Alert>{error}</Alert>
+        </div>
+      )}
+      <div className="mt-2 divide-y divide-ink-200">
+        {rows.length === 0 && <Empty text={t('admWalletEmpty')} />}
+        {rows.map((row) => (
+          <Row key={row.id}>
+            <button onClick={() => setOpenId(row.id)} className="w-full text-left">
+              <div className="flex items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm text-ink-800">
+                    {txLabel(row.type, t)}
+                    {row.review && (
+                      <span
+                        className={`ml-2 rounded-full px-1.5 py-0.5 text-[9px] font-semibold ${
+                          row.review.verdict === 'OK'
+                            ? 'bg-emerald-500/15 text-emerald-400'
+                            : 'bg-amber-500/15 text-amber-400'
+                        }`}
+                      >
+                        {row.review.verdict === 'OK'
+                          ? t('admWalletVerdictOk')
+                          : t('admWalletVerdictSuspicious')}
+                      </span>
+                    )}
+                  </p>
+                  <p className="truncate text-[11px] text-ink-500">
+                    {row.user.displayName} · {row.user.email}
+                  </p>
+                  <p className="truncate font-mono text-[10px] text-ink-500">{row.id}</p>
+                </div>
+                <div className="text-right">
+                  <p
+                    className={`text-sm font-semibold ${
+                      row.delta > 0 ? 'text-emerald-400' : 'text-coral-400'
+                    }`}
+                  >
+                    {row.delta > 0 ? '+' : ''}
+                    {row.delta}
+                  </p>
+                  <p className="text-[10px] text-ink-500">{relativeDate(row.createdAt)}</p>
+                  <p className="text-[10px] text-ink-500">
+                    {t('wBalanceAfter', { balance: row.balanceAfter })}
+                  </p>
+                </div>
+              </div>
+            </button>
+          </Row>
+        ))}
+      </div>
+      {nextCursor && (
+        <div className="px-4 pb-4">
+          <button
+            onClick={() => void load(nextCursor)}
+            disabled={busy}
+            className="btn-ghost w-full py-2 text-xs"
+          >
+            {busy ? t('wProcessing') : t('wLoadMore')}
+          </button>
+        </div>
+      )}
+      {openId && (
+        <WalletTxDrawer id={openId} onClose={() => setOpenId(null)} onChanged={() => void load()} />
+      )}
+    </section>
+  );
+}
+
+function WalletTxDrawer({
+  id,
+  onClose,
+  onChanged,
+}: {
+  id: string;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const { t } = usePrefs();
+  const { user: admin } = useAuth();
+  const [detail, setDetail] = useState<AdminWalletTransactionDetailView | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [note, setNote] = useState('');
+  const [bonus, setBonus] = useState('');
+  const [bonusReason, setBonusReason] = useState('');
+  const [delta, setDelta] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [bonusKey, setBonusKey] = useState(() => `bonus-${Date.now()}-${Math.random()}`);
+  const [adjustKey, setAdjustKey] = useState(() => `adjust-${Date.now()}-${Math.random()}`);
+
+  const canFinance = canAdmin(admin?.role, 'FINANCE');
+
+  const load = useCallback(async () => {
+    try {
+      setDetail(await api.adminWalletTransaction(id));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  /** Runs one admin action and shows what it did; the message comes from the action. */
+  async function run(action: () => Promise<string>) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      setNotice(await action());
+      await load();
+      onChanged();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const userId = detail?.transaction.user.id;
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/70">
+      <button className="flex-1 cursor-default" onClick={onClose} aria-label={t('close')} />
+      <aside className="no-scrollbar h-full w-full max-w-md overflow-y-auto border-l border-ink-300 bg-ink-100 p-4">
+        <div className="flex items-start justify-between gap-2">
+          <h2 className="font-display text-base font-semibold text-ink-900">
+            {t('admWalletDetailTitle')}
+          </h2>
+          <button onClick={onClose} className="text-ink-500" aria-label={t('close')}>
+            <span aria-hidden="true">✕</span>
+          </button>
+        </div>
+        {error && (
+          <div className="mt-3">
+            <Alert>{error}</Alert>
+          </div>
+        )}
+        {notice && (
+          <p className="mt-3 rounded-xl bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-400">
+            {notice}
+          </p>
+        )}
+        {!detail && <Spinner />}
+        {detail && (
+          <div className="mt-3 space-y-3">
+            <div className="rounded-xl border border-ink-300 p-3">
+              <p className="text-sm font-semibold text-ink-800">
+                {txLabel(detail.transaction.type, t)} ·{' '}
+                <span
+                  className={detail.transaction.delta > 0 ? 'text-emerald-400' : 'text-coral-400'}
+                >
+                  {detail.transaction.delta > 0 ? '+' : ''}
+                  {detail.transaction.delta}
+                </span>
+              </p>
+              <p className="mt-1 break-all font-mono text-[10px] text-ink-500">
+                {detail.transaction.id}
+              </p>
+              <p className="mt-1 text-[11px] text-ink-600">
+                {t('admWalletUser')}: {detail.transaction.user.displayName} ·{' '}
+                {detail.transaction.user.email}
+              </p>
+              <p className="text-[11px] text-ink-600">
+                {relativeDate(detail.transaction.createdAt)} ·{' '}
+                {t('wBalanceAfter', { balance: detail.transaction.balanceAfter })}
+              </p>
+              {detail.transaction.reference && (
+                <p className="mt-1 break-all text-[10px] text-ink-500">
+                  {detail.transaction.reference}
+                </p>
+              )}
+            </div>
+
+            {detail.order && (
+              <div className="rounded-xl border border-ink-300 p-3">
+                <p className="text-[11px] font-semibold text-ink-700">{t('admWalletOrder')}</p>
+                <p className="mt-1 text-[11px] text-ink-600">
+                  {detail.order.provider} · {detail.order.status} ·{' '}
+                  {rupees(detail.order.amountInPaise)} ·{' '}
+                  {t('coinCount', { count: detail.order.coins })}
+                </p>
+                <p className="break-all font-mono text-[10px] text-ink-500">{detail.order.id}</p>
+              </div>
+            )}
+
+            {detail.unlock && (
+              <div className="rounded-xl border border-ink-300 p-3">
+                <p className="text-[11px] font-semibold text-ink-700">{t('admWalletUnlock')}</p>
+                <p className="mt-1 text-[11px] text-ink-600">
+                  {detail.unlock.storyTitle} · {detail.unlock.chapterTitle} ·{' '}
+                  {t('coinCount', { count: detail.unlock.coinsSpent })}
+                </p>
+              </div>
+            )}
+
+            {detail.gift && (
+              <div className="rounded-xl border border-ink-300 p-3">
+                <p className="text-[11px] font-semibold text-ink-700">{t('admWalletGift')}</p>
+                <p className="mt-1 text-[11px] text-ink-600">
+                  {detail.gift.storyTitle} · {detail.gift.label ?? ''} ·{' '}
+                  {t('coinCount', { count: detail.gift.coins })}
+                </p>
+              </div>
+            )}
+
+            <div className="rounded-xl border border-ink-300 p-3">
+              <p className="text-[11px] font-semibold text-ink-700">{t('admWalletReview')}</p>
+              {detail.transaction.review && (
+                <p className="mt-1 text-[11px] text-ink-600">
+                  {detail.transaction.review.verdict === 'OK'
+                    ? t('admWalletVerdictOk')
+                    : t('admWalletVerdictSuspicious')}
+                  {detail.transaction.review.note ? ` · ${detail.transaction.review.note}` : ''} ·{' '}
+                  {relativeDate(detail.transaction.review.at)}
+                </p>
+              )}
+              <input
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                placeholder={t('admWalletNote')}
+                className="mt-2 w-full rounded-lg border border-ink-300 bg-ink-100 px-2 py-1.5 text-xs text-ink-900"
+              />
+              <div className="mt-2 flex gap-2">
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await api.reviewWalletTransaction(id, {
+                        verdict: 'OK',
+                        ...(note.trim() ? { note: note.trim() } : {}),
+                      });
+                      return t('admWalletReviewDone');
+                    })
+                  }
+                  className="btn-ghost flex-1 py-1.5 text-[11px]"
+                >
+                  {t('admWalletVerdictOk')}
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await api.reviewWalletTransaction(id, {
+                        verdict: 'SUSPICIOUS',
+                        ...(note.trim() ? { note: note.trim() } : {}),
+                      });
+                      return t('admWalletReviewDone');
+                    })
+                  }
+                  className="btn-ghost flex-1 py-1.5 text-[11px] text-amber-400"
+                >
+                  {t('admWalletVerdictSuspicious')}
+                </button>
+              </div>
+            </div>
+
+            {canFinance && userId && (
+              <>
+                <div className="rounded-xl border border-ink-300 p-3">
+                  <p className="text-[11px] font-semibold text-ink-700">{t('admWalletBonus')}</p>
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      value={bonus}
+                      onChange={(event) => setBonus(event.target.value)}
+                      inputMode="numeric"
+                      placeholder={t('admWalletBonusCoins')}
+                      className="w-20 rounded-lg border border-ink-300 bg-ink-100 px-2 py-1.5 text-xs text-ink-900"
+                    />
+                    <input
+                      value={bonusReason}
+                      onChange={(event) => setBonusReason(event.target.value)}
+                      placeholder={t('admWalletBonusReason')}
+                      className="min-w-0 flex-1 rounded-lg border border-ink-300 bg-ink-100 px-2 py-1.5 text-xs text-ink-900"
+                    />
+                  </div>
+                  <button
+                    disabled={busy}
+                    onClick={() => {
+                      const coins = Number(bonus);
+                      if (!Number.isInteger(coins) || coins < 1 || bonusReason.trim().length < 3) {
+                        setError(t('admWalletReasonNeeded'));
+                        return;
+                      }
+                      void run(async () => {
+                        const result = await api.adminBonusCoins(userId, {
+                          coins,
+                          reason: bonusReason.trim(),
+                          idempotencyKey: bonusKey,
+                        });
+                        setBonus('');
+                        setBonusKey(`bonus-${Date.now()}-${Math.random()}`);
+                        return t('admWalletBonusDone', { coins, balance: result.coinBalance });
+                      });
+                    }}
+                    className="btn-ghost mt-2 w-full py-1.5 text-[11px]"
+                  >
+                    {t('admWalletBonus')}
+                  </button>
+                </div>
+
+                <div className="rounded-xl border border-ink-300 p-3">
+                  <p className="text-[11px] font-semibold text-ink-700">{t('admWalletAdjust')}</p>
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      value={delta}
+                      onChange={(event) => setDelta(event.target.value)}
+                      inputMode="numeric"
+                      placeholder={t('admWalletAdjustDelta')}
+                      className="w-20 rounded-lg border border-ink-300 bg-ink-100 px-2 py-1.5 text-xs text-ink-900"
+                    />
+                    <input
+                      value={reason}
+                      onChange={(event) => setReason(event.target.value)}
+                      placeholder={t('admWalletAdjustReason')}
+                      className="min-w-0 flex-1 rounded-lg border border-ink-300 bg-ink-100 px-2 py-1.5 text-xs text-ink-900"
+                    />
+                  </div>
+                  <button
+                    disabled={busy}
+                    onClick={() => {
+                      const amount = Number(delta);
+                      if (!Number.isInteger(amount) || amount === 0 || reason.trim().length < 3) {
+                        setError(t('admWalletReasonNeeded'));
+                        return;
+                      }
+                      void run(async () => {
+                        const result = await api.adminAdjustCoins(userId, {
+                          delta: amount,
+                          reason: reason.trim(),
+                          idempotencyKey: adjustKey,
+                        });
+                        setDelta('');
+                        setAdjustKey(`adjust-${Date.now()}-${Math.random()}`);
+                        return t('admWalletAdjustDone', { balance: result.coinBalance });
+                      });
+                    }}
+                    className="btn-ghost mt-2 w-full py-1.5 text-[11px]"
+                  >
+                    {t('admWalletAdjust')}
+                  </button>
+                </div>
+              </>
+            )}
+
+            <div className="rounded-xl border border-ink-300 p-3">
+              <p className="text-[11px] font-semibold text-ink-700">{t('admWalletNeighbours')}</p>
+              <ul className="mt-1 space-y-1">
+                {detail.neighbours.length === 0 && (
+                  <li className="text-[11px] text-ink-500">{t('admWalletNeighboursEmpty')}</li>
+                )}
+                {detail.neighbours.map((row) => (
+                  <li key={row.id} className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="truncate text-ink-600">
+                      {txLabel(row.type, t)} · {relativeDate(row.createdAt)}
+                    </span>
+                    <span className={row.delta > 0 ? 'text-emerald-400' : 'text-coral-400'}>
+                      {row.delta > 0 ? '+' : ''}
+                      {row.delta} → {row.balanceAfter}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="rounded-xl border border-ink-300 p-3">
+              <p className="text-[11px] font-semibold text-ink-700">{t('admWalletAudit')}</p>
+              <ul className="mt-1 space-y-1">
+                {detail.audit.length === 0 && (
+                  <li className="text-[11px] text-ink-500">{t('admWalletNoContext')}</li>
+                )}
+                {detail.audit.map((entry) => (
+                  <li key={entry.id} className="text-[11px] text-ink-600">
+                    {entry.action} · {relativeDate(entry.createdAt)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
+      </aside>
+    </div>
+  );
+}
+
+/**
+ * Groups are opened by readers, so staff get one screen to freeze a room that
+ * broke the rules. Suspending keeps the history and tells the owner why.
+ */
+export function GroupsPanel() {
+  const { t } = usePrefs();
+  const [rows, setRows] = useState<AdminGroupRow[] | null>(null);
+  const [status, setStatus] = useState<'ACTIVE' | 'SUSPENDED' | 'ALL'>('ACTIVE');
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      setRows(await api.adminGroups(status));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, [status]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function act(id: string, action: 'SUSPEND' | 'REINSTATE') {
+    setBusy(true);
+    try {
+      await api.adminGroupAction(id, action, notes[id]?.trim() || undefined);
+      setNotes((current) => ({ ...current, [id]: '' }));
+      await load();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card p-4">
+      <PanelHeader title={t('tabGroups')} hint={t('adminGroupsHint')} />
+      <div className="mt-3 flex flex-wrap gap-1.5 px-4">
+        {(['ACTIVE', 'SUSPENDED', 'ALL'] as const).map((option) => (
+          <button
+            key={option}
+            onClick={() => setStatus(option)}
+            className={`rounded-full px-3 py-1 text-[11px] ${
+              status === option ? 'bg-saffron-500 text-night-950' : 'bg-ink-200 text-ink-700'
+            }`}
+          >
+            {option === 'ALL'
+              ? t('seeAll')
+              : option === 'ACTIVE'
+                ? t('adminGroupActiveTag')
+                : t('adminGroupSuspendedTag')}
+          </button>
+        ))}
+      </div>
+
+      {error && <p className="px-4 pt-2 text-xs text-coral-400">{error}</p>}
+      {!rows ? (
+        <Spinner />
+      ) : rows.length === 0 ? (
+        <p className="px-4 py-8 text-center text-sm text-ink-500">{t('adminNoGroups')}</p>
+      ) : (
+        <div className="mt-3 divide-y divide-ink-200">
+          {rows.map((row) => (
+            <div key={row.id} className="px-4 py-3">
+              <div className="flex items-start gap-3">
+                {row.avatarUrl ? (
+                  <img src={row.avatarUrl} alt="" className="h-9 w-9 rounded-full object-cover" />
+                ) : (
+                  <span className="grid h-9 w-9 place-items-center rounded-full bg-ink-200 text-[12px] font-semibold text-ink-700">
+                    {row.name.slice(0, 1)}
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-ink-900">
+                    {row.name}
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] ${
+                        row.status === 'SUSPENDED'
+                          ? 'bg-coral-500/15 text-coral-500'
+                          : 'bg-emerald-500/15 text-emerald-600'
+                      }`}
+                    >
+                      {row.status === 'SUSPENDED'
+                        ? t('adminGroupSuspendedTag')
+                        : t('adminGroupActiveTag')}
+                    </span>
+                    {row.openReports > 0 && (
+                      <span className="rounded-full bg-saffron-500/20 px-2 py-0.5 text-[10px] text-saffron-700">
+                        {t('adminGroupReportsCount', { count: row.openReports })}
+                      </span>
+                    )}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-ink-500">
+                    {t('adminGroupMembersCount', { count: row.memberCount })}
+                    {' · '}
+                    {t('adminGroupMessagesCount', { count: row.messageCount })}
+                    {row.owner ? ` · ${row.owner.displayName}` : ''}
+                  </p>
+                  {row.description && (
+                    <p className="mt-0.5 line-clamp-2 text-[11px] text-ink-500">{row.description}</p>
+                  )}
+                  {row.suspendedReason && (
+                    <p className="mt-0.5 text-[11px] text-coral-400">{row.suspendedReason}</p>
+                  )}
+                </div>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <input
+                  value={notes[row.id] ?? ''}
+                  onChange={(event) =>
+                    setNotes((current) => ({ ...current, [row.id]: event.target.value }))
+                  }
+                  placeholder={t('adminGroupSuspendNote')}
+                  maxLength={500}
+                  className="field max-w-xs !py-1.5 text-[11px]"
+                />
+                {row.status === 'SUSPENDED' ? (
+                  <button
+                    onClick={() => void act(row.id, 'REINSTATE')}
+                    disabled={busy}
+                    className="btn-primary px-3 py-1.5 text-[11px]"
+                  >
+                    {t('adminGroupReinstate')}
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => void act(row.id, 'SUSPEND')}
+                    disabled={busy}
+                    className="btn-ghost px-3 py-1.5 text-[11px] text-coral-500"
+                  >
+                    {t('adminGroupSuspend')}
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

@@ -181,22 +181,40 @@ export default function EarningsScreen() {
 
       <View style={styles.grid}>
         <Card style={[styles.stat, { minWidth: phone ? '46%' : '22%' }]}>
-          <Text style={type.caption}>{t('earningsTotal')}</Text>
+          <Text style={type.caption}>{t('wEarnTotal')}</Text>
           <Text style={styles.statValue}>{coinRupees(earnings.totalAuthorCoins)}</Text>
         </Card>
         <Card style={[styles.stat, { minWidth: phone ? '46%' : '22%' }]}>
-          <Text style={type.caption}>{t('earningsWithdrawn')}</Text>
+          <Text style={type.caption}>{t('wEarnPending')}</Text>
+          <Text style={styles.statValue}>{coinRupees(earnings.pendingCoins)}</Text>
+        </Card>
+        <Card style={[styles.stat, { minWidth: phone ? '46%' : '22%' }]}>
+          <Text style={type.caption}>{t('wEarnApproved')}</Text>
+          <Text style={styles.statValue}>{coinRupees(earnings.approvedCoins)}</Text>
+        </Card>
+        <Card style={[styles.stat, { minWidth: phone ? '46%' : '22%' }]}>
+          <Text style={type.caption}>{t('wEarnPaid')}</Text>
           <Text style={styles.statValue}>{coinRupees(earnings.paidOutCoins)}</Text>
         </Card>
-        <Card style={[styles.stat, { minWidth: phone ? '46%' : '22%' }]}>
-          <Text style={type.caption}>{t('earningsPending')}</Text>
-          <Text style={styles.statValue}>{coinRupees(earnings.pendingPayoutCoins)}</Text>
-        </Card>
-        <Card style={[styles.stat, { minWidth: phone ? '46%' : '22%' }]}>
-          <Text style={type.caption}>{t('kyc')}</Text>
-          <Text style={styles.statValue}>{t(KYC_LABEL[earnings.kycStatus])}</Text>
-        </Card>
       </View>
+
+      <Card style={{ gap: space(1) }}>
+        <Text style={{ ...type.title, fontFamily: serif }}>{t('wRevenueShareTitle')}</Text>
+        <Text style={type.caption}>
+          {t('wRevenueShareRate', { percent: (earnings.revenueShare.premiumShareBps / 100).toFixed(0) })}
+          {' · '}
+          {t('wRevenueShareHold', { days: earnings.revenueShare.holdDays })}
+        </Text>
+        <Text style={type.caption}>
+          {t('wRevenueShareExample', { gross: earnings.revenueShare.example.grossCoins })} ·{' '}
+          {t('wRevenueShareGateway')} {coinRupees(earnings.revenueShare.example.gatewayFeeCoins)}
+          {' → '}
+          {t('wRevenueShareWriter')} {coinRupees(earnings.revenueShare.example.authorCoins)}
+        </Text>
+        <Text style={[type.caption, { color: colors.inkMuted }]}>
+          {t('wRevenueShareNotCommitment')}
+        </Text>
+      </Card>
 
       <Card style={{ gap: space(1) }}>
         <Text style={{ ...type.title, fontFamily: serif }}>{t('payoutRuleTitle', { min: earnings.minPayoutCoins })}</Text>
@@ -304,7 +322,14 @@ export default function EarningsScreen() {
                   {row.mode === 'AUTO' ? t('payoutAuto') : t('payoutOnRequest')}
                 </Text>
               </View>
-              <Text style={type.caption}>{t(PAYOUT_STATUS[row.status])}</Text>
+              <View style={{ alignItems: 'flex-end', flexShrink: 1 }}>
+                <Text style={type.caption}>{t(PAYOUT_STATUS[row.status])}</Text>
+                {row.reviewNote ? (
+                  <Text style={type.caption} numberOfLines={2}>
+                    {row.reviewNote}
+                  </Text>
+                ) : null}
+              </View>
             </Card>
           ))}
         </View>

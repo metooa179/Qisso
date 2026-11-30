@@ -1,5 +1,6 @@
 import { prisma } from '../lib/db.js';
 import { refreshStoryCounters } from './stories.js';
+import { announceChapter } from './storyFanout.js';
 
 /**
  * Releases chapters a writer scheduled (PRD §13.2). The clock only ever moves a
@@ -21,5 +22,7 @@ export async function publishScheduledChapters(now = new Date()): Promise<number
   for (const storyId of new Set(due.map((row) => row.storyId))) {
     await refreshStoryCounters(storyId);
   }
+  // A scheduled release reaches followers exactly like a manual one.
+  for (const row of due) await announceChapter(row.id);
   return due.length;
 }

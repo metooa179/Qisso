@@ -6,6 +6,17 @@ import { api } from './api';
 
 const STORAGE_KEY = 'qisso.push.token';
 
+// Without a handler a push that arrives while the app is open is silently dropped.
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowAlert: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: false,
+    shouldSetBadge: false,
+  }),
+});
+
 /**
  * Registers this device for push and hands the Expo token to the API. The server
  * prunes tokens Expo reports as unregistered, so a reinstall simply re-registers.

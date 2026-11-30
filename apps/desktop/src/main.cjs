@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, Menu, session } = require('electron');
+const { app, BrowserWindow, shell, Menu, session, ipcMain } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 
@@ -75,6 +75,21 @@ function buildMenu() {
       label: 'फ़ाइल',
       submenu: [{ role: 'quit', label: 'बंद करें' }],
     },
+    {
+      label: 'लाइब्रेरी',
+      submenu: [
+        {
+          label: 'मेरी लाइब्रेरी',
+          accelerator: 'CmdOrCtrl+L',
+          click: () => {
+            const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+            window?.webContents.executeJavaScript(
+              "window.dispatchEvent(new CustomEvent('qisso:open-library'))",
+            );
+          },
+        },
+      ],
+    },
     { role: 'editMenu', label: 'संपादन' },
     { role: 'viewMenu', label: 'दृश्य' },
     {
@@ -100,6 +115,16 @@ function buildMenu() {
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
+
+/**
+ * The renderer owns the unread count; the dock/taskbar badge is the one part of
+ * it the OS draws, so the page hands the number over instead of polling.
+ */
+ipcMain.handle('qisso:badge', (_event, count) => {
+  if (typeof count !== 'number') return 0;
+  app.setBadgeCount(Math.max(0, Math.trunc(count)));
+  return count;
+});
 
 app.whenReady().then(() => {
   if (process.platform === 'win32') app.setAppUserModelId('app.qisso.desktop');

@@ -17,14 +17,15 @@ import {
   conflict,
   forbidden,
   notFound,
-  paymentRequired,
   serviceUnavailable,
   tooManyRequests,
 } from '../lib/errors.js';
 import { isTransientDbError, withDbRetry } from '../lib/retry.js';
 import { parse } from '../lib/http.js';
+import { notify } from '../services/notify.js';
+import { announceChapter } from '../services/storyFanout.js';
 import { refreshStoryCounters } from '../services/stories.js';
-import { recordAuthorEarning } from '../services/coins.js';
+import { debitCoins, recordAuthorEarning } from '../services/coins.js';
 import { isFreeTierChapter, resolveChapterAccess } from '../services/chapterAccess.js';
 import { hasWriterBatch } from '../services/writerBadge.js';
 import { loadAdSettings } from '../services/ads.js';
@@ -109,6 +110,7 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
       if (!story.publishedAt) {
         await prisma.story.update({ where: { id: storyId }, data: { publishedAt: now } });
       }
+      void announceChapter(chapter.id);
     }
 
     reply.code(201);
@@ -196,6 +198,8 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
       data: { status: 'PUBLISHED', publishedAt: chapter.publishedAt ?? new Date(), publishAt: null },
     });
     await refreshStoryCounters(chapter.storyId);
+    // Publishing twice must not ring the bell twice: only a status change announces.
+    if (chapter.status !== 'PUBLISHED') void announceChapter(updated.id);
     return { id: updated.id, status: updated.status };
   });
 
@@ -244,6 +248,7 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
         },
       });
       await refreshStoryCounters(chapter.storyId);
+      if (chapter.status !== 'PUBLISHED') void announceChapter(published.id);
       return { id: published.id, status: published.status, publishAt: null };
     }
 
@@ -616,7 +621,7 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
 
     const chapter = await prisma.chapter.findUnique({
       where: { id },
-      include: { story: { select: { authorId: true } } },
+      include: { story: { select: { authorId: true, slug: true } } },
     });
     if (!chapter || chapter.status !== 'PUBLISHED') throw notFound('Chapter not found');
     if (!chapter.isPremium || isFreeTierChapter(chapter.index)) {
@@ -648,39 +653,46 @@ export async function chapterRoutes(app: FastifyInstance): Promise<void> {
       // holds SQLite's write lock; retrying the transient failure keeps it a
       // no-op instead of a 500.
       const wallet = await withDbRetry(() => prisma.$transaction(async (tx) => {
-        const debit = await tx.wallet.updateMany({
-          where: { userId: auth.id, coinBalance: { gte: price } },
-          data: { coinBalance: { decrement: price }, lifetimeSpent: { increment: price } },
+        const existingUnlock = await tx.unlock.findUnique({
+          where: { userId_chapterId: { userId: auth.id, chapterId: id } },
         });
-        if (debit.count === 0) {
-          throw paymentRequired(
-            'insufficient_coins',
-            `This chapter costs ${price} coins. Top up to continue.`,
-          );
+        if (existingUnlock) {
+          return tx.wallet.findUniqueOrThrow({ where: { userId: auth.id } });
         }
 
-        const updatedWallet = await tx.wallet.findUniqueOrThrow({ where: { userId: auth.id } });
+        await debitCoins(tx, {
+          userId: auth.id,
+          amount: price,
+          type: 'UNLOCK',
+          reference: id,
+          idempotencyKey: `unlock:${auth.id}:${id}`,
+        });
+
         await tx.unlock.create({
           data: { userId: auth.id, chapterId: id, coinsSpent: price, method: 'COINS' },
-        });
-        await tx.coinTransaction.create({
-          data: {
-            userId: auth.id,
-            delta: -price,
-            type: 'UNLOCK',
-            balanceAfter: updatedWallet.coinBalance,
-            reference: id,
-            idempotencyKey: `unlock:${auth.id}:${id}`,
-          },
         });
         await recordAuthorEarning(tx, {
           authorId: chapter.story.authorId,
           source: 'UNLOCK',
           grossCoins: price,
           referenceId: id,
+          storyId: chapter.storyId,
+          chapterId: id,
         });
-        return updatedWallet;
+        return tx.wallet.findUniqueOrThrow({ where: { userId: auth.id } });
       }));
+
+      void notify({
+        userId: auth.id,
+        type: 'PREMIUM_UNLOCK',
+        titleKey: 'notifPremiumUnlockTitle',
+        bodyKey: 'notifPremiumUnlockBody',
+        bodyParams: {
+          chapter: chapter.title || `#${chapter.index}`,
+          coins: price,
+        },
+        href: `/story/${chapter.story.slug}`,
+      });
 
       return {
         unlocked: true,

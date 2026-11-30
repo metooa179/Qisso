@@ -67,6 +67,12 @@ export default function FeedScreen() {
   const [communityName, setCommunityName] = useState('');
   const [communityOpen, setCommunityOpen] = useState(false);
   const [communityBusy, setCommunityBusy] = useState(false);
+  const [groupOpen, setGroupOpen] = useState(false);
+  const [groupName, setGroupName] = useState('');
+  const [groupAbout, setGroupAbout] = useState('');
+  const [groupRules, setGroupRules] = useState('');
+  const [groupBusy, setGroupBusy] = useState(false);
+  const [joinCode, setJoinCode] = useState('');
   const [works, setWorks] = useState<StorySummary[]>([]);
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
@@ -176,6 +182,47 @@ export default function FeedScreen() {
       setCommunityBusy(false);
     }
   }
+  async function createGroup() {
+    const name = groupName.trim();
+    if (name.length < 3) return;
+    setGroupBusy(true);
+    try {
+      const room = await api.createRoom({
+        name,
+        kind: 'GROUP',
+        ...(groupAbout.trim() ? { description: groupAbout.trim() } : {}),
+        ...(groupRules.trim() ? { rules: groupRules.trim() } : {}),
+      });
+      setRooms((current) => [room, ...current]);
+      setGroupName('');
+      setGroupAbout('');
+      setGroupRules('');
+      setGroupOpen(false);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setGroupBusy(false);
+    }
+  }
+
+  async function joinByCode() {
+    const raw = joinCode.trim();
+    if (!raw) return;
+    // A pasted link and a bare code both work: take the last path segment.
+    const code = raw.split('/').filter(Boolean).pop() ?? raw;
+    setGroupBusy(true);
+    try {
+      const room = await api.joinChatInvite(code);
+      setRooms((current) => [room, ...current.filter((row) => row.id !== room.id)]);
+      setJoinCode('');
+      router.push({ pathname: '/chat/[roomId]', params: { roomId: room.id } });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setGroupBusy(false);
+    }
+  }
+
   // One bubble per writer, in feed order, like the web rail.
   const circleAuthors = posts
     .filter(
@@ -372,6 +419,66 @@ export default function FeedScreen() {
       ) : (
         <ScrollView contentContainerStyle={styles.list}>
           {error ? <ErrorNote message={error} /> : null}
+          {groupOpen ? (
+            <View style={styles.card}>
+              <Text style={styles.name}>{t('groupNew')}</Text>
+              <TextInput
+                value={groupName}
+                onChangeText={setGroupName}
+                placeholder={t('groupNamePlaceholder')}
+                placeholderTextColor={colors.muted}
+                maxLength={60}
+                style={styles.input}
+              />
+              <TextInput
+                value={groupAbout}
+                onChangeText={setGroupAbout}
+                placeholder={t('groupDescription')}
+                placeholderTextColor={colors.muted}
+                maxLength={300}
+                style={styles.input}
+              />
+              <TextInput
+                value={groupRules}
+                onChangeText={setGroupRules}
+                placeholder={t('groupRulesPlaceholder')}
+                placeholderTextColor={colors.muted}
+                maxLength={1500}
+                multiline
+                style={[styles.input, { minHeight: 70, textAlignVertical: 'top' }]}
+              />
+              <View style={styles.row}>
+                <Button
+                  label={t('groupCreate')}
+                  onPress={() => void createGroup()}
+                  disabled={groupBusy || groupName.trim().length < 3}
+                />
+                <Button label={t('cancel')} onPress={() => setGroupOpen(false)} />
+              </View>
+            </View>
+          ) : (
+            <Pressable onPress={() => setGroupOpen(true)} style={styles.card}>
+              <Text style={styles.name}>＋ {t('groupNew')}</Text>
+            </Pressable>
+          )}
+
+          <View style={styles.card}>
+            <Text style={styles.name}>{t('groupJoinByLink')}</Text>
+            <TextInput
+              value={joinCode}
+              onChangeText={setJoinCode}
+              placeholder={t('groupJoinPlaceholder')}
+              placeholderTextColor={colors.muted}
+              autoCapitalize="none"
+              style={styles.input}
+            />
+            <Button
+              label={t('groupJoin')}
+              onPress={() => void joinByCode()}
+              disabled={groupBusy || !joinCode.trim()}
+            />
+          </View>
+
           {canCreateCommunity ? (
             communityOpen ? (
               <View style={styles.card}>
@@ -420,9 +527,13 @@ export default function FeedScreen() {
                 style={styles.card}
               >
                 <View style={styles.row}>
-                  <View style={styles.avatar}>
-                    <Text style={styles.avatarLetter}>{room.name.slice(0, 1)}</Text>
-                  </View>
+                  {room.avatarUrl ? (
+                    <Image source={{ uri: room.avatarUrl }} style={styles.avatar} />
+                  ) : (
+                    <View style={styles.avatar}>
+                      <Text style={styles.avatarLetter}>{room.name.slice(0, 1)}</Text>
+                    </View>
+                  )}
                   <View style={{ flex: 1 }}>
                     <Text style={styles.name}>{room.name}</Text>
                     <Text style={type.caption} numberOfLines={1}>

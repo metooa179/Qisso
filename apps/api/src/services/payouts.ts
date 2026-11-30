@@ -1,11 +1,12 @@
-import { PAYOUT, isPayoutDay } from '@qisso/shared';
+import { isPayoutDay } from '@qisso/shared';
 import { bankAccountFingerprint, decrypt } from '../lib/crypto.js';
 import { prisma } from '../lib/db.js';
 import { conflict } from '../lib/errors.js';
-import { withDbRetry } from '../lib/retry.js';
 import { alert, captureError } from '../lib/observability.js';
 import { availableAuthorCoins } from './coins.js';
+import { notify } from './notify.js';
 import { payoutRailConfigured, transferToBank } from './payoutTransfer.js';
+import { approveMaturedEarnings, getRevenueSettings, reserveEarningsForPayout, settlePayoutEarnings } from './revenue.js';
 import { decideTds } from './tds.js';
 
 /** "2026-11" — the settlement period, unique per author. */
@@ -54,6 +55,9 @@ export async function runScheduledPayouts(
   };
 
   try {
+    // Money inside its refund window is not paid out; the run clears it first.
+    await approveMaturedEarnings();
+    const terms = await getRevenueSettings();
     const earners = await prisma.authorEarning.groupBy({ by: ['authorId'] });
     if (earners.length === 0) {
       await closeRun();
@@ -80,27 +84,30 @@ export async function runScheduledPayouts(
       }
 
       const available = await availableAuthorCoins(authorId);
-      if (available < PAYOUT.minCoins) {
+      if (available < terms.minPayoutCoins) {
         result.skipped.push({ authorId, reason: 'below_minimum' });
         continue;
       }
 
       const tds = await decideTds(authorId, available, now);
       try {
-        await prisma.payoutRequest.create({
-          data: {
-            authorId,
-            coins: available,
-            grossCoins: available,
-            tdsCoins: tds.tdsCoins,
-            netCoins: tds.netCoins,
-            status: 'PROCESSING',
-            mode: 'AUTO',
-            period,
-            bankAccountMasked: account.bankAccountMasked,
-            ifsc: account.ifsc,
-            accountHolderName: account.accountHolderName,
-          },
+        await prisma.$transaction(async (tx) => {
+          const created = await tx.payoutRequest.create({
+            data: {
+              authorId,
+              coins: available,
+              grossCoins: available,
+              tdsCoins: tds.tdsCoins,
+              netCoins: tds.netCoins,
+              status: 'PROCESSING',
+              mode: 'AUTO',
+              period,
+              bankAccountMasked: account.bankAccountMasked,
+              ifsc: account.ifsc,
+              accountHolderName: account.accountHolderName,
+            },
+          });
+          await reserveEarningsForPayout(tx, { authorId, payoutId: created.id, coins: available });
         });
         result.paid.push({
           authorId,
@@ -209,16 +216,28 @@ export async function executePayout(payoutId: string): Promise<ExecuteResult> {
       },
     });
 
-    const updated = await prisma.payoutRequest.update({
-      where: { id: payout.id },
-      data: {
-        status: 'PAID',
-        provider: transfer.provider,
-        providerRef: transfer.providerRef,
-        utr: transfer.utr ?? null,
-        processedAt: new Date(),
-        failureReason: null,
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      const row = await tx.payoutRequest.update({
+        where: { id: payout.id },
+        data: {
+          status: 'PAID',
+          provider: transfer.provider,
+          providerRef: transfer.providerRef,
+          utr: transfer.utr ?? null,
+          processedAt: new Date(),
+          failureReason: null,
+        },
+      });
+      await settlePayoutEarnings(tx, row.id);
+      return row;
+    });
+    void notify({
+      userId: payout.authorId,
+      type: 'PAYOUT',
+      titleKey: 'notifPayoutPaidTitle',
+      bodyKey: 'notifPayoutPaidBody',
+      bodyParams: { amount: `₹${updated.netCoins || updated.coins}` },
+      href: '/wallet',
     });
     return {
       id: updated.id,
@@ -235,6 +254,14 @@ export async function executePayout(payoutId: string): Promise<ExecuteResult> {
     });
     await captureError(error, { scope: 'payout', payoutId: payout.id });
     await alert('Payout transfer failed', { payoutId: payout.id, authorId: payout.authorId, reason });
+    void notify({
+      userId: payout.authorId,
+      type: 'PAYOUT',
+      titleKey: 'notifPayoutFailedTitle',
+      bodyKey: 'notifPayoutFailedBody',
+      bodyParams: { reason },
+      href: '/wallet',
+    });
     return { id: payout.id, status: 'PROCESSING', provider: 'razorpayx', needsManualUtr: true };
   }
 }
@@ -245,14 +272,29 @@ export async function executePayout(payoutId: string): Promise<ExecuteResult> {
  * that the bank is actually going to honour.
  */
 export async function markPayoutPaid(payoutId: string, utr: string) {
-  const claimed = await withDbRetry(() =>
-    prisma.payoutRequest.updateMany({
+  const row = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.payoutRequest.updateMany({
       where: { id: payoutId, status: { not: 'PAID' } },
       data: { status: 'PAID', utr, provider: 'manual', processedAt: new Date() },
-    }),
-  );
-  if (claimed.count === 0) {
-    throw conflict('already_paid', 'This payout is already marked paid, with a different reference');
-  }
-  return prisma.payoutRequest.findUniqueOrThrow({ where: { id: payoutId } });
+    });
+    if (claimed.count === 0) {
+      throw conflict(
+        'already_paid',
+        'This payout is already marked paid, with a different reference',
+      );
+    }
+    await settlePayoutEarnings(tx, payoutId);
+    return tx.payoutRequest.findUniqueOrThrow({ where: { id: payoutId } });
+  });
+
+  // Ops closing a bank transfer by hand is still a payout the author should hear about.
+  void notify({
+    userId: row.authorId,
+    type: 'PAYOUT',
+    titleKey: 'notifPayoutPaidTitle',
+    bodyKey: 'notifPayoutPaidBody',
+    bodyParams: { amount: `₹${row.netCoins || row.coins}` },
+    href: '/wallet',
+  });
+  return row;
 }

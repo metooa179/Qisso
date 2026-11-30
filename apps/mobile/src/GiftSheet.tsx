@@ -13,6 +13,11 @@ import { api, errorMessage } from './api';
 import { usePrefs } from './prefs';
 import { colors, radius, space, type } from './theme';
 
+/** One id per gift attempt: a retry after a timeout sends one gift, not two. */
+function newGiftKey(): string {
+  return `gift-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 /** Stickers arrive from the API as icon names; phones draw them with emoji. */
 const STICKER_EMOJI: Record<string, string> = {
   spark: '✨',
@@ -45,6 +50,7 @@ export function GiftSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
+  const [giftKey, setGiftKey] = useState(newGiftKey);
 
   const load = useCallback(async () => {
     try {
@@ -59,6 +65,7 @@ export function GiftSheet({
     if (!visible) return;
     setError('');
     setDone(false);
+    setGiftKey(newGiftKey());
     void load();
   }, [visible, load]);
 
@@ -69,9 +76,10 @@ export function GiftSheet({
     setBusy(true);
     setError('');
     try {
-      const result = await api.gift(storyId, { giftId: sticker.id });
+      const result = await api.gift(storyId, { giftId: sticker.id, idempotencyKey: giftKey });
       setBalance(result.wallet.coinBalance);
       setDone(true);
+      setGiftKey(newGiftKey());
       onSent(result.wallet.coinBalance);
     } catch (err) {
       setError(errorMessage(err));

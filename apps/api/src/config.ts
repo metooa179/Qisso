@@ -154,6 +154,20 @@ export const config = {
    * billing for digital goods, so the native apps sell coins and memberships
    * here and the server verifies the receipt before crediting anything.
    */
+  /**
+   * International checkouts (PRD §16). India always goes to Razorpay; every
+   * other country uses this provider when its credentials exist, and falls back
+   * to Razorpay when they do not. Prices stay in INR, so no FX rate is invented
+   * here — a provider that bills in another currency sets it on the order.
+   */
+  payments: {
+    internationalProvider: (optional('PAYMENT_INTL_PROVIDER') ?? 'stripe').toLowerCase() as
+      | 'razorpay'
+      | 'stripe'
+      | 'paddle',
+    stripeSecret: optional('STRIPE_SECRET_KEY'),
+    paddleApiKey: optional('PADDLE_API_KEY'),
+  },
   storeBilling: {
     enabled: flag('STORE_BILLING_ENABLED', false),
     play: {

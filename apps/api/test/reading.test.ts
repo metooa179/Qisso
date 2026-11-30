@@ -100,8 +100,12 @@ describe('premium chapter gating', () => {
 
     const earning = await prisma.authorEarning.findFirst({ where: { authorId: writer.id } });
     expect(earning?.grossCoins).toBe(50);
-    expect(earning?.authorCoins).toBe(35);
+    // 2.36% gateway fee comes off first: 50 − 1 = 49, then the 70% writer share.
+    expect(earning?.gatewayFeeCoins).toBe(1);
+    expect(earning?.authorCoins).toBe(34);
     expect(earning?.platformCoins).toBe(15);
+    // A fresh sale is pending until the refund window passes (PRD §17).
+    expect(earning?.status).toBe('PENDING');
   });
 
   it('lets the author read their own premium chapter for free', async () => {
@@ -235,9 +239,11 @@ describe('coin purchases', () => {
       url: '/wallet/transactions',
       headers: reader.auth,
     });
-    const rows = ledger.json() as Array<{ delta: number; type: string; balanceAfter: number }>;
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ delta: 50, type: 'PURCHASE', balanceAfter: 50 });
+    const page = ledger.json() as {
+      rows: Array<{ delta: number; type: string; balanceAfter: number }>;
+    };
+    expect(page.rows).toHaveLength(1);
+    expect(page.rows[0]).toMatchObject({ delta: 50, type: 'PURCHASE', balanceAfter: 50 });
   });
 });
 

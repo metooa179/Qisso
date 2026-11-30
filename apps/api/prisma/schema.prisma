@@ -72,45 +72,47 @@ model User {
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
-  wallet          Wallet?
-  kyc             Kyc?
-  stories         Story[]
-  likes           Like[]
-  ratings         Rating[]
-  comments        Comment[]
-  following       Follow[]            @relation("Follower")
-  followers       Follow[]            @relation("Following")
-  homePreference  HomePreference?
-  blocking        Block[]             @relation("Blocker")
-  blockedBy       Block[]             @relation("Blocked")
-  categoryFollows CategoryFollow[]
-  unlocks         Unlock[]
-  chapterWaits    ChapterUnlockWait[]
-  coinTx          CoinTransaction[]
-  orders          PaymentOrder[]
-  giftsSent       Gift[]              @relation("GiftSender")
-  giftsReceived   Gift[]              @relation("GiftAuthor")
-  earnings        AuthorEarning[]
-  payouts         PayoutRequest[]
-  payoutAccount   PayoutAccount?
-  reports         Report[]
-  progress        ReadProgress[]
-  posts           Post[]
-  postLikes       PostLike[]
-  postComments    PostComment[]
-  chatMembers     ChatMember[]
-  chatMessages    ChatMessage[]
-  callsMade       CallSession[]       @relation("Caller")
-  callsReceived   CallSession[]       @relation("Callee")
-  notifications   Notification[]
-  membership      Membership?
-  emailTokens     EmailToken[]
-  pushTokens      PushToken[]
-  sessions        AuthSession[]
-  savedStories    SavedStory[]
-  bookmarks       ChapterBookmark[]
-  chapterFeedback ChapterFeedback[]
-  readingHistory  ReadingHistory[]
+  wallet                 Wallet?
+  kyc                    Kyc?
+  stories                Story[]
+  likes                  Like[]
+  ratings                Rating[]
+  comments               Comment[]
+  following              Follow[]                @relation("Follower")
+  followers              Follow[]                @relation("Following")
+  homePreference         HomePreference?
+  blocking               Block[]                 @relation("Blocker")
+  blockedBy              Block[]                 @relation("Blocked")
+  categoryFollows        CategoryFollow[]
+  unlocks                Unlock[]
+  chapterWaits           ChapterUnlockWait[]
+  coinTx                 CoinTransaction[]
+  orders                 PaymentOrder[]
+  giftsSent              Gift[]                  @relation("GiftSender")
+  giftsReceived          Gift[]                  @relation("GiftAuthor")
+  earnings               AuthorEarning[]
+  payouts                PayoutRequest[]
+  payoutAccount          PayoutAccount?
+  reports                Report[]
+  progress               ReadProgress[]
+  posts                  Post[]
+  postLikes              PostLike[]
+  postComments           PostComment[]
+  chatMembers            ChatMember[]
+  chatMessages           ChatMessage[]
+  callsMade              CallSession[]           @relation("Caller")
+  callsReceived          CallSession[]           @relation("Callee")
+  notifications          Notification[]
+  notificationPreference NotificationPreference?
+  membership             Membership?
+  emailTokens            EmailToken[]
+  pushTokens             PushToken[]
+  sessions               AuthSession[]
+  savedStories           SavedStory[]
+  bookmarks              ChapterBookmark[]
+  chapterFeedback        ChapterFeedback[]
+  readingHistory         ReadingHistory[]
+  readingLists           ReadingList[]
 
   @@index([role])
 }
@@ -135,39 +137,74 @@ model CoinPack {
   active       Boolean @default(true)
 }
 
+/// One coin movement (PRD §15). The wallet balance is never written without one
+/// of these rows, so the ledger always explains the balance it sits beside.
 model CoinTransaction {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   userId         String
   delta          Int
-  type           String // PURCHASE | UNLOCK | GIFT | REFUND | ADJUSTMENT | PAYOUT
+  /// PURCHASE | UNLOCK | GIFT | PROMO_BONUS | REFUND | ADMIN_ADJUSTMENT | PAYOUT
+  type           String
   balanceAfter   Int
   reference      String?
-  idempotencyKey String?  @unique
-  createdAt      DateTime @default(now())
+  idempotencyKey String?   @unique
+  /// Admin investigation: who looked, what they concluded and when.
+  reviewedById   String?
+  reviewVerdict  String? // OK | SUSPICIOUS
+  reviewNote     String?
+  reviewedAt     DateTime?
+  createdAt      DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+  @@index([type, createdAt])
+  @@index([reference])
 }
 
+/// A checkout (PRD §16). `status` walks CREATED → PENDING → PAID, or to FAILED
+/// with the rail's own code. No card number, CVV or expiry ever reaches this
+/// row: the gateway keeps the instrument, we keep the reference it hands back.
 model PaymentOrder {
-  id                String    @id @default(cuid())
-  userId            String
-  packId            String
-  coins             Int
-  amountInPaise     Int
-  provider          String    @default("razorpay")
-  providerOrderId   String    @unique
-  providerPaymentId String?   @unique
-  status            String    @default("CREATED") // CREATED | PAID | FAILED | REFUNDED
-  createdAt         DateTime  @default(now())
-  paidAt            DateTime?
-  refundedAt        DateTime?
-  refundReason      String?
+  id                  String    @id @default(cuid())
+  userId              String
+  packId              String
+  coins               Int
+  amountInPaise       Int
+  /// Presentment currency; the catalogue is priced in INR, a provider that
+  /// bills elsewhere sets this together with the amount it was given.
+  currency            String    @default("INR")
+  /// Billing country the checkout was routed for (IN, US, AE …).
+  country             String    @default("IN")
+  provider            String    @default("razorpay")
+  /// UPI | CARD | NETBANKING | WALLET | STORE, when the rail reported it.
+  method              String?
+  providerOrderId     String    @unique
+  providerPaymentId   String?   @unique
+  /// CREATED | PENDING | PAID | FAILED | REFUNDING | REFUNDED | CONSUMED
+  status              String    @default("CREATED")
+  createdAt           DateTime  @default(now())
+  pendingAt           DateTime?
+  paidAt              DateTime?
+  failedAt            DateTime?
+  failureCode         String?
+  failureReason       String?
+  refundedAt          DateTime?
+  refundReason        String?
+  /// NONE | REQUESTED | APPROVED | REJECTED — one open request per order.
+  refundRequestStatus String    @default("NONE")
+  refundRequestReason String?
+  refundRequestedAt   DateTime?
+  refundDecidedAt     DateTime?
+  refundDecidedBy     String?
+  refundDecisionNote  String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, status])
+  @@index([status, createdAt])
+  @@index([refundRequestStatus, createdAt])
+  @@index([provider, createdAt])
 }
 
 model Story {
@@ -223,6 +260,7 @@ model Story {
   bookmarks    ChapterBookmark[]
   feedback     ChapterFeedback[]
   history      ReadingHistory[]
+  listItems    ReadingListItem[]
   translations StoryTranslation[]
   categories   StoryCategory[]
 
@@ -407,6 +445,8 @@ model Comment {
   userId    String
   storyId   String
   body      String
+  /// The comment this one answers; null for a top-level comment.
+  parentId  String?
   createdAt DateTime  @default(now())
   deletedAt DateTime?
 
@@ -414,6 +454,7 @@ model Comment {
   story Story @relation(fields: [storyId], references: [id], onDelete: Cascade)
 
   @@index([storyId, createdAt])
+  @@index([parentId])
 }
 
 /**
@@ -487,19 +528,62 @@ model Gift {
   @@index([authorId, createdAt])
 }
 
+/// One row per rupee a writer earned (PRD §17). The split that produced
+/// `authorCoins` is copied onto the row, so changing the platform rate later
+/// never rewrites what a past sale was worth.
 model AuthorEarning {
-  id            String   @id @default(cuid())
-  authorId      String
-  source        String // UNLOCK | GIFT
-  grossCoins    Int
-  authorCoins   Int
-  platformCoins Int
-  referenceId   String
-  createdAt     DateTime @default(now())
+  id              String    @id @default(cuid())
+  authorId        String
+  source          String // UNLOCK | GIFT | AD
+  storyId         String?
+  chapterId       String?
+  grossCoins      Int
+  /// Payment gateway charge (incl. GST) taken off the gross before the split.
+  gatewayFeeCoins Int       @default(0)
+  /// Writer's share rate that was applied, in basis points.
+  shareBps        Int       @default(7000)
+  authorCoins     Int
+  platformCoins   Int
+  /// Refunds clawed back from this row after it was written.
+  refundCoins     Int       @default(0)
+  /// authorCoins - refundCoins: what the writer actually keeps.
+  netCoins        Int       @default(0)
+  /// PENDING → APPROVED → PAID. Only APPROVED money can be withdrawn.
+  status          String    @default("PENDING")
+  approvedAt      DateTime?
+  paidAt          DateTime?
+  /// Set while a payout is being processed, so the same rupees are not withdrawn twice.
+  payoutId        String?
+  reservedAt      DateTime?
+  referenceId     String
+  createdAt       DateTime  @default(now())
 
   author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
 
   @@index([authorId, createdAt])
+  @@index([authorId, status])
+  @@index([storyId])
+  @@index([chapterId])
+}
+
+/// Admin-owned commercial terms (PRD §17.1). One row; every split reads it.
+model RevenueSetting {
+  id              String   @id @default("global")
+  /// Writer's share of premium chapter revenue, basis points (7000 = 70%).
+  premiumShareBps Int      @default(7000)
+  /// Writer's share of support stickers.
+  giftShareBps    Int      @default(7000)
+  /// Writer's share of eligible advertising revenue.
+  adShareBps      Int      @default(6000)
+  /// Payment gateway charge incl. GST, taken off the gross before the split (2.36%).
+  gatewayFeeBps   Int      @default(236)
+  /// Days an earning stays pending before it can be approved (refund window).
+  holdDays        Int      @default(7)
+  /// Smallest withdrawal a writer may request.
+  minPayoutCoins  Int      @default(100)
+  note            String?
+  updatedBy       String?
+  updatedAt       DateTime @updatedAt
 }
 
 /// Bank details kept on file so the monthly settlement can pay without asking.
@@ -536,6 +620,10 @@ model PayoutRequest {
   tdsCoins          Int       @default(0)
   netCoins          Int       @default(0)
   status            String    @default("REQUESTED") // REQUESTED | PROCESSING | PAID | REJECTED
+  /// Finance's note on the decision, kept for the writer and the audit trail.
+  reviewNote        String?
+  reviewedBy        String?
+  reviewedAt        DateTime?
   /// MANUAL when the writer asked; AUTO when the monthly settlement ran.
   mode              String    @default("MANUAL")
   /// Settlement month, "2026-11". Unique per author so a retry never double pays.
@@ -833,6 +921,7 @@ model PostComment {
   postId    String
   userId    String
   body      String
+  parentId  String?
   createdAt DateTime  @default(now())
   deletedAt DateTime?
 
@@ -840,31 +929,50 @@ model PostComment {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([postId, createdAt])
+  @@index([parentId])
 }
 
-// PUBLIC rooms are open to everyone, SUPERFAN rooms need a membership and
-// DIRECT rooms are the 1:1 threads the privacy setting gates.
+// PUBLIC rooms are open to everyone, SUPERFAN rooms need a membership,
+// DIRECT rooms are the 1:1 threads the privacy setting gates, and GROUP rooms
+// are user-run chatrooms reachable only by invite or by a member adding you.
 model ChatRoom {
-  id          String   @id @default(cuid())
-  name        String
-  kind        String   @default("PUBLIC") // PUBLIC | SUPERFAN | DIRECT
-  description String?
-  memberCount Int      @default(0)
-  createdAt   DateTime @default(now())
+  id              String    @id @default(cuid())
+  name            String
+  kind            String    @default("PUBLIC") // PUBLIC | SUPERFAN | DIRECT | GROUP
+  description     String?
+  avatarUrl       String?
+  /// Group rules the joiner accepts; shown before joining and inside the room.
+  rules           String?
+  /// The token behind /chat/join/:code. Rotating it kills the old links.
+  inviteCode      String?   @unique
+  inviteEnabled   Boolean   @default(true)
+  /// ACTIVE | SUSPENDED — staff suspend a group that broke the rules (§23).
+  status          String    @default("ACTIVE")
+  suspendedReason String?
+  suspendedAt     DateTime?
+  suspendedBy     String?
+  memberCount     Int       @default(0)
+  createdAt       DateTime  @default(now())
 
   members  ChatMember[]
   messages ChatMessage[]
 
   @@index([kind])
+  @@index([status])
 }
 
 model ChatMember {
-  id         String    @id @default(cuid())
-  roomId     String
-  userId     String
-  role       String    @default("MEMBER") // MEMBER | OWNER
-  lastReadAt DateTime?
-  createdAt  DateTime  @default(now())
+  id          String    @id @default(cuid())
+  roomId      String
+  userId      String
+  /// MEMBER | ADMIN (appointed by the owner) | OWNER (who opened the group)
+  role        String    @default("MEMBER")
+  lastReadAt  DateTime?
+  /// A muted member can read but not post until this moment passes.
+  mutedUntil  DateTime?
+  mutedBy     String?
+  mutedReason String?
+  createdAt   DateTime  @default(now())
 
   room ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
   user User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -878,6 +986,9 @@ model ChatMessage {
   roomId    String
   userId    String
   body      String
+  /// IMAGE | VIDEO for a photo or clip posted into the room.
+  mediaUrl  String?
+  mediaType String?
   createdAt DateTime  @default(now())
   deletedAt DateTime?
 
@@ -923,7 +1034,8 @@ model CallSession {
 model Notification {
   id         String    @id @default(cuid())
   userId     String
-  type       String // POST_LIKE | POST_COMMENT | FOLLOW | MESSAGE | MEMBERSHIP | SYSTEM
+  // One of NOTIFICATION_TYPES in @qisso/shared; the category is derived from it.
+  type       String
   title      String // Hindi rendering, kept for clients that do not know the key
   body       String?
   // Copy that the client translates: the inbox is read in the user's language.
@@ -938,6 +1050,19 @@ model Notification {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+}
+
+/// One row per reader who has ever opened the notification settings. A missing
+/// row means every switch is on, so a new user needs no setup step.
+model NotificationPreference {
+  userId       String   @id
+  /// JSON: { [category]: { inApp: boolean, push: boolean } }; a missing key is on.
+  categories   String   @default("{}")
+  pushEnabled  Boolean  @default(true)
+  emailEnabled Boolean  @default(false)
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Membership {
@@ -1093,6 +1218,8 @@ model Broadcast {
   /// all | writers | readers | language:hi | tier:GOLD
   segment    String   @default("all")
   recipients Int      @default(0)
+  /// Devices Expo accepted; recipients minus this is how many had no push token.
+  pushed     Int      @default(0)
   createdAt  DateTime @default(now())
 
   @@index([createdAt])
@@ -1133,4 +1260,33 @@ model Language {
   updatedAt DateTime @updatedAt
 
   @@index([enabled, sortOrder])
+}
+
+/// A reader's own shelf (PRD §27). Lists are private to their owner; the library
+/// itself is the continue-reading shelf and needs no row here.
+model ReadingList {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user  User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items ReadingListItem[]
+
+  @@index([userId, updatedAt])
+}
+
+model ReadingListItem {
+  id      String   @id @default(cuid())
+  listId  String
+  storyId String
+  addedAt DateTime @default(now())
+
+  list  ReadingList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  story Story       @relation(fields: [storyId], references: [id], onDelete: Cascade)
+
+  @@unique([listId, storyId])
+  @@index([listId, addedAt])
 }

@@ -3,7 +3,10 @@ import type {
   BlockedUserView,
   BookmarkView,
   ChapterFeedbackState,
+  LibraryItemView,
   ReadingHistoryEntry,
+  ReadingListView,
+  ReadingListSummary,
   ReaderPolicy,
   FollowRequestView,
   AdFormat,
@@ -16,19 +19,26 @@ import type {
   CallConfigView,
   CallHistoryPage,
   CallView,
+  ChatContactView,
+  ChatInviteView,
   ChatMessageView,
   ChatRoomMemberView,
   ChatRoomView,
+  AdminGroupRow,
   HomeFeedView,
   HomePreferenceView,
   MembershipPlanView,
   MembershipView,
   NotificationView,
+  NotificationPreferenceInput,
+  NotificationPreferenceView,
+  NotificationSummaryView,
   PhoneAuthChallenge,
   PostCommentView,
   PostView,
   AdminOverview,
   AdminRoleView,
+  AdminPaymentReport,
   AdminPaymentRow,
   AdminPayoutRow,
   AdminKycRow,
@@ -58,7 +68,9 @@ import type {
   ChapterVersion,
   ChapterVersionDetail,
   CoinPackView,
-  CoinTransactionView,
+  AdminWalletTransactionDetailView,
+  AdminWalletTransactionView,
+  WalletHistoryView,
   CommentView,
   EarningsSummary,
   KycView,
@@ -68,9 +80,14 @@ import type {
   LanguageView,
   MyProfileView,
   Paginated,
+  PaymentHistoryPage,
+  PaymentHistoryRow,
+  PaymentMethodsView,
   PaymentOrderView,
   PayoutView,
   PublicUser,
+  RevenueSettingView,
+  RevenueShareView,
   StoryDetail,
   StoryGifterView,
   StorySummary,
@@ -79,6 +96,7 @@ import type {
   StoryTranslationsView,
   SupporterView,
   WriterChapter,
+  WriterRevenueBreakdown,
   WriterStory,
   TdsSummary,
   SupportReply,
@@ -87,6 +105,7 @@ import type {
 import type {
   ChapterFeedbackKind,
   HomeSectionId,
+  PaymentOrderStatus,
   StorePlatform,
   UnlockMethod,
 } from './constants.js';
@@ -654,8 +673,11 @@ export class QissoClient {
     return this.request<Paginated<CommentView>>('GET', `/stories/${storyId}/comments`);
   }
 
-  addComment(storyId: string, body: string) {
-    return this.request<CommentView>('POST', `/stories/${storyId}/comments`, { body });
+  addComment(storyId: string, body: string, parentId?: string) {
+    return this.request<CommentView>('POST', `/stories/${storyId}/comments`, {
+      body,
+      ...(parentId ? { parentId } : {}),
+    });
   }
 
   /** Shelves the signed-in reader subscribed to, oldest first. */
@@ -767,24 +789,94 @@ export class QissoClient {
     return this.request<SupporterView[]>('GET', '/me/supporters');
   }
 
-  transactions() {
-    return this.request<CoinTransactionView[]>('GET', '/wallet/transactions');
+  /** The wallet ledger, newest first. `cursor` is the last id of the previous page. */
+  transactions(query: { type?: string; cursor?: string; limit?: number } = {}) {
+    return this.request<WalletHistoryView>('GET', '/wallet/transactions', undefined, query);
   }
 
   coinPacks() {
     return this.request<CoinPackView[]>('GET', '/coin-packs');
   }
 
-  createOrder(packId: string) {
-    return this.request<PaymentOrderView>('POST', '/payments/orders', { packId });
+  createOrder(packId: string, options: { country?: string; platform?: StorePlatform } = {}) {
+    return this.request<PaymentOrderView>('POST', '/payments/orders', { packId, ...options });
   }
 
+  /** Which rail and methods this country and device should be offered. */
+  paymentMethods(query: { country?: string; platform?: StorePlatform } = {}) {
+    return this.request<PaymentMethodsView>('GET', '/payments/methods', undefined, query);
+  }
+
+  /** The buyer's own payment history, newest first. */
+  paymentHistory(query: { status?: PaymentOrderStatus; cursor?: string; limit?: number } = {}) {
+    return this.request<PaymentHistoryPage>('GET', '/payments/orders', undefined, query);
+  }
+
+  /** Tell the server the checkout sheet is open, so the order reads as pending. */
+  paymentPending(orderId: string) {
+    return this.request<{ orderId: string; status: PaymentOrderStatus }>(
+      'POST',
+      `/payments/orders/${orderId}/pending`,
+    );
+  }
+
+  /** Report a failed attempt the browser saw (card declined, sheet closed). */
+  paymentFailed(orderId: string, input: { code?: string; reason?: string } = {}) {
+    return this.request<{ orderId: string; status: PaymentOrderStatus }>(
+      'POST',
+      `/payments/orders/${orderId}/failed`,
+      input,
+    );
+  }
+
+  /** Raise a refund request on one of the buyer's paid orders. */
+  requestRefund(orderId: string, reason: string) {
+    return this.request<PaymentHistoryRow>('POST', `/payments/orders/${orderId}/refund`, {
+      reason,
+    });
+  }
+
+  /** Continue reading: resume point, progress and how much is new since then. */
   library() {
-    return this.request<
-      Array<
-        StorySummary & { lastChapter: { index: number; title: string }; lastReadAt: string }
-      >
-    >('GET', '/me/library');
+    return this.request<LibraryItemView[]>('GET', '/me/library');
+  }
+
+  /** Takes one story off the continue-reading shelf; history and saves stay. */
+  removeFromLibrary(storyId: string) {
+    return this.request<{ removed: boolean }>('DELETE', `/me/library/${storyId}`);
+  }
+
+  readingLists() {
+    return this.request<ReadingListSummary[]>('GET', '/me/lists');
+  }
+
+  createReadingList(input: { name: string; description?: string }) {
+    return this.request<ReadingListSummary>('POST', '/me/lists', input);
+  }
+
+  updateReadingList(id: string, input: { name?: string; description?: string | null }) {
+    return this.request<ReadingListSummary>('PATCH', `/me/lists/${id}`, input);
+  }
+
+  deleteReadingList(id: string) {
+    return this.request<{ deleted: boolean }>('DELETE', `/me/lists/${id}`);
+  }
+
+  readingList(id: string) {
+    return this.request<ReadingListView>('GET', `/me/lists/${id}`);
+  }
+
+  addToReadingList(id: string, storyId: string) {
+    return this.request<{ added: boolean; itemCount: number }>('POST', `/me/lists/${id}/items`, {
+      storyId,
+    });
+  }
+
+  removeFromReadingList(id: string, storyId: string) {
+    return this.request<{ removed: boolean; itemCount: number }>(
+      'DELETE',
+      `/me/lists/${id}/items/${storyId}`,
+    );
   }
 
   verifyPayment(input: { orderId: string; paymentId: string; signature: string }) {
@@ -798,11 +890,12 @@ export class QissoClient {
   orderStatus(orderId: string) {
     return this.request<{
       orderId: string;
-      status: 'CREATED' | 'PAID' | 'FAILED';
+      status: PaymentOrderStatus;
       coins: number;
       amountInPaise: number;
       providerOrderId: string;
       paidAt: string | null;
+      failureReason: string | null;
     }>('GET', `/payments/orders/${orderId}`);
   }
 
@@ -826,6 +919,14 @@ export class QissoClient {
 
   readingHistory(limit = 50) {
     return this.request<ReadingHistoryEntry[]>('GET', '/me/history', undefined, { limit });
+  }
+
+  /** Forgets one opened chapter, or the whole history when no id is given. */
+  clearReadingHistory(chapterId?: string) {
+    return this.request<{ removed: number }>(
+      'DELETE',
+      chapterId ? `/me/history/${chapterId}` : '/me/history',
+    );
   }
 
   chapterFeedback(chapterId: string) {
@@ -1042,7 +1143,10 @@ export class QissoClient {
     );
   }
 
-  gift(storyId: string, input: { giftId?: string; coins?: number; message?: string }) {
+  gift(
+    storyId: string,
+    input: { giftId?: string; coins?: number; message?: string; idempotencyKey?: string },
+  ) {
     return this.request<{ wallet: WalletSnapshot }>('POST', `/stories/${storyId}/gift`, input);
   }
 
@@ -1078,6 +1182,15 @@ export class QissoClient {
 
   earnings() {
     return this.request<EarningsSummary>('GET', '/earnings');
+  }
+
+  earningsBreakdown() {
+    return this.request<WriterRevenueBreakdown>('GET', '/earnings/breakdown');
+  }
+
+  /** The split the platform applies, with a worked example, before it is applied. */
+  revenueShare() {
+    return this.request<RevenueShareView>('GET', '/revenue-share');
   }
 
   requestPayout(input: { coins: number; bankAccount: string; ifsc: string; accountHolderName: string }) {
@@ -1117,8 +1230,11 @@ export class QissoClient {
     return this.request<{ liked: boolean; likeCount: number }>('POST', `/posts/${id}/like`);
   }
 
-  commentOnPost(id: string, body: string) {
-    return this.request<PostCommentView>('POST', `/posts/${id}/comments`, { body });
+  commentOnPost(id: string, body: string, parentId?: string) {
+    return this.request<PostCommentView>('POST', `/posts/${id}/comments`, {
+      body,
+      ...(parentId ? { parentId } : {}),
+    });
   }
 
   chatRooms() {
@@ -1135,8 +1251,11 @@ export class QissoClient {
     });
   }
 
-  sendChatMessage(roomId: string, body: string) {
-    return this.request<ChatMessageView>('POST', `/chat/rooms/${roomId}/messages`, { body });
+  sendChatMessage(roomId: string, body: string, media?: { url: string; type: 'IMAGE' | 'VIDEO' }) {
+    return this.request<ChatMessageView>('POST', `/chat/rooms/${roomId}/messages`, {
+      body,
+      ...(media ? { mediaUrl: media.url, mediaType: media.type } : {}),
+    });
   }
 
   joinChatRoom(roomId: string) {
@@ -1214,11 +1333,26 @@ export class QissoClient {
     );
   }
 
-  createRoom(input: { name: string; description?: string }) {
+  createRoom(input: {
+    name: string;
+    description?: string;
+    kind?: 'PUBLIC' | 'GROUP';
+    avatarUrl?: string;
+    rules?: string;
+  }) {
     return this.request<ChatRoomView>('POST', '/chat/rooms', input);
   }
 
-  updateRoom(roomId: string, input: { name?: string; description?: string | null }) {
+  updateRoom(
+    roomId: string,
+    input: {
+      name?: string;
+      description?: string | null;
+      avatarUrl?: string | null;
+      rules?: string | null;
+      inviteEnabled?: boolean;
+    },
+  ) {
     return this.request<ChatRoomView>('PATCH', `/chat/rooms/${roomId}`, input);
   }
 
@@ -1230,12 +1364,112 @@ export class QissoClient {
     return this.request<ChatRoomMemberView[]>('GET', `/chat/rooms/${roomId}/members`);
   }
 
+  addRoomMember(roomId: string, userId: string) {
+    return this.request<ChatRoomMemberView[]>('POST', `/chat/rooms/${roomId}/members`, { userId });
+  }
+
+  removeRoomMember(roomId: string, userId: string) {
+    return this.request<ChatRoomMemberView[]>('DELETE', `/chat/rooms/${roomId}/members/${userId}`);
+  }
+
+  setRoomMemberRole(roomId: string, userId: string, role: 'ADMIN' | 'MEMBER') {
+    return this.request<ChatRoomMemberView[]>('PATCH', `/chat/rooms/${roomId}/members/${userId}`, {
+      role,
+    });
+  }
+
+  muteRoomMember(roomId: string, userId: string, minutes: number, reason?: string) {
+    return this.request<ChatRoomMemberView[]>(
+      'POST',
+      `/chat/rooms/${roomId}/members/${userId}/mute`,
+      { minutes, ...(reason ? { reason } : {}) },
+    );
+  }
+
+  unmuteRoomMember(roomId: string, userId: string) {
+    return this.request<ChatRoomMemberView[]>(
+      'DELETE',
+      `/chat/rooms/${roomId}/members/${userId}/mute`,
+    );
+  }
+
+  roomInvite(roomId: string) {
+    return this.request<{ code: string; url: string; enabled: boolean }>(
+      'GET',
+      `/chat/rooms/${roomId}/invite`,
+    );
+  }
+
+  rotateRoomInvite(roomId: string) {
+    return this.request<{ code: string; url: string; enabled: boolean }>(
+      'POST',
+      `/chat/rooms/${roomId}/invite/rotate`,
+    );
+  }
+
+  chatInvite(code: string) {
+    return this.request<ChatInviteView>('GET', `/chat/invites/${encodeURIComponent(code)}`);
+  }
+
+  joinChatInvite(code: string) {
+    return this.request<ChatRoomView>('POST', `/chat/invites/${encodeURIComponent(code)}/join`);
+  }
+
+  chatContacts(query = '', roomId?: string) {
+    return this.request<ChatContactView[]>('GET', '/chat/contacts', undefined, {
+      q: query || undefined,
+      roomId,
+    });
+  }
+
+  reportRoom(roomId: string, input: { reason: 'ABUSE' | 'SPAM' | 'ADULT' | 'OTHER'; details?: string }) {
+    return this.request<{ id: string; status: string }>(
+      'POST',
+      `/chat/rooms/${roomId}/report`,
+      input,
+    );
+  }
+
+  adminGroups(status = 'ACTIVE') {
+    return this.request<AdminGroupRow[]>('GET', '/admin/groups', undefined, { status });
+  }
+
+  adminGroupAction(id: string, action: 'SUSPEND' | 'REINSTATE', note?: string) {
+    return this.request<AdminGroupRow>('POST', `/admin/groups/${id}/action`, {
+      action,
+      ...(note ? { note } : {}),
+    });
+  }
+
   openDirect(userId: string) {
     return this.request<ChatRoomView>('POST', '/chat/direct', { userId });
   }
 
-  notifications() {
-    return this.request<NotificationView[]>('GET', '/notifications');
+  notifications(options: { type?: string; category?: string; unreadOnly?: boolean; limit?: number } = {}) {
+    const params = new URLSearchParams();
+    if (options.type) params.set('type', options.type);
+    if (options.category) params.set('category', options.category);
+    if (options.unreadOnly) params.set('unreadOnly', 'true');
+    if (options.limit) params.set('limit', String(options.limit));
+    const query = params.toString();
+    return this.request<NotificationView[]>('GET', `/notifications${query ? `?${query}` : ''}`);
+  }
+
+  /** The bell badge: one small call instead of the whole inbox. */
+  notificationSummary() {
+    return this.request<NotificationSummaryView>('GET', '/notifications/summary');
+  }
+
+  notificationPreferences() {
+    return this.request<NotificationPreferenceView>('GET', '/notifications/preferences');
+  }
+
+  updateNotificationPreferences(input: NotificationPreferenceInput) {
+    return this.request<NotificationPreferenceView>('PATCH', '/notifications/preferences', input);
+  }
+
+  clearReadNotifications() {
+    return this.request<{ removed: number }>('DELETE', '/notifications/read');
   }
 
   markNotificationRead(id: string) {
@@ -1333,10 +1567,53 @@ export class QissoClient {
     return this.request<AdminUserDetail>('GET', `/admin/users/${id}`);
   }
 
-  adminAdjustCoins(id: string, input: { delta: number; reason: string }) {
-    return this.request<{ id: string; coinBalance: number; delta: number }>(
+  adminAdjustCoins(id: string, input: { delta: number; reason: string; idempotencyKey?: string }) {
+    return this.request<{ id: string; coinBalance: number; delta: number; transactionId: string }>(
       'POST',
       `/admin/users/${id}/coins`,
+      input,
+    );
+  }
+
+  /** Promotional coins: a platform gift, credited with the campaign name on the row. */
+  adminBonusCoins(id: string, input: { coins: number; reason: string; idempotencyKey?: string }) {
+    return this.request<{ id: string; coinBalance: number; coins: number; transactionId: string }>(
+      'POST',
+      `/admin/users/${id}/coins/bonus`,
+      input,
+    );
+  }
+
+  adminWalletTransactions(query: {
+    q?: string;
+    userId?: string;
+    type?: string;
+    reference?: string;
+    from?: string;
+    to?: string;
+    cursor?: string;
+    limit?: number;
+  } = {}) {
+    return this.request<{ rows: AdminWalletTransactionView[]; nextCursor: string | null; total: number }>(
+      'GET',
+      '/admin/wallet/transactions',
+      undefined,
+      query,
+    );
+  }
+
+  adminWalletTransaction(id: string) {
+    return this.request<AdminWalletTransactionDetailView>(
+      'GET',
+      `/admin/wallet/transactions/${id}`,
+    );
+  }
+
+  /** Mark a transaction as checked or suspicious; the verdict is audited. */
+  reviewWalletTransaction(id: string, input: { verdict: 'OK' | 'SUSPICIOUS'; note?: string }) {
+    return this.request<AdminWalletTransactionView>(
+      'POST',
+      `/admin/wallet/transactions/${id}/review`,
       input,
     );
   }
@@ -1365,6 +1642,34 @@ export class QissoClient {
 
   adminPayment(id: string) {
     return this.request<AdminPaymentDetail>('GET', `/admin/payments/${id}`);
+  }
+
+  /** Totals a finance report needs: collected, refunded, failed, per day and rail. */
+  adminPaymentReport(query: { from?: string; to?: string; days?: number } = {}) {
+    return this.request<AdminPaymentReport>('GET', '/admin/payments/report', undefined, query);
+  }
+
+  adminPaymentQuery(query: {
+    status?: string;
+    provider?: string;
+    refund?: string;
+    q?: string;
+    from?: string;
+    to?: string;
+    limit?: number;
+  } = {}) {
+    return this.request<AdminPaymentRow[]>('GET', '/admin/payments', undefined, query);
+  }
+
+  adminRefundRequestDecide(id: string, decision: 'approve' | 'reject', note?: string) {
+    return this.request<{
+      id: string;
+      status: string;
+      refundRequestStatus: string;
+      coinsClawedBack?: number;
+      shortfallCoins?: number;
+      refundId?: string | null;
+    }>('POST', `/admin/payments/${id}/refund-request/${decision}`, { note });
   }
 
   adminRefundPayment(id: string, reason: string) {
@@ -1439,6 +1744,14 @@ export class QissoClient {
     return this.request<AdminBroadcastRow[]>('GET', '/admin/broadcasts');
   }
 
+  /** How many accounts a segment reaches, before anything is sent. */
+  adminBroadcastPreview(segment: string) {
+    return this.request<{ segment: string; recipients: number }>(
+      'GET',
+      `/admin/broadcast/preview?segment=${encodeURIComponent(segment)}`,
+    );
+  }
+
   adminSystem() {
     return this.request<AdminSystemView>('GET', '/admin/system');
   }
@@ -1476,9 +1789,35 @@ export class QissoClient {
     );
   }
 
-  adminUpdatePayout(id: string, status: string) {
+  adminRevenueSettings() {
+    return this.request<RevenueSettingView>('GET', '/admin/revenue-settings');
+  }
+
+  adminUpdateRevenueSettings(input: {
+    premiumShareBps: number;
+    giftShareBps: number;
+    adShareBps: number;
+    gatewayFeeBps: number;
+    holdDays: number;
+    minPayoutCoins: number;
+    note?: string;
+  }) {
+    return this.request<RevenueSettingView>('PATCH', '/admin/revenue-settings', input);
+  }
+
+  /** Approve pending earnings, by author or across the whole queue. */
+  adminApproveEarnings(input: { authorId?: string; olderThanDays?: number; limit?: number } = {}) {
+    return this.request<{ approved: number; coins: number }>(
+      'POST',
+      '/admin/earnings/approve',
+      input,
+    );
+  }
+
+  adminUpdatePayout(id: string, status: string, note?: string) {
     return this.request<{ id: string; status: string }>('PATCH', `/admin/payouts/${id}`, {
       status,
+      ...(note ? { note } : {}),
     });
   }
 

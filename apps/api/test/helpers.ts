@@ -16,6 +16,7 @@ export async function resetDb(): Promise<void> {
   await prisma.categoryFollow.deleteMany();
   // The shipped shelves are re-inserted on the next call that needs them.
   resetCategoryCache();
+  await prisma.notificationPreference.deleteMany();
   await prisma.notification.deleteMany();
   await prisma.callSession.deleteMany();
   await prisma.chatMessage.deleteMany();
@@ -43,6 +44,8 @@ export async function resetDb(): Promise<void> {
   await prisma.chapterFeedback.deleteMany();
   await prisma.readingHistory.deleteMany();
   await prisma.savedStory.deleteMany();
+  await prisma.readingListItem.deleteMany();
+  await prisma.readingList.deleteMany();
   await prisma.homePreference.deleteMany();
   await prisma.report.deleteMany();
   await prisma.adImpression.deleteMany();

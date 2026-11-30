@@ -173,6 +173,9 @@ describe('monthly settlement', () => {
         grossCoins: authorCoins,
         authorCoins,
         platformCoins: 0,
+        netCoins: authorCoins,
+        status: 'APPROVED',
+        approvedAt: new Date(),
         referenceId: 'settlement-test',
       },
     });

@@ -1,6 +1,7 @@
 import { prisma } from '../lib/db.js';
 import { creditCoins } from './coins.js';
-import { applyMembership, isMembershipPack } from './membership.js';
+import { applyMembership, isMembershipPack, planForPackId } from './membership.js';
+import { notify } from './notify.js';
 
 export type FulfillStatus = 'credited' | 'membership_activated' | 'duplicate' | 'unknown_order';
 
@@ -18,7 +19,7 @@ export async function fulfillPaymentOrder(
   orderId: string,
   providerPaymentId: string,
 ): Promise<FulfillResult> {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction<FulfillResult>(async (tx) => {
     const order = await tx.paymentOrder.findUnique({ where: { id: orderId } });
     if (!order) return { status: 'unknown_order' };
 
@@ -48,5 +49,44 @@ export async function fulfillPaymentOrder(
       idempotencyKey: `${order.provider}:${providerPaymentId}`,
     });
     return { status: 'credited', coins: order.coins };
+  });
+
+  // The receipt is only worth sending once the money and the entitlement are
+  // committed; a duplicate webhook replays to 'duplicate' and stays silent.
+  if (result.status === 'credited' || result.status === 'membership_activated') {
+    void announceOrder(orderId);
+  }
+  return result;
+}
+
+/** One bell ring per successful order, whichever rail delivered the payment. */
+async function announceOrder(orderId: string): Promise<void> {
+  const order = await prisma.paymentOrder.findUnique({
+    where: { id: orderId },
+    select: { userId: true, packId: true, coins: true, amountInPaise: true, currency: true },
+  });
+  if (!order) return;
+
+  const plan = planForPackId(order.packId);
+  if (plan) {
+    await notify({
+      userId: order.userId,
+      type: 'MEMBERSHIP',
+      titleKey: 'notifMembershipActive',
+      params: { plan: plan.label },
+      bodyKey: 'notifMembershipFor',
+      bodyParams: { days: plan.days, perk: plan.perks[0] ?? '' },
+      href: '/membership',
+    });
+    return;
+  }
+
+  await notify({
+    userId: order.userId,
+    type: 'PAYMENT',
+    titleKey: 'notifPaymentTitle',
+    bodyKey: 'notifPaymentBody',
+    bodyParams: { coins: order.coins },
+    href: '/wallet',
   });
 }

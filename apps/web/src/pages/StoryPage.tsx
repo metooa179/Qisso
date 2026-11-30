@@ -9,7 +9,7 @@ import {
   type StoryTranslationsView,
   type StringKey,
 } from '@qisso/shared';
-import { Alert, Avatar, Spinner } from '../components/UI';
+import { Alert, Avatar, Modal, Spinner } from '../components/UI';
 import { AdSlot } from '../components/AdSlot';
 import { Cover } from '../components/Cover';
 import { GiftSheet } from '../components/GiftSheet';
@@ -56,6 +56,10 @@ export function StoryPage() {
   const [notice, setNotice] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [giftOpen, setGiftOpen] = useState(false);
+  const [listsOpen, setListsOpen] = useState(false);
+  const [lists, setLists] = useState<{ id: string; name: string; itemCount: number }[] | null>(null);
+  const [newListName, setNewListName] = useState('');
+  const [listBusy, setListBusy] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<StorySummary[]>([]);
   const [translations, setTranslations] = useState<StoryTranslationsView | null>(null);
   const [translation, setTranslation] = useState('');
@@ -151,6 +155,63 @@ export function StoryPage() {
     }
   }
 
+  /** The list sheet loads on open: a reader may create a list on the spot. */
+  async function openLists() {
+    if (!story) return;
+    if (!user) {
+      navigate('/login', { state: { next: `/story/${story.slug}` } });
+      return;
+    }
+    setListsOpen(true);
+    if (lists === null) {
+      try {
+        setLists(await api.readingLists());
+      } catch (err) {
+        setNotice(errorMessage(err));
+      }
+    }
+  }
+
+  async function addToList(listId: string) {
+    if (!story) return;
+    setListBusy(listId);
+    try {
+      await api.addToReadingList(listId, story.id);
+      setNotice(t('readingListAdded'));
+      setLists((current) =>
+        current?.map((list) =>
+          list.id === listId ? { ...list, itemCount: list.itemCount + 1 } : list,
+        ) ?? current,
+      );
+    } catch (err) {
+      setNotice(errorMessage(err));
+    } finally {
+      setListBusy(null);
+    }
+  }
+
+  async function createListAndAdd() {
+    if (!story) return;
+    const name = newListName.trim();
+    if (!name) return;
+    setListBusy('new');
+    try {
+      const list = await api.createReadingList({ name });
+      setLists((current) => [list, ...(current ?? [])]);
+      setNewListName('');
+      await api.addToReadingList(list.id, story.id);
+      setNotice(t('readingListAdded'));
+      setLists((current) =>
+        current?.map((row) => (row.id === list.id ? { ...row, itemCount: row.itemCount + 1 } : row)) ??
+        current,
+      );
+    } catch (err) {
+      setNotice(errorMessage(err));
+    } finally {
+      setListBusy(null);
+    }
+  }
+
   async function share() {
     if (!story) return;
     const url = `${window.location.origin}/story/${story.slug}`;
@@ -198,8 +259,6 @@ export function StoryPage() {
     );
   }
   if (!story) return <Spinner />;
-
-  const totalWords = story.chapters.reduce((sum, chapter) => sum + chapter.wordCount, 0);
 
   const isAuthor = Boolean(user && story.author.id === user.id);
 
@@ -343,6 +402,12 @@ export function StoryPage() {
               className="flex items-center justify-center gap-2 rounded-xl border border-ink-300 py-2 text-xs font-semibold text-ink-800"
             >
               <Icon name="share" size={15} /> {t('share')}
+            </button>
+            <button
+              onClick={() => void openLists()}
+              className="col-span-3 flex items-center justify-center gap-2 rounded-xl border border-ink-300 py-2 text-xs font-semibold text-ink-800"
+            >
+              <Icon name="bookmark" size={15} /> {t('readingListAddStory')}
             </button>
             <button
               onClick={() => void follow()}
@@ -638,6 +703,49 @@ export function StoryPage() {
           )}
         </div>
       </div>
+      <Modal open={listsOpen} title={t('readingListAddStory')} onClose={() => setListsOpen(false)}>
+        <div className="space-y-3">
+          <div className="flex items-center gap-2">
+            <input
+              value={newListName}
+              onChange={(event) => setNewListName(event.target.value)}
+              maxLength={60}
+              placeholder={t('readingListNamePlaceholder')}
+              aria-label={t('readingListName')}
+              className="input min-w-0 flex-1 text-sm"
+            />
+            <button
+              onClick={() => void createListAndAdd()}
+              disabled={listBusy === 'new' || !newListName.trim()}
+              className="btn-primary shrink-0 text-xs disabled:opacity-50"
+            >
+              {t('readingListCreate')}
+            </button>
+          </div>
+          {lists === null ? (
+            <Spinner />
+          ) : lists.length === 0 ? (
+            <p className="text-xs text-ink-500">{t('readingListNoLists')}</p>
+          ) : (
+            <ul className="max-h-64 space-y-1.5 overflow-y-auto">
+              {lists.map((list) => (
+                <li key={list.id}>
+                  <button
+                    onClick={() => void addToList(list.id)}
+                    disabled={listBusy === list.id}
+                    className="flex w-full items-center justify-between gap-2 rounded-xl border border-ink-200 px-3 py-2 text-left text-sm text-ink-800 hover:border-saffron-500/60 disabled:opacity-50"
+                  >
+                    <span className="min-w-0 truncate">{list.name}</span>
+                    <span className="shrink-0 text-[11px] text-ink-400">
+                      {t('readingListCount', { count: list.itemCount })}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Modal>
       {canGift && (
         <GiftSheet
           storyId={story.id}

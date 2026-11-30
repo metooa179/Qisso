@@ -4,10 +4,17 @@ import type {
   ChapterFeedbackKind,
   ChapterStatus,
   ChapterWriterStatus,
+  CoinTxType,
+  EarningStatus,
   HomeSectionId,
   LanguageCode,
   MessagePrivacy,
+  NotificationCategory,
+  PaymentMethod,
+  PaymentOrderStatus,
+  PaymentProvider,
   ProfileVisibility,
+  RefundRequestStatus,
   Role,
   StoryStatus,
   TickTier,
@@ -332,6 +339,47 @@ export interface BookmarkView {
   createdAt: string;
 }
 
+/**
+ * Where a reader stands in one story, as the library shelf needs it: the story
+ * summary plus the resume point, how far through that chapter they are, and how
+ * much has been published since.
+ */
+export interface LibraryItemView extends StorySummary {
+  lastChapter: { index: number; title: string };
+  lastReadAt: string;
+  /** 0-100 inside `lastChapter`. */
+  percent: number;
+  /** Newest published chapter, so the card can say what is new without opening it. */
+  latestChapter: { index: number; title: string } | null;
+  /** Published chapters after `lastChapter.index`; zero means the reader is current. */
+  newChapters: number;
+}
+
+/** A named shelf the reader builds by hand. */
+export interface ReadingListSummary {
+  id: string;
+  name: string;
+  description: string | null;
+  itemCount: number;
+  /** Cover URLs of the first few stories, for the stack on the list card. */
+  covers: string[];
+  updatedAt: string;
+}
+
+export interface ReadingListItemView {
+  story: StorySummary;
+  addedAt: string;
+  /** Resume point when the reader has started this story, null when untouched. */
+  lastChapter: { index: number; title: string } | null;
+  percent: number;
+  newChapters: number;
+}
+
+export interface ReadingListView {
+  list: ReadingListSummary;
+  items: ReadingListItemView[];
+}
+
 /** One row of the reading history: a chapter this reader opened, and when. */
 export interface ReadingHistoryEntry {
   chapterId: string;
@@ -481,6 +529,7 @@ export interface WalletSnapshot {
   lifetimeSpent: number;
   lifetimeEarned: number;
   pendingPayoutCoins: number;
+  expiryPolicy: { expires: boolean; months: number };
 }
 
 export interface CoinPackView {
@@ -492,14 +541,60 @@ export interface CoinPackView {
 
 export interface PaymentOrderView {
   orderId: string;
-  provider: 'razorpay';
+  provider: PaymentProvider;
   providerOrderId: string;
   amountInPaise: number;
   coins: number;
-  currency: 'INR';
+  currency: string;
   keyId: string;
   /** CONSUMED is a membership order whose entitlement has already landed. */
-  status: 'CREATED' | 'PAID' | 'CONSUMED' | 'FAILED';
+  status: PaymentOrderStatus;
+  /** True when the country's provider is unconfigured and Razorpay took over. */
+  fallback?: boolean;
+}
+
+/**
+ * What the checkout should offer this device in this country (PRD §16). The
+ * native apps get `storeRequired` and no gateway: Play and the App Store forbid
+ * selling digital goods any other way.
+ */
+export interface PaymentMethodsView {
+  country: string;
+  currency: string;
+  provider: PaymentProvider;
+  /** False when the chosen rail has no credentials, so checkout cannot open. */
+  configured: boolean;
+  /** True when the native store must sell this instead of a gateway. */
+  storeRequired: boolean;
+  /** True when the country's own provider was unavailable and Razorpay stepped in. */
+  fallback: boolean;
+  methods: PaymentMethod[];
+}
+
+/** One row of a buyer's payment history. */
+export interface PaymentHistoryRow {
+  id: string;
+  packId: string;
+  coins: number;
+  amountInPaise: number;
+  currency: string;
+  provider: PaymentProvider;
+  method: PaymentMethod | null;
+  status: PaymentOrderStatus;
+  createdAt: string;
+  paidAt: string | null;
+  failedAt: string | null;
+  failureReason: string | null;
+  refundRequestStatus: RefundRequestStatus;
+  refundRequestReason: string | null;
+  refundedAt: string | null;
+  /** True when the buyer may still raise a refund request on this order. */
+  refundable: boolean;
+}
+
+export interface PaymentHistoryPage {
+  rows: PaymentHistoryRow[];
+  nextCursor: string | null;
 }
 
 /**
@@ -521,13 +616,48 @@ export interface StorePurchaseResult {
   wallet: WalletSnapshot;
 }
 
+/**
+ * One ledger row. `id` is the transaction's unique id and is what support quotes;
+ * `balanceAfter` is the wallet balance once this row was applied, so the history
+ * can be read top to bottom and reconciled against the wallet.
+ */
 export interface CoinTransactionView {
   id: string;
+  type: CoinTxType;
   delta: number;
-  type: string;
   balanceAfter: number;
   reference: string | null;
   createdAt: string;
+  review: { verdict: 'OK' | 'SUSPICIOUS'; note: string | null; at: string } | null;
+}
+
+export interface WalletHistoryView {
+  rows: CoinTransactionView[];
+  nextCursor: string | null;
+}
+
+export interface AdminWalletTransactionView extends CoinTransactionView {
+  user: { id: string; displayName: string; email: string };
+}
+
+/** A transaction opened for investigation: the row, its owner and what it points at. */
+export interface AdminWalletTransactionDetailView {
+  transaction: AdminWalletTransactionView;
+  wallet: WalletSnapshot;
+  order: {
+    id: string;
+    packId: string;
+    coins: number;
+    amountInPaise: number;
+    provider: string;
+    status: string;
+    providerPaymentId: string | null;
+    createdAt: string;
+  } | null;
+  unlock: { chapterId: string; storyTitle: string; chapterTitle: string; coinsSpent: number } | null;
+  gift: { storyId: string; storyTitle: string; coins: number; label: string | null } | null;
+  neighbours: CoinTransactionView[];
+  audit: { id: string; action: string; actorId: string; createdAt: string }[];
 }
 
 export interface CommentView {
@@ -535,6 +665,9 @@ export interface CommentView {
   body: string;
   createdAt: string;
   author: Pick<PublicUser, 'id' | 'displayName' | 'avatarUrl'>;
+  /** Set when this comment answers another one; `replyTo` is that author's name. */
+  parentId: string | null;
+  replyTo: string | null;
 }
 
 export interface KycView {
@@ -546,26 +679,119 @@ export interface KycView {
 
 export interface EarningView {
   id: string;
-  source: 'UNLOCK' | 'GIFT';
+  source: 'UNLOCK' | 'GIFT' | 'AD';
+  storyId: string | null;
+  chapterId: string | null;
   grossCoins: number;
+  /** Gateway charge taken off the gross before the split. */
+  gatewayFeeCoins: number;
+  /** The writer's share rate that was applied, in basis points. */
+  shareBps: number;
   authorCoins: number;
   platformCoins: number;
+  /** Clawed back after a refund. */
+  refundCoins: number;
+  /** authorCoins - refundCoins: what the writer keeps. */
+  netCoins: number;
+  status: EarningStatus;
   createdAt: string;
+  approvedAt: string | null;
+  paidAt: string | null;
 }
 
 export interface EarningsSummary {
+  /** Every rupee earned, whatever its state. */
   totalAuthorCoins: number;
-  availableCoins: number;
-  pendingPayoutCoins: number;
+  /** Not yet approved: inside the refund window or held by finance. */
+  pendingCoins: number;
+  /** Approved but not withdrawn. */
+  approvedCoins: number;
+  /** Already in a bank account. */
   paidOutCoins: number;
+  /** Approved, unclaimed money: what a payout request can cover. */
+  availableCoins: number;
+  /** Approved money already inside a payout that has not settled. */
+  inFlightCoins: number;
+  /** Kept for older clients: the amount sitting in open payouts. */
+  pendingPayoutCoins: number;
   kycStatus: KycView['status'];
-  /** Coins needed before the monthly withdrawal runs. */
+  /** Coins needed before a withdrawal is accepted. Admin sets this. */
   minPayoutCoins: number;
   /** Next automatic withdrawal date (the 30th, or the last day of a short month). */
   nextPayoutAt: string;
   /** True once bank details are saved, which the automatic payout needs. */
   bankOnFile: boolean;
+  revenueShare: RevenueShareView;
   recent: EarningView[];
+}
+
+/** The commercial terms a writer is shown before any money moves (PRD §17.1). */
+export interface RevenueShareView {
+  premiumShareBps: number;
+  giftShareBps: number;
+  adShareBps: number;
+  gatewayFeeBps: number;
+  holdDays: number;
+  minPayoutCoins: number;
+  /** Worked example on a single ₹10 chapter, in coins (= rupees). */
+  example: {
+    grossCoins: number;
+    gatewayFeeCoins: number;
+    distributableCoins: number;
+    authorCoins: number;
+    platformCoins: number;
+  };
+  /** Admin's note, shown with the numbers. */
+  note: string | null;
+  updatedAt: string;
+}
+
+export interface RevenueBucket {
+  /** Chapter id, story id, or the earning source. */
+  key: string;
+  label: string;
+  storyId?: string | null;
+  chapterId?: string | null;
+  grossCoins: number;
+  authorCoins: number;
+  refundCoins: number;
+  netCoins: number;
+  sales: number;
+}
+
+export interface WriterRevenueBreakdown {
+  byChapter: RevenueBucket[];
+  byStory: RevenueBucket[];
+  bySource: RevenueBucket[];
+  /** Advertising revenue the writer is eligible for, with the reason when not. */
+  ads: {
+    eligible: boolean;
+    reason: string | null;
+    shareBps: number;
+    /** Platform ad revenue in the window, and the writer's share of it. */
+    poolCoins: number;
+    writerCoins: number;
+    windowDays: number;
+  };
+  /** Deductions the writer can see, not infer. */
+  deductions: {
+    gatewayFeeCoins: number;
+    refundCoins: number;
+    tdsCoins: number;
+    netPaidCoins: number;
+  };
+}
+
+export interface RevenueSettingView {
+  premiumShareBps: number;
+  giftShareBps: number;
+  adShareBps: number;
+  gatewayFeeBps: number;
+  holdDays: number;
+  minPayoutCoins: number;
+  note: string | null;
+  updatedBy: string | null;
+  updatedAt: string;
 }
 
 export interface PayoutAccountView {
@@ -577,6 +803,9 @@ export interface PayoutAccountView {
 
 export interface PayoutView {
   id: string;
+  /** Finance's note on the decision, when there is one. */
+  reviewNote: string | null;
+  reviewedAt: string | null;
   /** Gross amount in coins (= rupees) before TDS. */
   coins: number;
   grossCoins: number;
@@ -716,10 +945,35 @@ export interface AdminPaymentRow {
   coins: number;
   amountInPaise: number;
   status: string;
+  provider: PaymentProvider;
+  method: PaymentMethod | null;
+  country: string;
+  currency: string;
   providerOrderId: string;
   createdAt: string;
   paidAt: string | null;
+  failedAt: string | null;
+  failureReason: string | null;
+  refundRequestStatus: RefundRequestStatus;
+  refundRequestReason: string | null;
   user: { id: string; displayName: string; email: string };
+}
+
+/** Totals a finance operator reads before opening a single order (PRD §16). */
+export interface AdminPaymentReport {
+  from: string;
+  to: string;
+  counts: Record<string, number>;
+  /** Paise the rail actually collected in the window. */
+  collectedPaise: number;
+  refundedPaise: number;
+  /** collected − refunded. */
+  netPaise: number;
+  failureRate: number;
+  openRefundRequests: number;
+  byProvider: Array<{ provider: string; count: number; collectedPaise: number }>;
+  byMethod: Array<{ method: string; count: number; collectedPaise: number }>;
+  byDay: Array<{ day: string; collectedPaise: number; failed: number }>;
 }
 
 export interface AdminPayoutRow {
@@ -902,6 +1156,7 @@ export interface AdminBroadcastRow {
   href: string | null;
   segment: string;
   recipients: number;
+  pushed: number;
   createdAt: string;
   actor: { id: string; displayName: string } | null;
 }
@@ -1187,6 +1442,8 @@ export interface PostCommentView {
   body: string;
   createdAt: string;
   author: Pick<PostAuthor, 'id' | 'displayName' | 'avatarUrl' | 'verifiedTier'>;
+  parentId: string | null;
+  replyTo: string | null;
 }
 
 export interface StoryGifterView {
@@ -1200,31 +1457,86 @@ export interface StoryGifterView {
   supporter: { id: string; displayName: string; avatarUrl: string | null };
 }
 
+export type ChatRoomKind = 'PUBLIC' | 'SUPERFAN' | 'DIRECT' | 'GROUP';
+/** MEMBER | ADMIN (appointed by the owner) | OWNER (who opened the group). */
+export type ChatMemberRole = 'MEMBER' | 'ADMIN' | 'OWNER';
+
 export interface ChatRoomView {
   id: string;
   name: string;
-  kind: 'PUBLIC' | 'SUPERFAN' | 'DIRECT';
+  kind: ChatRoomKind;
   description: string | null;
+  /** Group profile image; null falls back to an initial-letter avatar. */
+  avatarUrl: string | null;
+  /** Group rules, shown before joining and inside the room. */
+  rules: string | null;
   memberCount: number;
   unreadCount: number;
   lastMessage: { body: string; createdAt: string; authorName: string } | null;
   /** Direct rooms carry the other participant so the list can show their name. */
   peer: PostAuthor | null;
   isMember: boolean;
-  /** True when the viewer opened this community room. */
+  /** True when the viewer opened this community room or group. */
   isOwner: boolean;
+  /** Owner or an appointed group admin — the people who moderate. */
+  isAdmin: boolean;
   /** False for a superfan room the viewer has no active membership for. */
   canRead: boolean;
+  status: 'ACTIVE' | 'SUSPENDED';
+  suspendedReason: string | null;
+  /** Set while the viewer is muted in this room. */
+  mutedUntil: string | null;
+  inviteEnabled: boolean;
+  /** Members see the join code; null when invites are off or the viewer is outside. */
+  inviteCode: string | null;
 }
 
-/** Owner of a community room sees the member list and can rename or close it. */
+/** A member row in a group roster, with the moderation state the owner set. */
 export interface ChatRoomMemberView {
   id: string;
   displayName: string;
   avatarUrl: string | null;
-  role: 'MEMBER' | 'OWNER';
+  role: ChatMemberRole;
   verifiedTier: 'SILVER' | 'GOLD' | 'DIAMOND' | null;
   joinedAt: string;
+  mutedUntil: string | null;
+}
+
+/** What the join screen shows before someone accepts a group invite. */
+export interface ChatInviteView {
+  code: string;
+  roomId: string;
+  name: string;
+  avatarUrl: string | null;
+  description: string | null;
+  rules: string | null;
+  memberCount: number;
+  ownerName: string;
+  joined: boolean;
+  status: 'ACTIVE' | 'SUSPENDED';
+}
+
+/** Someone the viewer can add to a group: a follow in either direction. */
+export interface ChatContactView {
+  id: string;
+  displayName: string;
+  avatarUrl: string | null;
+  verifiedTier: 'SILVER' | 'GOLD' | 'DIAMOND' | null;
+}
+
+/** Admin row for a group that may need moderation. */
+export interface AdminGroupRow {
+  id: string;
+  name: string;
+  avatarUrl: string | null;
+  description: string | null;
+  memberCount: number;
+  messageCount: number;
+  status: 'ACTIVE' | 'SUSPENDED';
+  suspendedReason: string | null;
+  createdAt: string;
+  owner: { id: string; displayName: string } | null;
+  openReports: number;
 }
 
 export type CallKind = 'AUDIO' | 'VIDEO';
@@ -1275,6 +1587,9 @@ export interface ChatMessageView {
   id: string;
   roomId: string;
   body: string;
+  /** Photo or clip shared into the room; `body` may be empty then. */
+  mediaUrl: string | null;
+  mediaType: 'IMAGE' | 'VIDEO' | null;
   createdAt: string;
   deleted: boolean;
   mine: boolean;
@@ -1284,6 +1599,8 @@ export interface ChatMessageView {
 export interface NotificationView {
   id: string;
   type: string;
+  /** Which settings switch owns this row (PRD §26 categories). */
+  category: NotificationCategory;
   /** Keyed copy the client renders in its own language; null for free-text broadcasts. */
   titleKey: string | null;
   params: Record<string, string | number> | null;
@@ -1295,6 +1612,25 @@ export interface NotificationView {
   href: string | null;
   readAt: string | null;
   createdAt: string;
+}
+
+/** One switch per category per channel, plus the two master switches. */
+export interface NotificationPreferenceView {
+  categories: Record<NotificationCategory, { inApp: boolean; push: boolean }>;
+  pushEnabled: boolean;
+  emailEnabled: boolean;
+  updatedAt: string | null;
+}
+
+export interface NotificationPreferenceInput {
+  categories?: Partial<Record<NotificationCategory, { inApp: boolean; push: boolean }>>;
+  pushEnabled?: boolean;
+  emailEnabled?: boolean;
+}
+
+export interface NotificationSummaryView {
+  unread: number;
+  total: number;
 }
 
 export interface MembershipPlanView {

@@ -18,14 +18,17 @@ beforeEach(async () => {
 });
 
 async function earnCoins(writerId: string, coins: number): Promise<void> {
-  const { authorCoins, platformCoins } = { authorCoins: Math.floor(coins * 0.7), platformCoins: coins - Math.floor(coins * 0.7) };
+  const authorCoins = Math.floor(coins * 0.7);
   await prisma.authorEarning.create({
     data: {
       authorId: writerId,
       source: 'UNLOCK',
       grossCoins: coins,
       authorCoins,
-      platformCoins,
+      platformCoins: coins - authorCoins,
+      netCoins: authorCoins,
+      status: 'APPROVED',
+      approvedAt: new Date(),
       referenceId: 'test-ref',
     },
   });
@@ -114,7 +117,7 @@ describe('writer KYC', () => {
 });
 
 describe('payouts', () => {
-  it('shows the 70% share as withdrawable earnings', async () => {
+  it('holds a fresh sale as pending until the refund window passes', async () => {
     const { writer } = await seedStoryWithPremiumChapter(app, 50);
     const reader = await registerUser(app);
     await topUp(app, reader, 'pack-120');
@@ -125,9 +128,12 @@ describe('payouts', () => {
 
     const earnings = await app.inject({ method: 'GET', url: '/earnings', headers: writer.auth });
     expect(earnings.statusCode).toBe(200);
+    // ₹50 − 2.36% gateway fee = ₹48.82 distributable; 70% of that is ₹34.
     expect(earnings.json()).toMatchObject({
-      totalAuthorCoins: 35,
-      availableCoins: 35,
+      totalAuthorCoins: 34,
+      pendingCoins: 34,
+      approvedCoins: 0,
+      availableCoins: 0,
       kycStatus: 'NOT_STARTED',
     });
   });

@@ -2,7 +2,6 @@ import type { FastifyInstance } from 'fastify';
 import {
   KYC,
   STORY_READABLE_STATUS,
-  PAYOUT,
   hasRole,
   kycSchema,
   nextPayoutDate,
@@ -12,9 +11,19 @@ import {
 import { config } from '../config.js';
 import { encrypt, hmacHex } from '../lib/crypto.js';
 import { prisma } from '../lib/db.js';
+import { notify } from '../services/notify.js';
 import { conflict, forbidden, notFound, tooManyRequests } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
-import { availableAuthorCoins, pendingPayoutCoins } from '../services/coins.js';
+import { pendingPayoutCoins } from '../services/coins.js';
+import {
+  approveMaturedEarnings,
+  earningsTotals,
+  getRevenueSettings,
+  reserveEarningsForPayout,
+  revenueBreakdown,
+  revenueShareView,
+  withdrawableCoins,
+} from '../services/revenue.js';
 import { decideTds } from '../services/tds.js';
 import { writerStanding } from '../services/writerBadge.js';
 
@@ -79,16 +88,18 @@ export async function authorRoutes(app: FastifyInstance): Promise<void> {
     return toKycView(kyc);
   });
 
+  /**
+   * The writer's earning dashboard (PRD §17): what is still pending inside the
+   * refund window, what is approved and withdrawable, what has been paid, and
+   * the split that produced each number.
+   */
   app.get('/earnings', async (req) => {
     const auth = await app.requireRole(req, ['WRITER', 'ADMIN']);
-    const [aggregate, available, pending, paid, kyc, recent, account] = await Promise.all([
-      prisma.authorEarning.aggregate({ where: { authorId: auth.id }, _sum: { authorCoins: true } }),
-      availableAuthorCoins(auth.id),
-      pendingPayoutCoins(auth.id),
-      prisma.payoutRequest.aggregate({
-        where: { authorId: auth.id, status: 'PAID' },
-        _sum: { coins: true },
-      }),
+    await approveMaturedEarnings({ authorId: auth.id });
+
+    const [totals, terms, kyc, recent, account, pendingPayout, paidOut] = await Promise.all([
+      earningsTotals(auth.id),
+      getRevenueSettings(),
       prisma.kyc.findUnique({ where: { userId: auth.id } }),
       prisma.authorEarning.findMany({
         where: { authorId: auth.id },
@@ -96,27 +107,40 @@ export async function authorRoutes(app: FastifyInstance): Promise<void> {
         take: 20,
       }),
       prisma.payoutAccount.findUnique({ where: { authorId: auth.id } }),
+      pendingPayoutCoins(auth.id),
+      prisma.payoutRequest.aggregate({
+        where: { authorId: auth.id, status: 'PAID' },
+        _sum: { coins: true },
+      }),
     ]);
 
     return {
-      totalAuthorCoins: aggregate._sum.authorCoins ?? 0,
-      availableCoins: available,
-      pendingPayoutCoins: pending,
-      paidOutCoins: paid._sum.coins ?? 0,
+      totalAuthorCoins: totals.totalCoins,
+      pendingCoins: totals.pendingCoins,
+      approvedCoins: totals.approvedCoins,
+      paidOutCoins: totals.paidCoins,
+      availableCoins: totals.availableCoins,
+      inFlightCoins: totals.inFlightCoins,
+      pendingPayoutCoins: pendingPayout,
+      paidPayoutCoins: paidOut._sum.coins ?? 0,
       kycStatus: kyc?.status ?? 'NOT_STARTED',
-      minPayoutCoins: PAYOUT.minCoins,
+      minPayoutCoins: terms.minPayoutCoins,
       nextPayoutAt: nextPayoutDate(new Date()).toISOString(),
       bankOnFile: Boolean(account),
-      recent: recent.map((e) => ({
-        id: e.id,
-        source: e.source,
-        grossCoins: e.grossCoins,
-        authorCoins: e.authorCoins,
-        platformCoins: e.platformCoins,
-        createdAt: e.createdAt.toISOString(),
-      })),
+      revenueShare: revenueShareView(terms),
+      recent: recent.map(toEarningView),
     };
   });
+
+  /** Chapter-wise, story-wise and source-wise revenue, plus the ad eligibility state. */
+  app.get('/earnings/breakdown', async (req) => {
+    const auth = await app.requireRole(req, ['WRITER', 'ADMIN']);
+    await approveMaturedEarnings({ authorId: auth.id });
+    return revenueBreakdown(auth.id);
+  });
+
+  /** The commercial terms, shown before they are applied (PRD §17.1). */
+  app.get('/revenue-share', async () => revenueShareView(await getRevenueSettings()));
 
   /** What the writer's TDS position looks like for the running financial year. */
   app.get('/earnings/tds', async (req) => {
@@ -151,13 +175,18 @@ export async function authorRoutes(app: FastifyInstance): Promise<void> {
       throw forbidden('Complete KYC before requesting a payout');
     }
 
-    if (input.coins < PAYOUT.minCoins) {
-      throw conflict('payout_too_small', `Minimum payout is ${PAYOUT.minCoins} coins`);
+    const terms = await getRevenueSettings();
+    if (input.coins < terms.minPayoutCoins) {
+      throw conflict('payout_too_small', `Minimum payout is ${terms.minPayoutCoins} coins`);
     }
 
-    const available = await availableAuthorCoins(auth.id);
+    await approveMaturedEarnings({ authorId: auth.id });
+    const available = await withdrawableCoins(auth.id);
     if (available < input.coins) {
-      throw conflict('insufficient_earnings', `You can withdraw up to ${available} coins right now`);
+      throw conflict(
+        'insufficient_earnings',
+        `You can withdraw up to ${available} coins right now; the rest is still pending`,
+      );
     }
 
     const encrypted = encrypt(input.bankAccount);
@@ -177,19 +206,37 @@ export async function authorRoutes(app: FastifyInstance): Promise<void> {
 
     // TDS is worked out at request time so the author sees the net before it leaves.
     const tds = await decideTds(auth.id, input.coins);
-    const payout = await prisma.payoutRequest.create({
-      data: {
+    const payout = await prisma.$transaction(async (tx) => {
+      const created = await tx.payoutRequest.create({
+        data: {
+          authorId: auth.id,
+          coins: input.coins,
+          grossCoins: input.coins,
+          tdsCoins: tds.tdsCoins,
+          netCoins: tds.netCoins,
+          status: 'REQUESTED',
+          mode: 'MANUAL',
+          bankAccountMasked: account.bankAccountMasked,
+          ifsc: account.ifsc,
+          accountHolderName: account.accountHolderName,
+        },
+      });
+      // The same rupees must not be requested twice while this payout is open.
+      await reserveEarningsForPayout(tx, {
         authorId: auth.id,
+        payoutId: created.id,
         coins: input.coins,
-        grossCoins: input.coins,
-        tdsCoins: tds.tdsCoins,
-        netCoins: tds.netCoins,
-        status: 'REQUESTED',
-        mode: 'MANUAL',
-        bankAccountMasked: account.bankAccountMasked,
-        ifsc: account.ifsc,
-        accountHolderName: account.accountHolderName,
-      },
+      });
+      return created;
+    });
+
+    void notify({
+      userId: auth.id,
+      type: 'PAYOUT',
+      titleKey: 'notifPayoutRequestedTitle',
+      bodyKey: 'notifPayoutRequestedBody',
+      bodyParams: { coins: payout.netCoins || payout.coins },
+      href: '/wallet',
     });
 
     reply.code(201);
@@ -370,6 +417,8 @@ function toPayoutView(payout: {
   bankAccountMasked: string;
   utr?: string | null;
   failureReason?: string | null;
+  reviewNote?: string | null;
+  reviewedAt?: Date | null;
   createdAt: Date;
 }) {
   const gross = payout.grossCoins || payout.coins;
@@ -385,7 +434,45 @@ function toPayoutView(payout: {
     bankAccountMasked: payout.bankAccountMasked,
     utr: payout.utr ?? null,
     failureReason: payout.failureReason ?? null,
+    reviewNote: payout.reviewNote ?? null,
+    reviewedAt: payout.reviewedAt?.toISOString() ?? null,
     createdAt: payout.createdAt.toISOString(),
+  };
+}
+
+function toEarningView(row: {
+  id: string;
+  source: string;
+  storyId: string | null;
+  chapterId: string | null;
+  grossCoins: number;
+  gatewayFeeCoins: number;
+  shareBps: number;
+  authorCoins: number;
+  platformCoins: number;
+  refundCoins: number;
+  netCoins: number;
+  status: string;
+  createdAt: Date;
+  approvedAt: Date | null;
+  paidAt: Date | null;
+}) {
+  return {
+    id: row.id,
+    source: row.source as 'UNLOCK' | 'GIFT' | 'AD',
+    storyId: row.storyId,
+    chapterId: row.chapterId,
+    grossCoins: row.grossCoins,
+    gatewayFeeCoins: row.gatewayFeeCoins,
+    shareBps: row.shareBps,
+    authorCoins: row.authorCoins,
+    platformCoins: row.platformCoins,
+    refundCoins: row.refundCoins,
+    netCoins: row.netCoins,
+    status: row.status as 'PENDING' | 'APPROVED' | 'PAID',
+    createdAt: row.createdAt.toISOString(),
+    approvedAt: row.approvedAt?.toISOString() ?? null,
+    paidAt: row.paidAt?.toISOString() ?? null,
   };
 }
 

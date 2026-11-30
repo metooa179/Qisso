@@ -11,7 +11,7 @@ import { audit, requireCapability } from '../lib/admin.js';
 import { prisma } from '../lib/db.js';
 import { notFound } from '../lib/errors.js';
 import { parse } from '../lib/http.js';
-import { sendPush } from '../services/push.js';
+import { announceToUsers } from '../services/notify.js';
 
 interface SegmentFilter {
   where: Record<string, unknown>;
@@ -143,6 +143,16 @@ export async function adminContentRoutes(app: FastifyInstance): Promise<void> {
     return { id: updated.id, sponsored: updated.sponsored, sponsorName: updated.sponsorName };
   });
 
+  /** How many people a segment reaches before anything is sent. */
+  app.get('/admin/broadcast/preview', async (req) => {
+    await requireCapability(app, req, 'CONTENT');
+    const query = req.query as { segment?: string };
+    const filter = segmentFilter(query.segment ?? 'all');
+    if (!filter) throw notFound('Unknown segment');
+    const recipients = await prisma.user.count({ where: filter.where });
+    return { segment: query.segment ?? 'all', recipients };
+  });
+
   /** Announcement to a segment: one inbox row per recipient, one push per device. */
   app.post('/admin/broadcast', async (req) => {
     const auth = await requireCapability(app, req, 'CONTENT');
@@ -163,25 +173,17 @@ export async function adminContentRoutes(app: FastifyInstance): Promise<void> {
           href: input.href ?? null,
           segment: input.segment,
           recipients: 0,
+          pushed: 0,
         },
       });
       return { id: empty.id, recipients: 0, pushed: 0 };
     }
 
     const ids = recipients.map((row) => row.id);
-    await prisma.notification.createMany({
-      data: ids.map((userId) => ({
-        userId,
-        type: 'SYSTEM' as const,
-        title: input.title,
-        body: input.body,
-        href: input.href ?? null,
-      })),
-    });
-    const push = await sendPush(ids, {
+    const sent = await announceToUsers(ids, {
       title: input.title,
       body: input.body,
-      data: input.href ? { href: input.href } : {},
+      href: input.href ?? null,
     });
 
     const broadcast = await prisma.broadcast.create({
@@ -191,14 +193,16 @@ export async function adminContentRoutes(app: FastifyInstance): Promise<void> {
         body: input.body,
         href: input.href ?? null,
         segment: input.segment,
-        recipients: ids.length,
+        recipients: sent.delivered,
+        pushed: sent.pushed,
       },
     });
     await audit(auth.id, 'BROADCAST_SENT', 'BROADCAST', broadcast.id, {
       segment: input.segment,
-      recipients: ids.length,
+      recipients: sent.delivered,
+      pushed: sent.pushed,
     });
-    return { id: broadcast.id, recipients: ids.length, pushed: push.sent };
+    return { id: broadcast.id, recipients: sent.delivered, pushed: sent.pushed };
   });
 
   app.get('/admin/broadcasts', async (req) => {
@@ -218,6 +222,7 @@ export async function adminContentRoutes(app: FastifyInstance): Promise<void> {
       href: row.href,
       segment: row.segment,
       recipients: row.recipients,
+      pushed: row.pushed,
       createdAt: row.createdAt.toISOString(),
       actor: actorById.get(row.actorId) ?? null,
     }));

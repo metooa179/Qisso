@@ -162,6 +162,8 @@ function postToView(
       id: comment.id,
       body: comment.body,
       createdAt: comment.createdAt.toISOString(),
+      parentId: comment.parentId ?? null,
+      replyTo: null,
       author: {
         id: comment.user.id,
         displayName: comment.user.displayName,

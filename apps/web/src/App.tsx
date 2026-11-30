@@ -22,11 +22,17 @@ const Feed = lazy(() => import('./pages/Feed').then((m) => ({ default: m.Feed })
 const Legal = lazy(() => import('./pages/Legal').then((m) => ({ default: m.Legal })));
 const History = lazy(() => import('./pages/History').then((m) => ({ default: m.History })));
 const Library = lazy(() => import('./pages/Library').then((m) => ({ default: m.Library })));
+const ReadingListDetail = lazy(() =>
+  import('./pages/ReadingListDetail').then((m) => ({ default: m.ReadingListDetail })),
+);
 const Membership = lazy(() =>
   import('./pages/Membership').then((m) => ({ default: m.Membership })),
 );
 const Notifications = lazy(() =>
   import('./pages/Notifications').then((m) => ({ default: m.Notifications })),
+);
+const NotificationSettings = lazy(() =>
+  import('./pages/NotificationSettings').then((m) => ({ default: m.NotificationSettings })),
 );
 const Profile = lazy(() => import('./pages/Profile').then((m) => ({ default: m.Profile })));
 const EditProfile = lazy(() =>
@@ -43,6 +49,7 @@ const ChapterEditor = lazy(() =>
 );
 const StoryPage = lazy(() => import('./pages/StoryPage').then((m) => ({ default: m.StoryPage })));
 const Wallet = lazy(() => import('./pages/Wallet').then((m) => ({ default: m.Wallet })));
+const GroupJoin = lazy(() => import('./pages/GroupJoin').then((m) => ({ default: m.GroupJoin })));
 const WriterDashboard = lazy(() =>
   import('./pages/WriterDashboard').then((m) => ({ default: m.WriterDashboard })),
 );
@@ -82,10 +89,13 @@ export function App() {
         <Route path="/author/:id" element={<AuthorProfile />} />
         <Route path="/feed" element={<Feed />} />
         <Route path="/chat/:roomId" element={<Chat />} />
+        <Route path="/chat/join/:code" element={<GroupJoin />} />
         <Route path="/calls" element={<Calls />} />
         <Route path="/membership" element={<Membership />} />
         <Route path="/notifications" element={<Notifications />} />
+        <Route path="/notifications/settings" element={<NotificationSettings />} />
         <Route path="/library" element={<Library />} />
+        <Route path="/library/list/:id" element={<ReadingListDetail />} />
         <Route path="/history" element={<History />} />
         <Route path="/wallet" element={<Wallet />} />
         <Route path="/coins" element={<Coins />} />

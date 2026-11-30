@@ -1,4 +1,5 @@
-import type { Chapter, Membership, Story, User } from '@prisma/client';
+import type { Chapter, CoinTransaction, Membership, Story, User } from '@prisma/client';
+import { COIN_EXPIRY_POLICY, type CoinTransactionView, type CoinTxType } from '@qisso/shared';
 import { isFreeTierChapter } from '../services/chapterAccess.js';
 
 export interface PublicUserView {
@@ -149,5 +150,27 @@ export function toWalletView(wallet: {
     lifetimeSpent: wallet.lifetimeSpent,
     lifetimeEarned: wallet.lifetimeEarned,
     pendingPayoutCoins,
+    // The declared policy travels with the balance so every client says the same thing.
+    expiryPolicy: { ...COIN_EXPIRY_POLICY },
+  };
+}
+
+/** One ledger row as every client reads it (PRD §15). */
+export function toTransactionView(row: CoinTransaction): CoinTransactionView {
+  return {
+    id: row.id,
+    type: row.type as CoinTxType,
+    delta: row.delta,
+    balanceAfter: row.balanceAfter,
+    reference: row.reference,
+    createdAt: row.createdAt.toISOString(),
+    review:
+      row.reviewedAt && row.reviewVerdict
+        ? {
+            verdict: row.reviewVerdict as 'OK' | 'SUSPICIOUS',
+            note: row.reviewNote,
+            at: row.reviewedAt.toISOString(),
+          }
+        : null,
   };
 }

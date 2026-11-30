@@ -96,7 +96,8 @@ npm run build:desktop              # web build + electron-builder installers
 | Wallet, coin packs | Razorpay | Play Billing | App Store IAP | Razorpay |
 | Writer KYC and withdrawal requests | yes | yes | yes | yes |
 | Ads (banner, native, interstitial, rewarded, app-open) | AdSense / house | AdMob | AdMob | house |
-| Push notifications | — | yes | yes | — |
+| Notifications: in-app inbox, per-category switches | yes | yes | yes | yes |
+| Push notifications | browser (Notification API) | yes | yes | dock badge + browser toast |
 | Offline library and reading progress | localStorage | AsyncStorage + SecureStore | AsyncStorage + SecureStore | localStorage |
 
 House ads (`apps/mobile/src/ads.tsx`, `apps/web/src/components/AdSlot.tsx`) fill any placement that
@@ -134,6 +135,11 @@ The apps therefore buy through the store and the server verifies the receipt:
 `providerOrderId` is unique, so a retried request or a replayed receipt returns the first order
 (`status: "already_paid"`) instead of crediting twice. A receipt presented by a different account is
 refused with `403 receipt_reused`.
+
+The coins screen also shows the buyer's payment history (`GET /payments/orders`) with the status of
+each order, and a paid order can be sent for refund from the same row inside the 7-day window. A
+release build never falls back to the gateway: only `__DEV__` builds use the simulated capture when
+store billing is unconfigured, because Play and the App Store would reject a shipped build that did.
 
 ### Server environment
 
