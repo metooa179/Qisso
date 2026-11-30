@@ -104,17 +104,21 @@ export async function realtimeRoutes(app: FastifyInstance): Promise<void> {
       }
     });
 
-    socket.on('close', () => {
+    // `error` does not always bring a `close` with it, and a peer that still
+    // shows as online after a dead socket is worse than a late one. One guarded
+    // teardown serves both.
+    let detached = false;
+    const teardown = () => {
+      if (detached) return;
+      detached = true;
       clearInterval(heartbeat);
       detach();
       if (!realtime.isOnline(payload.id)) {
         realtime.broadcast(peers, { type: 'presence', userId: payload.id, online: false });
       }
-    });
+    };
 
-    socket.on('error', () => {
-      clearInterval(heartbeat);
-      detach();
-    });
+    socket.on('close', teardown);
+    socket.on('error', teardown);
   });
 }

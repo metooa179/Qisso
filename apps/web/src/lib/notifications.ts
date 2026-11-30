@@ -101,7 +101,10 @@ export function useNotificationCenter(): NotificationCenterValue {
   }, [refresh]);
 
   useEffect(() => {
-    return realtime.on('notification.new', () => {
+    // A reconnect can drop a frame; the badge re-reads the count on `ready` so a
+    // missed notification never leaves a stale number on screen.
+    const offReady = realtime.on('ready', refresh);
+    const offNew = realtime.on('notification.new', () => {
       refresh();
       void api
         .notifications()
@@ -116,6 +119,10 @@ export function useNotificationCenter(): NotificationCenterValue {
         })
         .catch(() => undefined);
     });
+    return () => {
+      offReady();
+      offNew();
+    };
   }, [realtime, refresh, locale]);
 
   return { unread, refresh };

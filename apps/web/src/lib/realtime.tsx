@@ -40,11 +40,22 @@ function socketUrl(ticket: string): string {
 
 const BACKOFF_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
 
+/**
+ * A server restart drops every socket at once; without jitter they all come back
+ * on the same millisecond and the queue that greets them is the outage's sequel.
+ */
+function backoffDelay(attempt: number): number {
+  const base = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)]!;
+  return base * (0.7 + Math.random() * 0.6);
+}
+
 export function RealtimeProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const [status, setStatus] = useState<RealtimeStatus>('offline');
   const [presence, setPresence] = useState<Record<string, boolean>>({});
   const handlers = useRef(new Map<string, Set<Handler>>());
+  /** Ids the UI has asked about, so presence can be re-asked after a gap. */
+  const watched = useRef(new Set<string>());
   const socket = useRef<WebSocket | null>(null);
   const attempt = useRef(0);
   const timer = useRef<number | null>(null);
@@ -54,6 +65,13 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     if (event.type === 'presence' && typeof event.userId === 'string') {
       const online = Boolean(event.online);
       setPresence((current) => ({ ...current, [event.userId as string]: online }));
+    }
+    if (event.type === 'ready' && watched.current.size > 0) {
+      const ids = [...watched.current].slice(0, 50);
+      void api
+        .presence(ids)
+        .then((result) => setPresence((current) => ({ ...current, ...result })))
+        .catch(() => undefined);
     }
     for (const handler of handlers.current.get(event.type) ?? []) handler(event);
   }, []);
@@ -88,16 +106,14 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
           socket.current = null;
           if (closed.current) return;
           setStatus('offline');
-          const wait = BACKOFF_MS[Math.min(attempt.current, BACKOFF_MS.length - 1)]!;
           attempt.current += 1;
-          timer.current = window.setTimeout(() => void connect(), wait);
+          timer.current = window.setTimeout(() => void connect(), backoffDelay(attempt.current));
         };
         ws.onerror = () => ws.close();
       } catch {
         setStatus('offline');
-        const wait = BACKOFF_MS[Math.min(attempt.current, BACKOFF_MS.length - 1)]!;
         attempt.current += 1;
-        timer.current = window.setTimeout(() => void connect(), wait);
+        timer.current = window.setTimeout(() => void connect(), backoffDelay(attempt.current));
       }
     };
 
@@ -132,6 +148,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   const refreshPresence = useCallback((ids: string[]) => {
     const wanted = ids.filter(Boolean).slice(0, 50);
     if (wanted.length === 0) return;
+    wanted.forEach((id) => watched.current.add(id));
     void api
       .presence(wanted)
       .then((result) => setPresence((current) => ({ ...current, ...result })))
