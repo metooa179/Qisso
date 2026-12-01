@@ -28,14 +28,16 @@ jobs:
       - name: Build shared package
         run: npm run build -w @qisso/shared
 
+      # Every row type the API imports comes from the generated client, so it has
+      # to exist before any workspace is typechecked — a clean checkout has none.
+      - name: Generate Prisma client
+        run: npx prisma generate --schema apps/api/prisma/schema.prisma
+
       - name: Typecheck all workspaces
         run: npm run typecheck
 
       - name: Lint
         run: npm run lint
-
-      - name: Generate Prisma client
-        run: npx prisma generate --schema apps/api/prisma/schema.prisma
 
       - name: API tests with coverage
         run: npm run test:coverage -w @qisso/api
