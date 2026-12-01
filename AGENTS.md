@@ -744,6 +744,21 @@ the payload shape.
   `chapter.index === story.chapterCount && percent === 100`.
 - Tests: `apps/api/test/home.test.ts`; `resetDb()` clears `homePreference` too.
 
+## Reader dashboard (§55)
+
+- `GET /me/dashboard` (`apps/api/src/modules/dashboard/`) returns eleven sections in one call. The
+  section ids in `READER_DASHBOARD_SECTIONS` are also the response keys and the `?sections=` values,
+  so a new section means: id in the constant, field on `ReaderDashboard`, a builder in `service.ts`,
+  then the card on web (`pages/ReaderDashboard.tsx`, route `/me`) and mobile (`app/dashboard.tsx`).
+- Each section keeps the row shape of the endpoint that owns it (`library` rows are `/me/library`
+  rows, `coins` rows are ledger rows), so "see all" is a link and never a second mapping. Row counts
+  come from `READER_DASHBOARD_LIMITS`; `?limit=` overrides them up to 20.
+- Only readable stories appear anywhere in the payload — `STORY_READABLE_STATUS`, never
+  `status: 'PUBLISHED'`, or a story on hold vanishes from a reader's own library.
+- Favourites are the reader's likes (there is no separate favourites table), and the recommendation
+  section reuses `recommendations()`, which already drops stories the reader has started.
+- Tests: `apps/api/test/reader-dashboard.test.ts`.
+
 ## Story details page and status lifecycle (§11)
 
 - A story has one status, and the three lists in `packages/shared/src/constants.ts` decide who may

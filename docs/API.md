@@ -172,6 +172,21 @@ say "3 new chapters" without opening the story. A story the reader never opened 
 `lastChapter: null` and `newChapters: 0` — the list is a shelf, not a progress record. Draft
 stories cannot be added, and a list holds up to `READING_LIST_LIMITS.items` (200) stories.
 
+## Reader dashboard (§55)
+
+| Method | Path | Auth | Notes |
+| --- | --- | --- | --- |
+| GET | `/me/dashboard?sections=&limit=` | user | The reader's own screen in one call: `continueReading`, `library`, `favorites`, `history`, `purchasedChapters`, `wallet`, `coins`, `subscription`, `notifications`, `followingWriters`, `recommendedStories` |
+
+`sections` is a comma-separated subset of `READER_DASHBOARD_SECTIONS` (the ids are the response
+keys); a name outside the list answers `400`. Sections that were not asked for come back empty and
+are named in `omitted`, so a client can tell "no data" from "not requested" without guessing.
+`limit` overrides the per-section row count, capped at 20 by `READER_DASHBOARD_LIMITS`. Every
+section keeps the shape of the endpoint that owns it — `library` rows are `/me/library` rows,
+`coins` rows are wallet ledger rows — so "see all" is a link and not a second mapping. `count` on a
+section is the total, not the number of rows returned. `favorites` is the reader's likes (PRD §5),
+and `recommendedStories` reuses the ranked rails, which already drop stories the reader has started.
+
 ## Notifications (§26)
 
 | Method | Path | Auth | Notes |

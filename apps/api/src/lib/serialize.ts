@@ -1,5 +1,10 @@
 import type { Chapter, CoinTransaction, Membership, Story, User } from '@prisma/client';
-import { COIN_EXPIRY_POLICY, type CoinTransactionView, type CoinTxType } from '@qisso/shared';
+import {
+  COIN_EXPIRY_POLICY,
+  type CoinTransactionView,
+  type CoinTxType,
+  type StorySummary,
+} from '@qisso/shared';
 import { isFreeTierChapter } from '../modules/chapters/chapterAccess.js';
 
 export interface PublicUserView {
@@ -80,21 +85,21 @@ export function toStorySummary(
     categories?: { slug: string }[];
     tags?: { tag: string }[];
   },
-) {
+): StorySummary {
   return {
     id: story.id,
     slug: story.slug,
     title: story.title,
     description: story.description,
-    language: story.language,
-    category: story.category,
+    language: story.language as StorySummary['language'],
+    category: story.category as StorySummary['category'],
     // Stories filed before the shelf catalogue only carry their primary one.
-    categories: story.categories?.length
+    categories: (story.categories?.length
       ? story.categories.map((row) => row.slug)
-      : [story.category],
+      : [story.category]) as StorySummary['categories'],
     tags: (story.tags ?? []).map((row) => row.tag),
     coverUrl: story.coverUrl,
-    status: story.status,
+    status: story.status as StorySummary['status'],
     chapterCount: story.chapterCount,
     freeChapterCount: story.freeChapterCount,
     // Premium is a derived fact: paid chapters make a story a premium story.

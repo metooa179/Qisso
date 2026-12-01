@@ -1,5 +1,5 @@
-import { MEMBERSHIP_PLANS, type TickTier } from '@qisso/shared';
-import type { PaymentOrder } from '@prisma/client';
+import { MEMBERSHIP_PLANS, type MembershipView, type TickTier } from '@qisso/shared';
+import type { Membership, PaymentOrder } from '@prisma/client';
 import { prisma, type Tx } from '../../lib/db.js';
 import { creditCoins } from '../coins/service.js';
 
@@ -11,6 +11,37 @@ import { creditCoins } from '../coins/service.js';
 export const MEMBERSHIP_PACK_PREFIX = 'membership:';
 
 export type MembershipPlan = (typeof MEMBERSHIP_PLANS)[number];
+
+/** The membership row as every client draws it, expired rows included. */
+export function membershipViewOf(row: Membership | null): MembershipView {
+  if (!row) {
+    return {
+      tier: null,
+      status: null,
+      startedAt: null,
+      expiresAt: null,
+      priceInPaise: null,
+      daysRemaining: null,
+    };
+  }
+  const daysRemaining = Math.max(
+    0,
+    Math.ceil((row.expiresAt.getTime() - Date.now()) / (24 * 60 * 60 * 1000)),
+  );
+  const expired = row.expiresAt.getTime() <= Date.now();
+  return {
+    tier: row.tier as TickTier,
+    status: expired ? ('CANCELLED' as const) : (row.status as 'ACTIVE' | 'CANCELLED'),
+    startedAt: row.startedAt.toISOString(),
+    expiresAt: row.expiresAt.toISOString(),
+    priceInPaise: row.priceInPaise,
+    daysRemaining: expired ? 0 : daysRemaining,
+  };
+}
+
+export async function membershipView(userId: string): Promise<MembershipView> {
+  return membershipViewOf(await prisma.membership.findUnique({ where: { userId } }));
+}
 
 export function planForTier(tier: TickTier): MembershipPlan | null {
   return MEMBERSHIP_PLANS.find((plan) => plan.tier === tier) ?? null;

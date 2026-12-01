@@ -9,6 +9,7 @@ import { readingListRoutes } from './library/controller.js';
 import { searchRoutes } from './search/controller.js';
 import { recommendationRoutes } from './recommendations/controller.js';
 import { readingRoutes } from './reading/controller.js';
+import { readerDashboardRoutes } from './dashboard/controller.js';
 import { engagementRoutes } from './social/controller.js';
 import { commentRoutes } from './comments/controller.js';
 import { coinRoutes } from './coins/controller.js';
@@ -64,6 +65,7 @@ export const modules: readonly ModuleEntry[] = [
   { name: 'chapters', plugin: chapterRoutes },
   { name: 'writer-studio', plugin: writerStudioRoutes },
   { name: 'reading', plugin: readingRoutes },
+  { name: 'dashboard', plugin: readerDashboardRoutes },
   { name: 'library', plugin: readingListRoutes },
   { name: 'search', plugin: searchRoutes },
   { name: 'recommendations', plugin: recommendationRoutes },

@@ -1027,6 +1027,41 @@ export const SEARCH_TRENDING_WINDOWS = { day: 1, week: 7, month: 30 } as const;
 export type SearchTrendingWindow = keyof typeof SEARCH_TRENDING_WINDOWS;
 
 /**
+ * PRD §55 reader dashboard sections, in the order the screen draws them. The id
+ * doubles as the response key, so a client can ask for a subset with
+ * `GET /me/dashboard?sections=wallet,coins` and a slow section never blocks the
+ * rest of the screen.
+ */
+export const READER_DASHBOARD_SECTIONS = [
+  'continueReading',
+  'library',
+  'favorites',
+  'history',
+  'purchasedChapters',
+  'wallet',
+  'coins',
+  'subscription',
+  'notifications',
+  'followingWriters',
+  'recommendedStories',
+] as const;
+
+export type ReaderDashboardSectionKey = (typeof READER_DASHBOARD_SECTIONS)[number];
+
+/** How many rows each section hands a first paint; the full list has its own screen. */
+export const READER_DASHBOARD_LIMITS = {
+  continueReading: 6,
+  library: 6,
+  favorites: 6,
+  history: 5,
+  purchasedChapters: 5,
+  coins: 5,
+  notifications: 5,
+  followingWriters: 6,
+  recommendedStories: 8,
+} as const;
+
+/**
  * PRD §29 recommendation rails, in the order the screen draws them. The id is
  * what the admin rule row stores, so a rail switched off disappears server-side
  * rather than being hidden by each client.

@@ -149,6 +149,11 @@ export default function ProfileScreen() {
       <View style={styles.menu}>
         {[
           {
+            label: t('readerDashboard'),
+            value: '',
+            go: () => router.push('/dashboard'),
+          },
+          {
             label: t('myEarnings'),
             value: coinRupees(profile?.lifetimeEarned ?? 0),
             go: () => router.push('/wallet'),

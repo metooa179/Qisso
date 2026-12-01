@@ -186,6 +186,19 @@ being opened.
 - **Limits** live in `READING_LIST_LIMITS`: 40 lists, 200 stories per list, 60-character name,
   200-character description. Draft stories cannot be added.
 
+## Reader dashboard (§55)
+
+One screen, one request: `GET /me/dashboard` returns the eleven sections the reader dashboard
+needs — continue reading, library, favourites, history, purchased chapters, wallet, coins,
+subscription, notifications, following writers and recommendations. Each section is built by the
+service that owns it, in parallel, and keeps that endpoint's row shape, so a "see all" link goes to
+the screen that already exists rather than to a second copy of the query. `?sections=` narrows the
+work to what a small screen draws, and the answer names the rest in `omitted`.
+
+Web (`/me`, in the top nav) and mobile (`/dashboard`, from the profile menu) draw the same payload;
+the desktop app is the web build, so it inherits the screen. Favourites are the reader's likes, and
+the recommendation section reads the ranked rails, which already exclude stories in progress.
+
 ## Notifications (§26)
 
 One table, one writer, one switch per category. `notify()` is the only function that creates a

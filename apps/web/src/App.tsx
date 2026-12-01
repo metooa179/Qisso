@@ -52,6 +52,10 @@ const ChapterEditor = lazy(() =>
 const StoryPage = lazy(() => import('./pages/StoryPage').then((m) => ({ default: m.StoryPage })));
 const Wallet = lazy(() => import('./pages/Wallet').then((m) => ({ default: m.Wallet })));
 const GroupJoin = lazy(() => import('./pages/GroupJoin').then((m) => ({ default: m.GroupJoin })));
+const ReaderDashboard = lazy(() =>
+  import('./pages/ReaderDashboard').then((m) => ({ default: m.ReaderDashboard })),
+);
+
 const WriterDashboard = lazy(() =>
   import('./pages/WriterDashboard').then((m) => ({ default: m.WriterDashboard })),
 );
@@ -104,6 +108,7 @@ export function App() {
         <Route path="/history" element={<History />} />
         <Route path="/wallet" element={<Wallet />} />
         <Route path="/coins" element={<Coins />} />
+        <Route path="/me" element={<ReaderDashboard />} />
         <Route path="/write" element={<WriterDashboard />} />
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/write/:storyId" element={<StoryEditor />} />

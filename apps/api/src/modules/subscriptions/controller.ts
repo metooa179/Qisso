@@ -1,50 +1,26 @@
 import { MEMBERSHIP_PLANS, membershipSchema, membershipOrderSchema, type TickTier } from '@qisso/shared';
 import type { FastifyInstance } from 'fastify';
-import type { Membership } from '@prisma/client';
 import { config } from '../../config.js';
 import { prisma } from '../../lib/db.js';
 import { badRequest, forbidden, notFound, paymentRequired } from '../../lib/errors.js';
 import { requireFeature } from '../../lib/features.js';
 import { parse } from '../../lib/http.js';
-import { activatePaidOrder, membershipPackId, planForTier, type MembershipPlan } from './service.js';
+import {
+  activatePaidOrder,
+  membershipPackId,
+  membershipView,
+  membershipViewOf,
+  planForTier,
+  type MembershipPlan,
+} from './service.js';
 import { notify } from '../notifications/service.js';
 import { fulfillPaymentOrder } from '../payments/orderFulfillment.js';
 import { createProviderOrder } from '../payments/razorpay.js';
-
-function toView(row: Membership | null) {
-  if (!row) {
-    return {
-      tier: null,
-      status: null,
-      startedAt: null,
-      expiresAt: null,
-      priceInPaise: null,
-      daysRemaining: null,
-    };
-  }
-  const daysRemaining = Math.max(
-    0,
-    Math.ceil((row.expiresAt.getTime() - Date.now()) / (24 * 60 * 60 * 1000)),
-  );
-  const expired = row.expiresAt.getTime() <= Date.now();
-  return {
-    tier: row.tier as TickTier,
-    status: expired ? ('CANCELLED' as const) : (row.status as 'ACTIVE' | 'CANCELLED'),
-    startedAt: row.startedAt.toISOString(),
-    expiresAt: row.expiresAt.toISOString(),
-    priceInPaise: row.priceInPaise,
-    daysRemaining: expired ? 0 : daysRemaining,
-  };
-}
 
 function requirePlan(tier: TickTier): MembershipPlan {
   const plan = planForTier(tier);
   if (!plan) throw badRequest('unknown_plan', 'Unknown membership plan');
   return plan;
-}
-
-async function currentView(userId: string) {
-  return toView(await prisma.membership.findUnique({ where: { userId } }));
 }
 
 async function openOrder(userId: string, plan: MembershipPlan) {
@@ -80,7 +56,7 @@ export async function membershipRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/membership', async (req) => {
     const viewer = await app.authenticate(req);
-    return currentView(viewer.id);
+    return membershipView(viewer.id);
   });
 
   /**
@@ -128,7 +104,7 @@ export async function membershipRoutes(app: FastifyInstance): Promise<void> {
 
       if (order.status === 'CONSUMED') {
         reply.code(200);
-        return currentView(viewer.id);
+        return membershipView(viewer.id);
       }
       if (order.status !== 'PAID') {
         throw paymentRequired('payment_pending', 'This order has not been paid yet');
@@ -136,7 +112,7 @@ export async function membershipRoutes(app: FastifyInstance): Promise<void> {
 
       await activatePaidOrder(order);
       reply.code(200);
-      return currentView(viewer.id);
+      return membershipView(viewer.id);
     }
 
     if (!config.allowDevPayments) {
@@ -153,7 +129,7 @@ export async function membershipRoutes(app: FastifyInstance): Promise<void> {
     await fulfillPaymentOrder(order.id, `dev_${order.id}`);
 
     reply.code(before ? 200 : 201);
-    return currentView(viewer.id);
+    return membershipView(viewer.id);
   });
 
   app.delete('/membership', async (req) => {
@@ -177,6 +153,6 @@ export async function membershipRoutes(app: FastifyInstance): Promise<void> {
       bodyParams: { date: updated.expiresAt.toISOString().slice(0, 10) },
       href: '/membership',
     });
-    return toView(updated);
+    return membershipViewOf(updated);
   });
 }

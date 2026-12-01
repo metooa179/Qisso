@@ -6,6 +6,7 @@ import {
   READING_LIST_LIMITS,
   CATEGORY_GROUP_SLUGS,
   COIN_TX_TYPES,
+  READER_DASHBOARD_SECTIONS,
   BOT_LOCALES,
   SYSTEM_LOCALES,
   MESSAGE_PRIVACY,
@@ -951,6 +952,27 @@ export const searchSynonymSchema = z.object({
 export const searchSynonymUpdateSchema = searchSynonymSchema.partial();
 
 /* ---------------------------------------------------- Recommendations §29 */
+
+/** `GET /me/dashboard?sections=wallet,coins` — omit the parameter for all of them. */
+export const readerDashboardQuerySchema = z.object({
+  sections: z
+    .string()
+    .trim()
+    .max(300)
+    .refine(
+      (value) =>
+        value === undefined ||
+        value
+          .split(',')
+          .map((part) => part.trim())
+          .filter(Boolean)
+          .every((part) => (READER_DASHBOARD_SECTIONS as readonly string[]).includes(part)),
+      { message: 'unknown_section' },
+    )
+    .optional(),
+  /** Rows per section, so a tablet can ask for more without a new endpoint. */
+  limit: z.coerce.number().int().min(1).max(20).optional(),
+});
 
 export const recommendationQuerySchema = z.object({
   limit: z.coerce

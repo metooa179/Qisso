@@ -21,6 +21,7 @@ interface NavItem {
 const NAV: NavItem[] = [
   { to: '/', label: 'home', icon: 'home', end: true },
   { to: '/for-you', label: 'forYou', icon: 'spark' },
+  { to: '/me', label: 'readerDashboard', icon: 'monitor' },
   { to: '/library', label: 'library', icon: 'book' },
   { to: '/write', label: 'write', icon: 'pen' },
   { to: '/feed', label: 'updates', icon: 'bell' },

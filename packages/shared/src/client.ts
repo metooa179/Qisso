@@ -4,6 +4,7 @@ import type {
   BookmarkView,
   ChapterFeedbackState,
   LibraryItemView,
+  ReaderDashboard,
   ReadingHistoryEntry,
   ReadingListView,
   SearchCategoryHit,
@@ -131,6 +132,7 @@ import type {
   ChapterFeedbackKind,
   HomeSectionId,
   PaymentOrderStatus,
+  ReaderDashboardSectionKey,
   RecommendationRailId,
   RecommendationRuleValues,
   ReportReason,
@@ -921,6 +923,18 @@ export class QissoClient {
     return this.request<PaymentHistoryRow>('POST', `/payments/orders/${orderId}/refund`, {
       reason,
     });
+  }
+
+  /**
+   * PRD §55: the whole reader dashboard in one request. Pass `sections` to build
+   * only part of it; the rest comes back empty and is named in `omitted`.
+   */
+  readerDashboard(options: { sections?: ReaderDashboardSectionKey[]; limit?: number } = {}) {
+    const query = new URLSearchParams();
+    if (options.sections?.length) query.set('sections', options.sections.join(','));
+    if (options.limit) query.set('limit', String(options.limit));
+    const suffix = query.toString();
+    return this.request<ReaderDashboard>('GET', `/me/dashboard${suffix ? `?${suffix}` : ''}`);
   }
 
   /** Continue reading: resume point, progress and how much is new since then. */

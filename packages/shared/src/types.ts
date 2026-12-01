@@ -16,6 +16,7 @@ import type {
   PaymentProvider,
   ProfileVisibility,
   RefundRequestStatus,
+  ReaderDashboardSectionKey,
   RecommendationRailId,
   RecommendationReason,
   RecommendationRuleValues,
@@ -398,6 +399,75 @@ export interface ReadingHistoryEntry {
   chapterTitle: string;
   percent: number;
   readAt: string;
+}
+
+/* ------------------------------------------------------ Reader dashboard §55 */
+
+/**
+ * One dashboard section: the rows a first paint needs plus how many rows exist,
+ * so the card can say "12 more" without a second request. `items` is capped by
+ * READER_DASHBOARD_LIMITS; the full list lives on its own screen.
+ */
+export interface DashboardSection<T> {
+  count: number;
+  items: T[];
+}
+
+/** A story the reader liked. Liking is the favourite gesture in this product. */
+export interface FavoriteStoryView extends StorySummary {
+  favoritedAt: string;
+}
+
+/** A premium chapter this reader paid coins for (PRD §55 "Purchased Chapters"). */
+export interface PurchasedChapterView {
+  chapterId: string;
+  storyId: string;
+  storySlug: string;
+  storyTitle: string;
+  chapterIndex: number;
+  chapterTitle: string;
+  coinsSpent: number;
+  unlockedAt: string;
+}
+
+/** A writer the reader follows, with the newest thing they published. */
+export interface FollowingWriterCard {
+  id: string;
+  displayName: string;
+  username: string | null;
+  avatarUrl: string | null;
+  verified: boolean;
+  stories: number;
+  latestChapter: {
+    storyId: string;
+    storySlug: string;
+    storyTitle: string;
+    index: number;
+    title: string;
+    publishedAt: string | null;
+  } | null;
+}
+
+/**
+ * `GET /me/dashboard` — every section of the reader's own screen in one round
+ * trip. Each section mirrors the endpoint that owns it, so a client that has the
+ * dashboard already knows where "see all" goes.
+ */
+export interface ReaderDashboard {
+  continueReading: LibraryItemView[];
+  library: DashboardSection<StorySummary>;
+  favorites: DashboardSection<FavoriteStoryView>;
+  history: DashboardSection<ReadingHistoryEntry>;
+  purchasedChapters: DashboardSection<PurchasedChapterView> & { coinsSpent: number };
+  wallet: WalletSnapshot;
+  coins: DashboardSection<CoinTransactionView>;
+  subscription: MembershipView;
+  notifications: DashboardSection<NotificationView> & { unread: number };
+  followingWriters: DashboardSection<FollowingWriterCard>;
+  recommendedStories: RecommendedStory[];
+  /** Sections the caller asked for but the server did not build. */
+  omitted: ReaderDashboardSectionKey[];
+  generatedAt: string;
 }
 
 export interface ChapterFeedbackView {
