@@ -49,9 +49,14 @@ const provider = url.startsWith('file:') ? 'sqlite' : 'postgresql';
 /** The same models, retargeted at this database. */
 function schemaFor(target) {
   const source = readFileSync(SCHEMA, 'utf8');
-  const retargeted = source.replace(/provider\s*=\s*"sqlite"/, `provider = "${target}"`);
-  if (retargeted === source && target !== 'sqlite') {
-    console.error(`migrate: ${SCHEMA} no longer declares provider = "sqlite"`);
+  const retargeted = source
+    .replace(/provider\s*=\s*"sqlite"/, `provider = "${target}"`)
+    .replace(/provider\s*=\s*"postgresql"/, `provider = "${target}"`);
+  // The container entrypoint flips the provider before this runs, so an already
+  // retargeted schema is the normal production case, not an error.
+  const declaresTarget = new RegExp(`provider\\s*=\\s*"${target}"`).test(source);
+  if (retargeted === source && !declaresTarget) {
+    console.error(`migrate: ${SCHEMA} declares neither provider = "sqlite" nor "${target}"`);
     process.exit(2);
   }
   const dir = mkdtempSync(join(tmpdir(), 'qisso-migrate-'));

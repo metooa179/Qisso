@@ -13,9 +13,11 @@ COPY apps/desktop/package.json apps/desktop/
 RUN npm ci --workspaces --include-workspace-root
 
 COPY . .
-RUN npm run build -w @qisso/shared \
-  && npm run build -w @qisso/api \
-  && npx prisma generate --schema apps/api/prisma/schema.prisma
+# The API imports its row types from the generated client, so it has to exist
+# before tsc runs — generate first, then build.
+RUN npx prisma generate --schema apps/api/prisma/schema.prisma \
+  && npm run build -w @qisso/shared \
+  && npm run build -w @qisso/api
 
 WORKDIR /app/apps/api
 ENV NODE_ENV=production
