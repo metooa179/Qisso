@@ -315,6 +315,21 @@ export default function ReaderScreen() {
     }
   }
 
+  /** The network's callback usually lands within a second; give it a few. */
+  async function unlockAfterAd(chapterId: string) {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        await api.unlockChapterWithAd(chapterId);
+        return;
+      } catch (err) {
+        const code = (err as { code?: string }).code;
+        if (code !== 'ad_verification_pending') throw err;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    }
+    throw new Error('ad_verification_pending');
+  }
+
   async function unlockWithAd() {
     if (!chapter) return;
     if (!user) {
@@ -329,9 +344,18 @@ export default function ReaderScreen() {
         Alert.alert(t('adUnlockFailed'), adReason(eligibility.reason, t));
         return;
       }
-      const completed = await rewarded.show();
+      // The claim is what AdMob echoes back in its signed callback; without it
+      // the reward cannot be tied to this reader and this chapter.
+      let ssv: { customData: string; userId: string } | undefined;
+      try {
+        const claim = await api.adRewardClaim(chapter.id);
+        ssv = { customData: claim.nonce, userId: user.id };
+      } catch {
+        ssv = undefined;
+      }
+      const completed = await rewarded.show(ssv);
       if (!completed) return;
-      await api.unlockChapterWithAd(chapter.id);
+      await unlockAfterAd(chapter.id);
       await load();
     } catch (err) {
       Alert.alert(t('adUnlockFailed'), errorMessage(err));
@@ -538,7 +562,7 @@ export default function ReaderScreen() {
               onPress={unlock}
               busy={busy}
             />
-            {chapter.unlockMethods.includes('AD') ? (
+            {chapter.unlockMethods.includes('AD') && rewarded.available ? (
               <Button
                 label={adBusy ? t('adPlaying') : t('unlockWithAd')}
                 variant="ghost"

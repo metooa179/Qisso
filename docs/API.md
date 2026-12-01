@@ -247,6 +247,32 @@ A row is written only when the reader's `inApp` switch for that category is on, 
 only when both the category's `push` switch and `pushEnabled` are on. `announceToUsers` honours the
 `announcement` category, so staff cannot override a mute.
 
+## Ads and rewarded unlocks (§31)
+
+| Method | Path | Auth | Notes |
+| --- | --- | --- | --- |
+| GET | `/ads/config` | — | Placements, formats, cadence and the rewarded daily cap |
+| GET | `/ads/reward-eligibility/:chapterId` | optional | `{ allowed, claimedToday, limitPerDay, reason }`; `reason` is `placement_disabled`, `writer_disabled`, `ad_free` or `daily_limit` |
+| POST | `/ads/reward/claim` | user | `{ chapterId }` → `{ claimId, nonce, expiresAt }`. Refused with the same reasons as eligibility, `403` |
+| GET | `/ads/ssv` | AdMob signature | The network's server-side verification callback. Signature-checked, claim-bound, replay-safe; a valid call is the only thing that writes the unlock |
+| POST | `/chapters/:id/unlock/ad` | user | Reads the verified unlock back. With `ADMOB_SSV_REQUIRED` on and no callback yet, answers `409 ad_verification_pending` |
+| GET | `/admin/ads` | staff (ADS) | Revenue, fill rate and per-placement numbers |
+| GET | `/admin/ads/revenue` | staff (ADS) | Imported network revenue by day |
+
+`GET /ads/ssv` is public by design — Google cannot send a bearer token — but it is not open: the
+signature covers every other parameter, the timestamp must be fresh, and a rejected call is a
+`AD_SSV_REJECTED` security event. Replaying a valid call returns `{ verified: true, granted: true,
+replay: true }` and grants nothing new.
+
+## Support bot (§26)
+
+| Method | Path | Auth | Notes |
+| --- | --- | --- | --- |
+| POST | `/support/chat` | optional | `{ message, locale }` → `{ intent, reply, actions, suggestions, escalate }`. Signed-in callers get the exchange saved; anonymous ones are answered and forgotten |
+| GET | `/support/faq` | — | Starter questions per topic |
+| GET | `/support/history?limit=` | user | The caller's saved turns, oldest first, capped at 200 |
+| DELETE | `/support/history` | user | `{ removed }`; clears only the caller's thread |
+
 ## Push infrastructure (§42)
 
 One rail per platform, chosen from the row that registered the device:

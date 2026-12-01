@@ -68,12 +68,15 @@ export function useAppOpenAd() {
  * House rewarded ad: the reader gives five seconds of attention and the server
  * decides whether that earns the chapter. Native builds use AdMob instead.
  */
+/**
+ * No ad network runs on web or desktop, so there is nothing to verify and
+ * nothing to grant: the rewarded option is hidden and the reader pays in coins,
+ * waits for the chapter to free up, or reads it in the native app.
+ */
 export function useRewardedAd() {
   return {
-    show: () =>
-      new Promise<boolean>((resolve) => {
-        setTimeout(() => resolve(true), 5000);
-      }),
+    available: false,
+    show: (_ssv?: { customData: string; userId: string }) => Promise.resolve(false),
   };
 }
 

@@ -2,7 +2,7 @@
   "name": "qisso",
   "version": "0.1.0",
   "private": true,
-  "description": "Qisso — a multi-language Indian storytelling platform (reader + writer + coins).",
+  "description": "Qisso \u2014 a multi-language Indian storytelling platform (reader + writer + coins).",
   "workspaces": [
     "packages/*",
     "apps/*"
@@ -24,7 +24,8 @@
     "db:seed": "npm run db:seed -w @qisso/api",
     "test": "npm run test -w @qisso/api",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "acceptance": "node scripts/acceptance.mjs"
   },
   "devDependencies": {
     "eslint": "^9.39.5",

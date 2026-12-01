@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BOT_LANGUAGES, type BotLocale, type SupportAction, type SupportReply } from '@qisso/shared';
 import { api, errorMessage } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import { usePrefs } from '../lib/prefs';
 import { Icon } from './Icon';
 
@@ -70,6 +71,7 @@ function readBotLocale(fallback: string): BotLocale {
 
 export function SupportBot() {
   const { contentLocale, t } = usePrefs();
+  const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>(() => [opening(t('botOpening'))]);
   const [draft, setDraft] = useState('');
@@ -80,16 +82,57 @@ export function SupportBot() {
   const nextId = useRef(1);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  const greet = useCallback(async (locale: BotLocale) => {
+  const [hasSaved, setHasSaved] = useState(false);
+
+  /**
+   * Reopening Meera shows the saved thread first, so a reader who asked about a
+   * refund yesterday does not have to explain it again. The exchange is saved
+   * server-side; signing out takes the transcript with it.
+   */
+  const greet = useCallback(
+    async (locale: BotLocale) => {
+      if (user) {
+        try {
+          const { turns } = await api.supportHistory(30);
+          if (turns.length > 0) {
+            let restored = 1;
+            setHasSaved(true);
+            setMessages([
+              opening(t('botOpening')),
+              ...turns.flatMap((turn): ChatMessage[] => [
+                { id: restored++, from: 'me', text: turn.question },
+                { id: restored++, from: 'bot', text: turn.answer },
+              ]),
+            ]);
+            nextId.current = restored;
+            return;
+          }
+        } catch {
+          // A history read must never stop the chat from opening.
+        }
+      }
+      setHasSaved(false);
+      try {
+        const reply = await api.supportChat('hello', locale);
+        setMessages([
+          { id: 0, from: 'bot', text: reply.reply, suggestions: reply.suggestions },
+        ]);
+      } catch {
+        setMessages([opening(t('botOpening'))]);
+      }
+    },
+    [t, user],
+  );
+
+  async function clearHistory() {
     try {
-      const reply = await api.supportChat('hello', locale);
-      setMessages([
-        { id: 0, from: 'bot', text: reply.reply, suggestions: reply.suggestions },
-      ]);
+      await api.clearSupportHistory();
     } catch {
-      setMessages([opening(t('botOpening'))]);
+      // Nothing to do: the greeting below is the same either way.
     }
-  }, [t]);
+    setHasSaved(false);
+    setMessages([opening(t('botCleared'))]);
+  }
 
   // Until the reader picks a language for Meera herself, she follows the writing language.
   useEffect(() => {
@@ -187,6 +230,15 @@ export function SupportBot() {
               <Icon name="globe" size={12} />
               {BOT_LANGUAGES.find((language) => language.code === botLocale)?.label ?? botLocale}
             </button>
+            {hasSaved && (
+              <button
+                onClick={() => void clearHistory()}
+                className="rounded-full px-2 py-1 text-[11px] font-semibold text-ink-500 hover:bg-ink-300/60"
+                aria-label={t('botClear')}
+              >
+                {t('botClear')}
+              </button>
+            )}
             <button
               onClick={() => setOpen(false)}
               className="rounded-full px-2 py-1 text-ink-500 hover:bg-ink-300/60"

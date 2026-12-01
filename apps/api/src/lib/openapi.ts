@@ -58,6 +58,7 @@ export const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   'GET /platform',
   'GET /features',
   'GET /ads/config',
+  'GET /ads/ssv',
   'GET /reader/policy',
   'GET /support/faq',
   'POST /support/chat',

@@ -16,7 +16,7 @@ that is what the PRD calls "असली फ़ोन पर जाँचना 
 | लाइक, रेटिंग, कमेंट, लेखक को फ़ॉलो | Code complete, tested | `apps/api/src/routes/engagement.ts`, `social.test.ts` |
 | खोज, भाषा (18) और श्रेणी (10) फ़िल्टर | Code complete, tested | `apps/api/src/services/ranking.ts`, `apps/api/src/routes/categories.ts`, `languages.test.ts`, `language-catalogue.test.ts` |
 | बहुभाषी मंच: 18 भाषाएँ, ऐप की भाषा और कहानी की भाषा अलग, एडमिन नई भाषा जोड़ सके, मीरा हर भाषा में | Code complete, tested | `packages/shared/src/constants.ts` (`LANGUAGES`, `CONTENT_LANGUAGES`), `apps/api/src/routes/languages.ts`, `apps/api/src/services/languages.ts`, `apps/web/src/lib/languages.ts`, `apps/mobile/src/languages.ts`, `languages.test.ts`, `language-catalogue.test.ts` |
-| विज्ञापन (AdMob) | Code complete, test units | `apps/api/src/routes/ads.ts`, `apps/mobile/src/ads.native.tsx`, `apps/web/src/components/AdSlot.tsx` |
+| विज्ञापन (AdMob) | Code complete, test units; rewarded unlock now needs the network's signed callback | `apps/api/src/modules/ads/controller.ts`, `apps/api/src/lib/admobSsv.ts`, `apps/mobile/src/ads.native.tsx`, `apps/web/src/components/AdSlot.tsx` |
 | कॉइन: प्रीमियम अनलॉक, लेखक को भेंट | Code complete, tested | `apps/api/src/routes/commerce.ts`, `apps/api/src/services/coins.ts`, `monetization.test.ts` |
 | कॉइन ख़रीदना (Razorpay) | Code complete, sandbox only | `apps/api/src/routes/commerce.ts`, `membership-payment.test.ts` |
 | कॉइन और सदस्यता, ऐप के अंदर (Play Billing / App Store IAP) | Code complete, tested; products must be created in both consoles | `apps/api/src/routes/storeBilling.ts`, `apps/api/src/services/storeBilling.ts`, `apps/mobile/src/iap/`, `store-billing.test.ts` |
@@ -391,6 +391,39 @@ stronger proof than any header. And `MALWARE_SCANNER` defaults to `none` rather 
 production, because an unconfigured scanner would reject every upload — a worse outcome than the risk
 it guards against. Once a scanner URL is set, an unreachable scanner *is* a rejection.
 
+## Rewarded ads: who proves the ad ran (§31)
+
+Until now the rewarded path trusted the client: the app said the video finished and the server
+opened the chapter. Anyone with a debugger could say it too.
+
+The unlock is now a two-step claim verified by the ad network.
+
+1. `POST /ads/reward/claim` returns a `nonce` after the same eligibility checks the paywall uses
+   (placement on, writer allows rewarded ads, reader not ad-free, daily cap not reached).
+2. The app hands that nonce to AdMob as `customData` on the rewarded request.
+3. AdMob calls `GET /ads/ssv?...&signature=…`. `lib/admobSsv.ts` rebuilds the signed string from
+   the raw query, verifies the ECDSA signature with the network's published key, then checks the
+   claim: known nonce, same user, inside the claim window, transaction not already used.
+4. Only a valid callback writes the `Unlock` row (plus the impression). The app's follow-up
+   `POST /chapters/:id/unlock/ad` then simply reads that row back.
+
+Rejections are security events (`AD_SSV_REJECTED`) so a spike of forged callbacks shows up in
+`/admin/security/events`. Nothing is granted twice: the transaction id is unique and the transaction
+write is the only path to the unlock.
+
+`ADMOB_SSV_REQUIRED` (on by default in production) closes the old path entirely: without a verified
+callback the client's claim answers `409 ad_verification_pending`. Turn it off only where the
+verifier keys cannot be mirrored, and know that the daily cap is then the sole defence. Web and
+desktop have no rewarded network, so the app hides that button there instead of pretending
+(`useRewardedAd().available`).
+
+## Meera's transcript (§26)
+
+`POST /support/chat` saves each exchange for a signed-in reader (`MeeraTurn`); `GET /support/history`
+replays it oldest-first and `DELETE /support/history` clears it. Both clients reopen the panel with
+the saved thread, so a reader who asked about a refund yesterday does not have to explain it again.
+Anonymous chats are answered but never stored, and one reader can never read another's thread.
+
 ## Store billing (§4.1, §4.2)
 
 The native apps no longer send readers to Razorpay. `GET /payments/store` names the product id for
@@ -407,7 +440,7 @@ again. Web and desktop keep Razorpay, where both stores allow it.
 | Real payout rail (bank/UPI disbursement) | Writers cannot be paid |
 | Store products in Play Console and App Store Connect | The server verifies receipts, but the products (`qisso.coins.*`, `qisso.membership.*`) must exist in both consoles before review; see `docs/PLATFORMS.md` §7 |
 | FCM service account, APNs `.p8` key and VAPID pair | The code sends through all three, but each needs its credentials in the deployment env before a real phone buzzes; `docs/API.md` §42 lists the variables |
-| Production AdMob app and unit ids | Currently test ids; `docs/PLATFORMS.md` §3 |
+| Production AdMob app and unit ids, and the SSV verifier keys | Currently test ids and Google's sample key endpoint; `docs/PLATFORMS.md` §3 |
 | Privacy policy, terms, grievance officer (IT Rules 2021) | Required to publish in India |
 | Device testing on real phones | Nothing has been through a physical iOS/Android run yet |
 | Mobile writer studio (PRD §13) | The rich editor, tags, chapter list and per-chapter publishing are web/desktop only; `apps/mobile/app/write.tsx` still creates a chapter from a plain text box |

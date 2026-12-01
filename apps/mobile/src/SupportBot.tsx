@@ -13,6 +13,7 @@ import {
 import { useRouter } from 'expo-router';
 import type { SupportAction } from '@qisso/shared';
 import { api, errorMessage } from './api';
+import { useAuth } from './auth';
 import { usePrefs } from './prefs';
 import { MeeraFace } from './ui';
 import { colors, radius, space } from './theme';
@@ -29,6 +30,7 @@ interface BotMessage {
 export function SupportBot({ hidden = false }: { hidden?: boolean }) {
   const router = useRouter();
   const { t, contentLocale } = usePrefs();
+  const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<BotMessage[]>([]);
   const [draft, setDraft] = useState('');
@@ -36,17 +38,45 @@ export function SupportBot({ hidden = false }: { hidden?: boolean }) {
   const nextId = useRef(1);
   const scrollRef = useRef<ScrollView | null>(null);
 
+  // The saved thread comes back first, exactly as web does it.
   useEffect(() => {
     if (!open) return;
-    void api
-      .supportChat('hello', contentLocale)
-      .then((reply) =>
-        setMessages([
-          { id: 0, from: 'bot', text: reply.reply, suggestions: reply.suggestions },
-        ]),
-      )
-      .catch(() => setMessages([{ id: 0, from: 'bot', text: t('botOpening') }]));
-  }, [open, contentLocale]);
+    let cancelled = false;
+    void (async () => {
+      if (user) {
+        try {
+          const { turns } = await api.supportHistory(30);
+          if (turns.length > 0 && !cancelled) {
+            let restored = 1;
+            setMessages([
+              { id: 0, from: 'bot', text: t('botOpening') },
+              ...turns.flatMap((turn): BotMessage[] => [
+                { id: restored++, from: 'me', text: turn.question },
+                { id: restored++, from: 'bot', text: turn.answer },
+              ]),
+            ]);
+            nextId.current = restored;
+            return;
+          }
+        } catch {
+          // A history read must never stop the chat from opening.
+        }
+      }
+      try {
+        const reply = await api.supportChat('hello', contentLocale);
+        if (!cancelled) {
+          setMessages([
+            { id: 0, from: 'bot', text: reply.reply, suggestions: reply.suggestions },
+          ]);
+        }
+      } catch {
+        if (!cancelled) setMessages([{ id: 0, from: 'bot', text: t('botOpening') }]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, contentLocale, user, t]);
 
   async function send(text: string) {
     const trimmed = text.trim();

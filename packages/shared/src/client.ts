@@ -126,6 +126,8 @@ import type {
   TdsSummary,
   MyReportRow,
   SupportReply,
+  MeeraTurnView,
+  AdRewardClaimView,
   WalletSnapshot,
 } from './types.js';
 import type {
@@ -1629,6 +1631,21 @@ export class QissoClient {
 
   supportFaq() {
     return this.request<{ topics: Array<{ id: string; question: string }> }>('GET', '/support/faq');
+  }
+
+  supportHistory(limit = 50) {
+    return this.request<{ turns: MeeraTurnView[] }>('GET', '/support/history', undefined, {
+      limit: String(limit),
+    });
+  }
+
+  clearSupportHistory() {
+    return this.request<{ removed: number }>('DELETE', '/support/history');
+  }
+
+  /** A claim must exist before the ad plays; only the network can verify it. */
+  adRewardClaim(chapterId: string) {
+    return this.request<AdRewardClaimView>('POST', '/ads/reward/claim', { chapterId });
   }
 
   /** The response carries a fresh token because other sessions are revoked. */

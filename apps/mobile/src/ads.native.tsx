@@ -211,11 +211,17 @@ export function useRewardedAd() {
   const adFree = Boolean(user?.adFree) && (config?.settings.premiumExcluded ?? true);
 
   return {
-    async show(): Promise<boolean> {
+    available: !adFree && rule.enabled,
+    async show(ssv?: { customData: string; userId: string }): Promise<boolean> {
       if (adFree || !rule.enabled) return false;
       ensureAds();
       const unitId = adUnitFor(config, 'admob', 'rewarded', 'rewarded') ?? FALLBACK_UNITS.rewarded;
-      const ad = RewardedAd.createForAdRequest(unitId, { requestNonPersonalizedAdsOnly: false });
+      const ad = RewardedAd.createForAdRequest(unitId, {
+        requestNonPersonalizedAdsOnly: false,
+        // The claim token travels to AdMob and comes back inside its signed
+        // verification callback, which is what actually opens the chapter.
+        ...(ssv ? { serverSideVerificationOptions: ssv } : {}),
+      });
 
       return new Promise<boolean>((resolve) => {
         let earned = false;

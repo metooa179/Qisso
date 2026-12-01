@@ -755,13 +755,37 @@ model AdPlacement {
 }
 
 /// Server-side record of a rewarded unlock, so limits survive a client restart.
+/// A rewarded-ad handshake. The client asks for a claim, plays the ad, and the
+/// ad network's server-side verification callback flips `verified` — a client
+/// that merely says "I watched it" never gets here.
 model AdRewardClaim {
+  id            String    @id @default(cuid())
+  userId        String
+  storyId       String
+  chapterId     String
+  network       String    @default("house")
+  verified      Boolean   @default(false)
+  /// Handed to the ad SDK as custom data and echoed back by the SSV callback.
+  nonce         String?   @unique
+  /// The network's transaction id: one callback grants once.
+  transactionId String?   @unique
+  rewardAmount  Int?
+  verifiedAt    DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@index([userId, chapterId])
+}
+
+/// One saved Meera exchange, so the assistant reopens where the reader left off.
+model MeeraTurn {
   id        String   @id @default(cuid())
   userId    String
-  storyId   String
-  chapterId String
-  network   String   @default("house")
-  verified  Boolean  @default(false)
+  locale    String   @default("hi")
+  question  String
+  answer    String
+  intent    String
+  escalate  Boolean  @default(false)
   createdAt DateTime @default(now())
 
   @@index([userId, createdAt])

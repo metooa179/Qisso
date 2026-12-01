@@ -306,6 +306,22 @@ export const config = {
       credential: optional('TURN_CREDENTIAL'),
     },
   },
+  /**
+   * PRD §31: a rewarded ad earns a chapter only when the ad network says the ad
+   * ran. AdMob posts a signed server-side verification (SSV) callback; the
+   * signature is the proof, `custom_data` is the claim, and one network
+   * transaction grants once. `required` is on in production, so a client that
+   * only claims to have watched an ad gets nothing there.
+   */
+  ads: {
+    ssv: {
+      required: flag('ADMOB_SSV_REQUIRED', isProduction),
+      /** Google publishes the verifier keys; a deployment can mirror them. */
+      keysUrl: optional('ADMOB_SSV_KEYS_URL'),
+      /** How long a claim waits for its callback before it stops being usable. */
+      claimTtlSeconds: Number(process.env.ADMOB_SSV_CLAIM_TTL ?? 900),
+    },
+  },
   moderation: {
     /** New stories wait for an admin before they go live. */
     requireReview: flag('MODERATION_REQUIRE_REVIEW', false),

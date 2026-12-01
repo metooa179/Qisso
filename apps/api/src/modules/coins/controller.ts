@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { CHAPTER_ACCESS, COIN_PACKS, ECONOMY, findGiftSticker, giftSchema } from '@qisso/shared';
 import { isUniqueViolation, prisma } from '../../lib/db.js';
+import { config } from '../../config.js';
 import { badRequest, conflict, forbidden, notFound, paymentRequired, tooManyRequests } from '../../lib/errors.js';
 import { parse } from '../../lib/http.js';
 import { toWalletView } from '../../lib/serialize.js';
@@ -187,9 +188,11 @@ export async function coinRoutes(app: FastifyInstance): Promise<void> {
   });
 
   /**
-   * Rewarded-ad unlock. The client plays an ad, then calls this; the server
-   * records the impression and grants access. There is no ad network callback
-   * to verify against, so a daily cap keeps the loop from being free money.
+   * Rewarded-ad unlock. In production the unlock row already exists: AdMob's
+   * signed server-side callback (see `/ads/ssv`) wrote it, and this call simply
+   * reads it back. Without SSV enforcement (development, or a deployment that
+   * has not mirrored the verifier keys) the client's claim is trusted and a
+   * daily cap keeps the loop from being free money.
    */
   app.post('/chapters/:id/unlock/ad', async (req) => {
     const auth = await app.authenticate(req);
@@ -212,6 +215,14 @@ export async function coinRoutes(app: FastifyInstance): Promise<void> {
       where: { userId_chapterId: { userId: auth.id, chapterId: id } },
     });
     if (!existing) {
+      if (config.ads.ssv.required) {
+        // Production trusts only the network's signed callback, which has
+        // already written the unlock row if it arrived. No row, no chapter.
+        throw conflict(
+          'ad_verification_pending',
+          'The ad network has not confirmed this view yet.',
+        );
+      }
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
       const adUnlocks = await prisma.unlock.count({
         where: { userId: auth.id, method: 'AD', createdAt: { gte: since } },

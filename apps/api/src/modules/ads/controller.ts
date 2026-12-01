@@ -1,10 +1,15 @@
+import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { AD_NETWORKS, AD_PLACEMENTS, type AdManagerReport, type StoryAdSettings, type WriterAdEarnings } from '@qisso/shared';
 import { prisma } from '../../lib/db.js';
+import { isUniqueViolation } from '../../lib/db.js';
+import { config } from '../../config.js';
+import { isFreshTimestamp, loadSsvKeys, parseSsvQuery, verifySsvQuery } from '../../lib/admobSsv.js';
+import { recordSecurityEvent } from '../../lib/securityEvents.js';
 import { audit, requireCapability } from '../../lib/admin.js';
 import { loadUserFromRequest } from '../../lib/auth.js';
 import { isAdFree } from '../../lib/serialize.js';
-import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, forbidden, notFound, serviceUnavailable } from '../../lib/errors.js';
 import { requireFeature } from '../../lib/features.js';
 import { hasWriterBatch } from '../writer-studio/writerBadge.js';
 import { buildAdReport, ensureAdDefaults, isAdFormat, isAdPlacement, loadAdSettings, placementView, settingsView, unitView } from './service.js';
@@ -476,49 +481,188 @@ export async function adRoutes(app: FastifyInstance): Promise<void> {
   /** Reward eligibility for one chapter, so the client can hide the option. */
   app.get('/ads/reward-eligibility/:chapterId', async (req) => {
     const { chapterId } = req.params as { chapterId: string };
-    const chapter = await prisma.chapter.findUnique({
-      where: { id: chapterId },
-      select: {
-        id: true,
-        storyId: true,
-        isPremium: true,
-        index: true,
-        story: { select: { adsEnabled: true, rewardedAdsEnabled: true } },
+    const viewer = await loadUserFromRequest(req);
+    return rewardEligibility(chapterId, viewer?.id ?? null);
+  });
+
+  /**
+   * Before playing a rewarded ad the client asks for a claim. The nonce it gets
+   * back is handed to the ad SDK as custom data, and only the network's signed
+   * callback can turn that claim into an unlock.
+   */
+  app.post('/ads/reward/claim', async (req) => {
+    const auth = await app.authenticate(req);
+    const { chapterId } = (req.body ?? {}) as { chapterId?: string };
+    if (!chapterId) throw badRequest('chapter_required', 'chapterId is required');
+
+    const eligibility = await rewardEligibility(chapterId, auth.id, { throwOnDenied: true });
+    const claim = await prisma.adRewardClaim.create({
+      data: {
+        userId: auth.id,
+        chapterId,
+        storyId: (eligibility.storyId as string) ?? '',
+        network: 'admob',
+        nonce: randomBytes(18).toString('base64url'),
       },
     });
-    if (!chapter) throw notFound('Chapter not found');
-
-    const settings = await loadAdSettings();
-    const viewer = await loadUserFromRequest(req);
-    const adFree = viewer ? await viewerIsAdFree(viewer.id) : false;
-    const since = new Date(Date.now() - DAY);
-    const claimedToday = viewer
-      ? await prisma.adRewardClaim.count({
-          where: { userId: viewer.id, createdAt: { gte: since } },
-        })
-      : 0;
-    const rules = await prisma.adPlacement.findUnique({ where: { key: 'rewarded' } });
-
     return {
-      allowed:
-        Boolean(rules?.enabled) &&
-        chapter.story.adsEnabled &&
-        chapter.story.rewardedAdsEnabled &&
-        !adFree &&
-        claimedToday < settings.rewardedPerDay,
-      claimedToday,
-      limitPerDay: settings.rewardedPerDay,
-      reason: !rules?.enabled
-        ? 'placement_disabled'
-        : !chapter.story.adsEnabled || !chapter.story.rewardedAdsEnabled
-          ? 'writer_disabled'
-          : adFree
-            ? 'ad_free'
-            : claimedToday >= settings.rewardedPerDay
-              ? 'daily_limit'
-              : null,
+      claimId: claim.id,
+      nonce: claim.nonce,
+      expiresAt: new Date(claim.createdAt.getTime() + config.ads.ssv.claimTtlSeconds * 1000),
     };
   });
+
+  /**
+   * AdMob server-side verification. Google signs the query string; the claim in
+   * `custom_data` names the reader and the chapter. A valid callback that names a
+   * known claim grants the unlock exactly once — replaying the same transaction
+   * or the same nonce changes nothing.
+   */
+  app.get('/ads/ssv', async (req) => {
+    const raw = req.raw.url ?? '';
+    const query = raw.includes('?') ? raw.slice(raw.indexOf('?') + 1) : '';
+    const callback = parseSsvQuery(query);
+    const rejection = async (
+      reason: string,
+      message: string,
+      metadata: Record<string, unknown> = {},
+    ) => {
+      await recordSecurityEvent({
+        kind: 'AD_SSV_REJECTED',
+        ip: req.ip,
+        userAgent: req.headers['user-agent'],
+        metadata: { reason, ...metadata },
+      });
+      return forbidden(message, reason);
+    };
+
+    if (!callback) throw await rejection('malformed', 'Not a reward callback.');
+    if (!isFreshTimestamp(callback.params.timestamp)) {
+      throw await rejection('stale', 'This reward callback is too old.');
+    }
+
+    let keys;
+    try {
+      keys = await loadSsvKeys();
+    } catch (error) {
+      req.log.warn({ err: error }, 'admob ssv keys unavailable');
+      throw serviceUnavailable('ssv_keys_unavailable', 'Reward verification is unavailable.');
+    }
+    if (!verifySsvQuery(callback, keys)) throw await rejection('bad_signature', 'Signature mismatch.');
+
+    const nonce = callback.params.custom_data ?? '';
+    const claim = nonce
+      ? await prisma.adRewardClaim.findUnique({ where: { nonce } })
+      : null;
+    if (!claim) throw await rejection('unknown_claim', 'No such reward claim.');
+    if (callback.params.user_id && callback.params.user_id !== claim.userId) {
+      throw await rejection('user_mismatch', 'This claim belongs to another reader.');
+    }
+    const claimAge = Date.now() - claim.createdAt.getTime();
+    if (claimAge > config.ads.ssv.claimTtlSeconds * 1000) {
+      throw await rejection('claim_expired', 'This claim has expired.');
+    }
+
+    const transactionId = callback.params.transaction_id ?? `${claim.id}`;
+    const rewardAmount = Number(callback.params.reward_amount ?? 0) || null;
+
+    if (claim.transactionId === transactionId) {
+      return { verified: true, granted: true, replay: true };
+    }
+
+    try {
+      await prisma.$transaction([
+        prisma.adRewardClaim.update({
+          where: { id: claim.id },
+          data: {
+            verified: true,
+            verifiedAt: new Date(),
+            transactionId,
+            rewardAmount,
+          },
+        }),
+        prisma.adImpression.create({
+          data: {
+            placement: 'rewarded',
+            storyId: claim.storyId,
+            userId: claim.userId,
+            network: 'admob',
+          },
+        }),
+        prisma.unlock.upsert({
+          where: { userId_chapterId: { userId: claim.userId, chapterId: claim.chapterId } },
+          update: {},
+          create: {
+            userId: claim.userId,
+            chapterId: claim.chapterId,
+            coinsSpent: 0,
+            method: 'AD',
+          },
+        }),
+      ]);
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+    }
+
+    return { verified: true, granted: true };
+  });
+}
+
+interface RewardEligibility {
+  allowed: boolean;
+  storyId: string | null;
+  claimedToday: number;
+  limitPerDay: number;
+  reason: string | null;
+}
+
+/** One answer for the eligibility card and for the claim that follows it. */
+async function rewardEligibility(
+  chapterId: string,
+  userId: string | null,
+  options: { throwOnDenied?: boolean } = {},
+): Promise<RewardEligibility> {
+  const chapter = await prisma.chapter.findUnique({
+    where: { id: chapterId },
+    select: {
+      id: true,
+      storyId: true,
+      isPremium: true,
+      index: true,
+      story: { select: { adsEnabled: true, rewardedAdsEnabled: true } },
+    },
+  });
+  if (!chapter) throw notFound('Chapter not found');
+
+  const settings = await loadAdSettings();
+  const adFree = userId ? await viewerIsAdFree(userId) : false;
+  const since = new Date(Date.now() - DAY);
+  const claimedToday = userId
+    ? await prisma.adRewardClaim.count({ where: { userId, createdAt: { gte: since } } })
+    : 0;
+  const rules = await prisma.adPlacement.findUnique({ where: { key: 'rewarded' } });
+
+  const reason = !rules?.enabled
+    ? 'placement_disabled'
+    : !chapter.story.adsEnabled || !chapter.story.rewardedAdsEnabled
+      ? 'writer_disabled'
+      : adFree
+        ? 'ad_free'
+        : claimedToday >= settings.rewardedPerDay
+          ? 'daily_limit'
+          : null;
+
+  if (options.throwOnDenied && reason) {
+    throw forbidden('This reader cannot unlock with an ad right now.', reason);
+  }
+
+  return {
+    allowed: reason === null,
+    storyId: chapter.storyId,
+    claimedToday,
+    limitPerDay: settings.rewardedPerDay,
+    reason,
+  };
 }
 
 /** Ad-free readers never see a unit, so nothing is recorded for them. */

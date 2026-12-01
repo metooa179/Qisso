@@ -98,9 +98,32 @@ npm run build:desktop              # web build + electron-builder installers
 | Wallet, coin packs | Razorpay | Play Billing | App Store IAP | Razorpay |
 | Writer KYC and withdrawal requests | yes | yes | yes | yes |
 | Ads (banner, native, interstitial, rewarded, app-open) | AdSense / house | AdMob | AdMob | house |
+| Rewarded-ad chapter unlock | not offered (no network to verify) | yes, AdMob SSV | yes, AdMob SSV | not offered |
 | Notifications: in-app inbox, per-category switches | yes | yes | yes | yes |
 | Push notifications | Web Push (VAPID, `public/push-sw.js`) + in-page Notification API | FCM | APNs | dock badge + browser toast |
 | Offline library and reading progress | localStorage | AsyncStorage + SecureStore | AsyncStorage + SecureStore | localStorage |
+
+### Rewarded ads and server-side verification
+
+A rewarded unlock is only granted when AdMob tells the server the video ran. The app asks for a
+claim (`POST /ads/reward/claim`), passes the returned nonce to the ad request as
+`serverSideVerificationOptions.customData` alongside `userId`, and the SDK appends both to the
+callback AdMob sends to `GET /ads/ssv`. Configure the callback URL in the AdMob console:
+
+```
+https://api.qisso.app/v1/ads/ssv
+```
+
+Environment on the API:
+
+| Variable | Meaning |
+| --- | --- |
+| `ADMOB_SSV_KEYS_URL` | Where the public verifier keys are fetched from. Defaults to Google's published endpoint; point it at a mirror if the deployment cannot reach it |
+| `ADMOB_SSV_REQUIRED` | `true` (default in production) means an unlock without a verified callback is refused with `409 ad_verification_pending` |
+| `ADMOB_SSV_CLAIM_TTL_SECONDS` | How long a claim stays valid between the app asking and the callback arriving (default 10 minutes) |
+
+Web and desktop never show the rewarded option: there is no SDK, so there would be nothing to
+verify. The paywall offers coins or the free window there instead.
 
 House ads (`apps/mobile/src/ads.tsx`, `apps/web/src/components/AdSlot.tsx`) fill any placement that
 has no live network unit, so a fresh install never shows an empty slot.

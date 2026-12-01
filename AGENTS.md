@@ -1074,3 +1074,42 @@ still one Fastify process, but every seam has a second implementation behind an 
   check → the tag is written into `.env` so the next deploy does not drift back to `:latest`.
 - Tests: `apps/api/test/deployment.test.ts` (24 cases: migration guard, entrypoint behaviour with
   stubbed binaries, workflow contents, compose separation, alert/metric agreement, version script).
+
+## §31: rewarded ads are proved by the network, not the client
+
+- **The client cannot grant an unlock.** `POST /ads/reward/claim` mints a nonce; AdMob echoes it
+  back inside its signed `GET /ads/ssv` callback; only that callback writes the `Unlock` row.
+  `POST /chapters/:id/unlock/ad` merely reads it back. With `ADMOB_SSV_REQUIRED` (default in
+  production) a claim without a callback answers `409 ad_verification_pending`.
+- **The signature covers the raw query.** `lib/admobSsv.ts` parses the query string itself and
+  verifies the ECDSA signature over the exact bytes Google signed, then pins the `key_id` it used.
+  Never rebuild the string from parsed params — re-encoding changes the bytes and every callback
+  fails verification.
+- **A rejection is an event.** `AD_SSV_REJECTED` goes to `SecurityEvent` with the reason, so a burst
+  of forged callbacks is visible in `/admin/security/events`.
+- **No network, no button.** Web and desktop have no rewarded SDK, so `useRewardedAd().available` is
+  false there and the paywall hides the option instead of pretending. `apps/mobile/src/ads.tsx`
+  returning `true` after a fake five-second wait was the bug that made this whole path dishonest.
+- Tests: `apps/api/test/admob-ssv.test.ts` (forged signature, wrong user, stale timestamp, unknown
+  claim, replay, strict mode, claim requires a premium chapter).
+
+## §26: Meera remembers
+
+- `MeeraTurn` stores one saved exchange per signed-in chat: locale, question, answer, intent and the
+  escalation flag. `GET /support/history` replays oldest-first (cap 200), `DELETE /support/history`
+  clears only the caller's thread.
+- Anonymous chat is answered and not stored — never invent a user id to make history work.
+- Both clients open the panel with the saved thread first (`apps/web/src/components/SupportBot.tsx`,
+  `apps/mobile/src/SupportBot.tsx`) and offer a clear action when a thread exists.
+- Tests: `apps/api/test/meera-history.test.ts` (save, anonymous no-op, cross-user isolation, limit
+  and order, clear, 401 without a session).
+
+## Acceptance walk
+
+- `npm run acceptance` runs `scripts/acceptance.mjs` against a live API and walks every path the
+  product promises — registration through payouts, ads, chat, calls, admin boards. `docs/ACCEPTANCE.md`
+  maps each check to the route and the evidence it collects. It creates its own users, story and
+  chapters, so it can be rerun; `/auth/*` rate limits it, and the script waits them out.
+- Two facts that trip up new checks: the first **ten** chapters of a story are free
+  (`CHAPTER_ACCESS.freeChapters`), and a coin unlock pays the writer **70%** into
+  `totalAuthorCoins` immediately but into `availableCoins` only after the 7-day hold.

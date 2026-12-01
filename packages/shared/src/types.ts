@@ -963,6 +963,24 @@ export interface SupportReply {
   escalate: boolean;
 }
 
+/** §26: one saved Meera exchange, replayed when the panel is reopened. */
+export interface MeeraTurnView {
+  id: string;
+  locale: string;
+  question: string;
+  answer: string;
+  intent: string;
+  escalate: boolean;
+  createdAt: string;
+}
+
+/** §31: the nonce a rewarded-ad client hands to the network as custom data. */
+export interface AdRewardClaimView {
+  claimId: string;
+  nonce: string;
+  expiresAt: string;
+}
+
 /**
  * §56: whether the platform is serving. `degraded` is not a guess — it is the
  * database answering, the queue draining and no critical event in the last day.
