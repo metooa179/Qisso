@@ -399,7 +399,9 @@ opened the chapter. Anyone with a debugger could say it too.
 The unlock is now a two-step claim verified by the ad network.
 
 1. `POST /ads/reward/claim` returns a `nonce` after the same eligibility checks the paywall uses
-   (placement on, writer allows rewarded ads, reader not ad-free, daily cap not reached).
+   (placement on, writer allows rewarded ads, reader not ad-free, chapter still locked, fewer than
+   three claims already open, and the day's *confirmed* grants below the cap — a failed ad costs
+   nothing).
 2. The app hands that nonce to AdMob as `customData` on the rewarded request.
 3. AdMob calls `GET /ads/ssv?...&signature=…`. `lib/admobSsv.ts` rebuilds the signed string from
    the raw query, verifies the ECDSA signature with the network's published key, then checks the

@@ -3,8 +3,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { FastifyInstance } from 'fastify';
 import { config } from '../src/config.js';
 import { prisma } from '../src/lib/db.js';
-import { setSsvKeysForTests } from '../src/lib/admobSsv.js';
-import { makeApp, registerUser, resetDb, seedStoryWithPremiumChapter } from './helpers.js';
+import { parseSsvQuery, setSsvKeysForTests } from '../src/lib/admobSsv.js';
+import { addChapter, makeApp, registerUser, resetDb, seedStoryWithPremiumChapter } from './helpers.js';
 
 /**
  * §31 "rewarded ad" security. The reward is granted by AdMob's signed
@@ -217,5 +217,114 @@ describe('rewarded ad server-side verification', () => {
       payload: { chapterId: premiumChapterId },
     });
     expect(ok.statusCode).toBe(200);
+  });
+
+  it('will not hand out a claim for a chapter the reader already has', async () => {
+    const { story } = await seedStoryWithPremiumChapter(app);
+    const reader = await registerUser(app);
+    const freeChapter = await prisma.chapter.findFirstOrThrow({
+      where: { storyId: story.id, isPremium: false },
+      orderBy: { index: 'asc' },
+    });
+
+    const eligibility = await app.inject({
+      method: 'GET',
+      url: `/ads/reward-eligibility/${freeChapter.id}`,
+      headers: reader.auth,
+    });
+    expect(eligibility.json()).toMatchObject({ allowed: false, reason: 'chapter_is_free' });
+
+    const claimed = await app.inject({
+      method: 'POST',
+      url: '/ads/reward/claim',
+      headers: reader.auth,
+      payload: { chapterId: freeChapter.id },
+    });
+    expect(claimed.statusCode).toBe(409);
+    expect(claimed.json().error.code).toBe('chapter_is_free');
+    expect(await prisma.adRewardClaim.count()).toBe(0);
+  });
+
+  it('does not spend the daily allowance on an ad the network never confirmed', async () => {
+    const { writer, story, premiumChapterId } = await seedStoryWithPremiumChapter(app);
+    const second = await addChapter(app, writer, story.id, { title: 'दूसरा प्रीमियम', coinPrice: 50, publish: true });
+    await prisma.adSettings.upsert({
+      where: { id: 'global' },
+      update: { rewardedPerDay: 1 },
+      create: { id: 'global', rewardedPerDay: 1 },
+    });
+    const reader = await registerUser(app);
+
+    const abandoned = await claim(reader, premiumChapterId);
+    expect(abandoned.nonce).toBeTruthy();
+
+    const stillOpen = await app.inject({
+      method: 'GET',
+      url: `/ads/reward-eligibility/${second.id}`,
+      headers: reader.auth,
+    });
+    expect(stillOpen.json()).toMatchObject({ allowed: true, grantedToday: 0, limitPerDay: 1 });
+
+    await app.inject({ method: 'GET', url: ssvUrl({ nonce: abandoned.nonce, userId: reader.id }) });
+
+    const spent = await app.inject({
+      method: 'GET',
+      url: `/ads/reward-eligibility/${second.id}`,
+      headers: reader.auth,
+    });
+    expect(spent.json()).toMatchObject({ allowed: false, grantedToday: 1, reason: 'daily_limit' });
+  });
+
+  it('stops a client from piling up claims without watching anything', async () => {
+    const { premiumChapterId } = await seedStoryWithPremiumChapter(app);
+    const reader = await registerUser(app);
+
+    for (let attempt = 0; attempt < 3; attempt += 1) await claim(reader, premiumChapterId);
+
+    const extra = await app.inject({
+      method: 'POST',
+      url: '/ads/reward/claim',
+      headers: reader.auth,
+      payload: { chapterId: premiumChapterId },
+    });
+    expect(extra.statusCode).toBe(429);
+    expect(extra.json().error.code).toBe('claim_in_progress');
+
+    const eligibility = await app.inject({
+      method: 'GET',
+      url: `/ads/reward-eligibility/${premiumChapterId}`,
+      headers: reader.auth,
+    });
+    expect(eligibility.json()).toMatchObject({ inFlightClaims: 3, reason: 'claim_in_progress' });
+  });
+
+  it('spends a transaction id on one chapter only', async () => {
+    const { writer, story, premiumChapterId } = await seedStoryWithPremiumChapter(app);
+    const second = await addChapter(app, writer, story.id, { title: 'दूसरा प्रीमियम', coinPrice: 50, publish: true });
+    const reader = await registerUser(app);
+
+    const firstClaim = await claim(reader, premiumChapterId);
+    const opened = await app.inject({
+      method: 'GET',
+      url: ssvUrl({ nonce: firstClaim.nonce, userId: reader.id, transactionId: 'tx-shared' }),
+    });
+    expect(opened.json()).toEqual({ verified: true, granted: true });
+
+    const secondClaim = await claim(reader, second.id);
+    const reused = await app.inject({
+      method: 'GET',
+      url: ssvUrl({ nonce: secondClaim.nonce, userId: reader.id, transactionId: 'tx-shared' }),
+    });
+    expect(reused.json()).toMatchObject({ verified: true, granted: false });
+
+    expect(await prisma.unlock.count({ where: { chapterId: second.id } })).toBe(0);
+  });
+});
+
+describe('signature parsing', () => {
+  it('keeps a plus sign instead of turning it into a space', () => {
+    const parsed = parseSsvQuery('a=1&signature=ab+cd%2Fef');
+    expect(parsed?.signature).toBe('ab+cd/ef');
+    expect(parsed?.signed).toBe('a=1');
   });
 });

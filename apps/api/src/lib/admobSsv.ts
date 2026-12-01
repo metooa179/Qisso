@@ -61,9 +61,21 @@ export function parseSsvQuery(rawQuery: string): SsvCallback | null {
   if (marker < 0) return null;
   const params: Record<string, string> = {};
   for (const [key, value] of new URLSearchParams(rawQuery)) params[key] = value;
-  const signature = params.signature;
+  // Read the signature off the raw text: URLSearchParams turns a bare `+` into a
+  // space, and base64 signatures do contain `+`.
+  const signature = decodeBase64Value(rawQuery.slice(marker + '&signature='.length));
   if (!signature) return null;
+  params.signature = signature;
   return { params, signed: rawQuery.slice(0, marker), signature };
+}
+
+/** Percent-decode without the form-encoding rule that maps `+` to a space. */
+function decodeBase64Value(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
 }
 
 export function verifySsvQuery(callback: SsvCallback, keys: SsvKey[]): boolean {

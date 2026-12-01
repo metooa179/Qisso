@@ -8,6 +8,7 @@ import {
   publishStory,
   registerUser,
   resetDb,
+  seedStoryWithPremiumChapter,
 } from './helpers.js';
 
 let app: FastifyInstance;
@@ -268,15 +269,27 @@ describe('writer ad controls', () => {
 
 describe('rewarded eligibility', () => {
   it('explains every reason a reader cannot watch an ad for a chapter', async () => {
-    const { writer, story, chapter } = await writerStory();
+    const { writer, story, premiumChapterId } = await seedStoryWithPremiumChapter(app);
     const reader = await registerUser(app);
+    const chapter = { id: premiumChapterId };
 
     const allowed = await app.inject({
       method: 'GET',
       url: `/ads/reward-eligibility/${chapter.id}`,
       headers: reader.auth,
     });
-    expect(allowed.json()).toMatchObject({ allowed: true, reason: null, claimedToday: 0 });
+    expect(allowed.json()).toMatchObject({ allowed: true, reason: null, grantedToday: 0 });
+
+    const freeChapter = await prisma.chapter.findFirstOrThrow({
+      where: { storyId: story.id, isPremium: false },
+      orderBy: { index: 'asc' },
+    });
+    const free = await app.inject({
+      method: 'GET',
+      url: `/ads/reward-eligibility/${freeChapter.id}`,
+      headers: reader.auth,
+    });
+    expect(free.json()).toMatchObject({ allowed: false, reason: 'chapter_is_free' });
 
     await app.inject({
       method: 'PATCH',
@@ -313,7 +326,7 @@ describe('rewarded eligibility', () => {
   });
 
   it('stops at the daily cap an admin sets', async () => {
-    const { story, chapter } = await writerStory();
+    const { story, premiumChapterId } = await seedStoryWithPremiumChapter(app);
     const reader = await registerUser(app);
     const auth = await adminAuth();
     await app.inject({
@@ -323,18 +336,24 @@ describe('rewarded eligibility', () => {
       payload: { rewardedPerDay: 1 },
     });
     await prisma.adRewardClaim.create({
-      data: { userId: reader.id, chapterId: chapter.id, storyId: story.id },
+      data: {
+        userId: reader.id,
+        chapterId: premiumChapterId,
+        storyId: story.id,
+        verified: true,
+        verifiedAt: new Date(),
+      },
     });
 
     const response = await app.inject({
       method: 'GET',
-      url: `/ads/reward-eligibility/${chapter.id}`,
+      url: `/ads/reward-eligibility/${premiumChapterId}`,
       headers: reader.auth,
     });
     expect(response.json()).toMatchObject({
       allowed: false,
       reason: 'daily_limit',
-      claimedToday: 1,
+      grantedToday: 1,
       limitPerDay: 1,
     });
 

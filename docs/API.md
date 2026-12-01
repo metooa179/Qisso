@@ -252,17 +252,22 @@ only when both the category's `push` switch and `pushEnabled` are on. `announceT
 | Method | Path | Auth | Notes |
 | --- | --- | --- | --- |
 | GET | `/ads/config` | — | Placements, formats, cadence and the rewarded daily cap |
-| GET | `/ads/reward-eligibility/:chapterId` | optional | `{ allowed, claimedToday, limitPerDay, reason }`; `reason` is `placement_disabled`, `writer_disabled`, `ad_free` or `daily_limit` |
-| POST | `/ads/reward/claim` | user | `{ chapterId }` → `{ claimId, nonce, expiresAt }`. Refused with the same reasons as eligibility, `403` |
+| GET | `/ads/reward-eligibility/:chapterId` | optional | `{ allowed, grantedToday, inFlightClaims, limitPerDay, reason }`; `reason` is `placement_disabled`, `writer_disabled`, `ad_free`, `chapter_is_free`, `daily_limit` or `claim_in_progress` |
+| POST | `/ads/reward/claim` | user | `{ chapterId }` → `{ claimId, nonce, expiresAt }`. Same reasons as eligibility: `403` for writer/ad-free/cap, `409 chapter_is_free`, `429 claim_in_progress` |
 | GET | `/ads/ssv` | AdMob signature | The network's server-side verification callback. Signature-checked, claim-bound, replay-safe; a valid call is the only thing that writes the unlock |
 | POST | `/chapters/:id/unlock/ad` | user | Reads the verified unlock back. With `ADMOB_SSV_REQUIRED` on and no callback yet, answers `409 ad_verification_pending` |
 | GET | `/admin/ads` | staff (ADS) | Revenue, fill rate and per-placement numbers |
 | GET | `/admin/ads/revenue` | staff (ADS) | Imported network revenue by day |
 
+`grantedToday` counts unlocks the network confirmed, not claims handed out, so an ad that fails to
+load never costs the reader one of the day's unlocks. At most three unclaimed-but-unconfirmed claims
+may sit open at once (`claim_in_progress`), which keeps a client from piling them up.
+
 `GET /ads/ssv` is public by design — Google cannot send a bearer token — but it is not open: the
 signature covers every other parameter, the timestamp must be fresh, and a rejected call is a
 `AD_SSV_REJECTED` security event. Replaying a valid call returns `{ verified: true, granted: true,
-replay: true }` and grants nothing new.
+replay: true }` and grants nothing new. If the transaction id was already spent on another claim,
+the answer is `granted: false` — the chapter really did stay locked.
 
 ## Support bot (§26)
 

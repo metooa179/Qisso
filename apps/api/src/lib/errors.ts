@@ -17,5 +17,6 @@ export const forbidden = (message = 'You are not allowed to do this', code = 'fo
 export const notFound = (message = 'Not found') => new AppError(404, 'not_found', message);
 export const conflict = (code: string, message: string) => new AppError(409, code, message);
 export const paymentRequired = (code: string, message: string) => new AppError(402, code, message);
-export const tooManyRequests = (message: string) => new AppError(429, 'rate_limited', message);
+export const tooManyRequests = (message: string, code = 'rate_limited') =>
+  new AppError(429, code, message);
 export const serviceUnavailable = (code: string, message: string) => new AppError(503, code, message);

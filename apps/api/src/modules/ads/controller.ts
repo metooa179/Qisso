@@ -9,9 +9,17 @@ import { recordSecurityEvent } from '../../lib/securityEvents.js';
 import { audit, requireCapability } from '../../lib/admin.js';
 import { loadUserFromRequest } from '../../lib/auth.js';
 import { isAdFree } from '../../lib/serialize.js';
-import { badRequest, forbidden, notFound, serviceUnavailable } from '../../lib/errors.js';
+import {
+  badRequest,
+  conflict,
+  forbidden,
+  notFound,
+  serviceUnavailable,
+  tooManyRequests,
+} from '../../lib/errors.js';
 import { requireFeature } from '../../lib/features.js';
 import { hasWriterBatch } from '../writer-studio/writerBadge.js';
+import { isFreeTierChapter } from '../chapters/chapterAccess.js';
 import { buildAdReport, ensureAdDefaults, isAdFormat, isAdPlacement, loadAdSettings, placementView, settingsView, unitView } from './service.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -500,7 +508,7 @@ export async function adRoutes(app: FastifyInstance): Promise<void> {
       data: {
         userId: auth.id,
         chapterId,
-        storyId: (eligibility.storyId as string) ?? '',
+        storyId: eligibility.storyId ?? '',
         network: 'admob',
         nonce: randomBytes(18).toString('base64url'),
       },
@@ -601,7 +609,13 @@ export async function adRoutes(app: FastifyInstance): Promise<void> {
         }),
       ]);
     } catch (error) {
+      // A transaction id already spent belongs to an earlier claim. Say what is
+      // actually true for *this* claim instead of claiming a grant we skipped.
       if (!isUniqueViolation(error)) throw error;
+      const opened = await prisma.unlock.findUnique({
+        where: { userId_chapterId: { userId: claim.userId, chapterId: claim.chapterId } },
+      });
+      return { verified: true, granted: Boolean(opened), replay: true };
     }
 
     return { verified: true, granted: true };
@@ -611,10 +625,29 @@ export async function adRoutes(app: FastifyInstance): Promise<void> {
 interface RewardEligibility {
   allowed: boolean;
   storyId: string | null;
-  claimedToday: number;
+  /** Unlocks the network has confirmed today — the only thing the cap counts. */
+  grantedToday: number;
+  /** Claims handed out but not yet confirmed; they hold a slot only briefly. */
+  inFlightClaims: number;
   limitPerDay: number;
   reason: string | null;
 }
+
+/** An ad that never loaded must not cost the reader one of the day's unlocks. */
+const MAX_IN_FLIGHT_CLAIMS = 3;
+
+const DENIAL_CODES: Record<string, { status: number; code: string; message: string }> = {
+  chapter_is_free: { status: 409, code: 'chapter_is_free', message: 'This chapter is already free' },
+  daily_limit: { status: 403, code: 'daily_limit', message: 'The daily ad allowance is used up.' },
+  claim_in_progress: {
+    status: 429,
+    code: 'claim_in_progress',
+    message: 'An ad is already being verified for this reader.',
+  },
+  ad_free: { status: 403, code: 'ad_free', message: 'This reader has no ads.' },
+  writer_disabled: { status: 403, code: 'writer_disabled', message: 'This writer turned rewarded ads off.' },
+  placement_disabled: { status: 403, code: 'placement_disabled', message: 'Rewarded ads are off.' },
+};
 
 /** One answer for the eligibility card and for the claim that follows it. */
 async function rewardEligibility(
@@ -637,9 +670,17 @@ async function rewardEligibility(
   const settings = await loadAdSettings();
   const adFree = userId ? await viewerIsAdFree(userId) : false;
   const since = new Date(Date.now() - DAY);
-  const claimedToday = userId
-    ? await prisma.adRewardClaim.count({ where: { userId, createdAt: { gte: since } } })
-    : 0;
+  const inFlightSince = new Date(Date.now() - config.ads.ssv.claimTtlSeconds * 1000);
+  const [grantedToday, inFlightClaims] = userId
+    ? await Promise.all([
+        prisma.adRewardClaim.count({
+          where: { userId, verified: true, verifiedAt: { gte: since } },
+        }),
+        prisma.adRewardClaim.count({
+          where: { userId, verified: false, createdAt: { gte: inFlightSince } },
+        }),
+      ])
+    : [0, 0];
   const rules = await prisma.adPlacement.findUnique({ where: { key: 'rewarded' } });
 
   const reason = !rules?.enabled
@@ -648,18 +689,26 @@ async function rewardEligibility(
       ? 'writer_disabled'
       : adFree
         ? 'ad_free'
-        : claimedToday >= settings.rewardedPerDay
-          ? 'daily_limit'
-          : null;
+        : !chapter.isPremium || isFreeTierChapter(chapter.index)
+          ? 'chapter_is_free'
+          : grantedToday >= settings.rewardedPerDay
+            ? 'daily_limit'
+            : inFlightClaims >= MAX_IN_FLIGHT_CLAIMS
+              ? 'claim_in_progress'
+              : null;
 
   if (options.throwOnDenied && reason) {
-    throw forbidden('This reader cannot unlock with an ad right now.', reason);
+    const denial = DENIAL_CODES[reason];
+    if (denial?.status === 429) throw tooManyRequests(denial.message, denial.code);
+    if (denial?.status === 409) throw conflict(denial.code, denial.message);
+    throw forbidden(denial?.message ?? 'This reader cannot unlock with an ad right now.', reason);
   }
 
   return {
     allowed: reason === null,
     storyId: chapter.storyId,
-    claimedToday,
+    grantedToday,
+    inFlightClaims,
     limitPerDay: settings.rewardedPerDay,
     reason,
   };

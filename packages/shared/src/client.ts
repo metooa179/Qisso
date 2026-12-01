@@ -1137,7 +1137,8 @@ export class QissoClient {
   adRewardEligibility(chapterId: string) {
     return this.request<{
       allowed: boolean;
-      claimedToday: number;
+      grantedToday: number;
+      inFlightClaims: number;
       limitPerDay: number;
       reason: string | null;
     }>('GET', `/ads/reward-eligibility/${chapterId}`);
