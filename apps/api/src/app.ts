@@ -26,6 +26,7 @@ import { isTransientDbError } from './lib/retry.js';
 import { registerSecurity } from './lib/security.js';
 import { registerPlatformGuard } from './lib/platformGuard.js';
 import { recordSecurityEvent } from './lib/securityEvents.js';
+import { integrationStatus } from './modules/admin/overview.js';
 
 export interface BuildOptions {
   logger?: boolean;
@@ -279,14 +280,8 @@ export async function buildApp(options: BuildOptions = {}): Promise<FastifyInsta
     } catch {
       database = 'down';
     }
-    const integrations = {
-      oauth: Boolean(config.oauth.google.clientId || config.oauth.facebook.appId),
-      sms: config.sms.provider !== 'none',
-      mail: config.mail.provider !== 'log' || config.isProduction,
-      payouts: Boolean(config.payouts.razorpayx.keyId && !config.payouts.razorpayx.keyId.endsWith('_dev')),
-      translation: config.translate.provider !== 'none',
-      observability: Boolean(config.observability.sentryDsn),
-    };
+    // One definition of "configured", shared with the admin board's health card.
+    const integrations = integrationStatus();
     return {
       status: database === 'ok' ? 'ok' : 'degraded',
       service: 'qisso-api',

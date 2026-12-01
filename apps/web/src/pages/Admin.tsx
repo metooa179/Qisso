@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
+  ADMIN_OVERVIEW_DAYS,
   ADMIN_ROLES,
   PAYMENT_ORDER_STATUS,
   PAYOUT,
@@ -17,6 +18,7 @@ import type {
   AdminKycRow,
   AdminModerationRow,
   AdminOverview,
+  AdminOverviewHealth,
   AdminPaymentReport,
   AdminPaymentRow,
   AdminPayoutRow,
@@ -186,11 +188,96 @@ const USER_STATUS_TONE: Record<AdminUserStatus, string> = {
   DELETED: 'bg-ink-300 text-ink-500',
 };
 
+/** §56: the windows the reach block can be read over. */
+const OVERVIEW_WINDOWS = [7, 30, 90] as const;
+
+function OverviewGroup({
+  title,
+  hint,
+  action,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-display text-sm font-semibold text-ink-900">{title}</h2>
+        {action ?? (hint && <span className="text-[10px] uppercase tracking-[0.14em] text-ink-400">{hint}</span>)}
+      </div>
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">{children}</div>
+    </section>
+  );
+}
+
+const HEALTH_TONE: Record<AdminOverviewHealth['status'], { card: string; dot: string; key: StringKey }> = {
+  ok: { card: 'border-emerald-500/30 bg-emerald-500/5', dot: 'bg-emerald-500', key: 'ovHealthOk' },
+  degraded: { card: 'border-amber-500/30 bg-amber-500/5', dot: 'bg-amber-500', key: 'ovHealthDegraded' },
+  down: { card: 'border-coral-500/40 bg-coral-500/5', dot: 'bg-coral-500', key: 'ovHealthDown' },
+};
+
+/** §56: health is a card, not a number — the reasons matter more than the status. */
+function OverviewHealthCard({
+  health,
+  onOpen,
+}: {
+  health: AdminOverviewHealth;
+  onOpen: () => void;
+}) {
+  const { t } = usePrefs();
+  const tone = HEALTH_TONE[health.status];
+  const reasons: string[] = [];
+  if (health.database === 'down') {
+    reasons.push(t('ovHealthDatabase', { state: health.database }));
+  }
+  if (health.queue.pending > 0 || health.queue.failed > 0) {
+    reasons.push(
+      t('ovHealthQueue', {
+        pending: health.queue.pending,
+        failed: health.queue.failed,
+      }),
+    );
+  }
+  if (health.queue.oldestPendingMinutes !== null && health.queue.oldestPendingMinutes > 30) {
+    reasons.push(t('ovHealthOldest', { minutes: health.queue.oldestPendingMinutes }));
+  }
+  if (health.criticalEvents > 0) {
+    reasons.push(t('ovHealthCritical', { count: health.criticalEvents }));
+  }
+
+  return (
+    <section className={`rounded-2xl border p-4 ${tone.card}`}>
+      <div className="flex items-start gap-3">
+        <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${tone.dot}`} />
+        <div className="min-w-0 flex-1">
+          <p className="font-display text-sm font-semibold text-ink-900">{t('ovHealth')}</p>
+          <p className="text-xs text-ink-600">{t(tone.key)}</p>
+          <p className="mt-1 text-[11px] text-ink-500">
+            {reasons.length > 0 ? reasons.join(' · ') : t('ovHealthAllGood')}
+          </p>
+          <p className="mt-1 text-[10px] text-ink-400">
+            {t('ovHealthChecked', {
+              time: new Date(health.checkedAt).toLocaleTimeString(),
+            })}
+          </p>
+        </div>
+        <button onClick={onOpen} className="btn-ghost shrink-0 px-2 py-1 text-[11px]">
+          <Icon name="settings" size={12} />
+        </button>
+      </div>
+    </section>
+  );
+}
+
 export function Admin() {
   const { t, locale } = usePrefs();
   const { user, loading } = useAuth();
   const [tab, setTab] = useState<Tab>('overview');
   const [overview, setOverview] = useState<AdminOverview | null>(null);
+  const [overviewDays, setOverviewDays] = useState<number>(ADMIN_OVERVIEW_DAYS.default);
   const [payments, setPayments] = useState<AdminPaymentRow[]>([]);
   const [payReport, setPayReport] = useState<AdminPaymentReport | null>(null);
   const [payNote, setPayNote] = useState('');
@@ -230,7 +317,7 @@ export function Admin() {
     async (target: Tab) => {
       setError('');
       try {
-        if (target === 'overview') setOverview(await api.adminOverview());
+        if (target === 'overview') setOverview(await api.adminOverview(overviewDays));
         if (target === 'payments') {
           const [rows, report] = await Promise.all([
             api.adminPaymentQuery({
@@ -275,7 +362,7 @@ export function Admin() {
         setError(errorMessage(err));
       }
     },
-    [query, payFilter, userStatus],
+    [query, payFilter, userStatus, overviewDays],
   );
 
   useEffect(() => {
@@ -472,31 +559,135 @@ export function Admin() {
         (!overview ? (
           <Spinner />
         ) : (
-          <>
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div className="space-y-4">
+            <OverviewHealthCard health={overview.health} onOpen={() => setTab('jobs')} />
+
+            <OverviewGroup
+              title={t('ovGroupReach')}
+              action={
+                <div className="flex items-center gap-1">
+                  {OVERVIEW_WINDOWS.map((days) => (
+                    <button
+                      key={days}
+                      onClick={() => setOverviewDays(days)}
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
+                        overview.range.days === days
+                          ? 'bg-gold-500 text-night-950'
+                          : 'border border-ink-300 text-ink-500'
+                      }`}
+                    >
+                      {days}
+                    </button>
+                  ))}
+                </div>
+              }
+            >
               <Kpi
-                label={t('kpiRevenue')}
-                value={rupees(overview.revenue.grossPaise)}
-                hint={t('kpiRevenueHint', { count: overview.revenue.ordersPaid })}
-                tone="gold"
+                label={t('ovUsers')}
+                value={compactNumber(overview.users.total)}
+                hint={t('ovUsersHint', {
+                  readers: compactNumber(overview.users.readers),
+                  writers: compactNumber(overview.users.writers),
+                })}
               />
               <Kpi
-                label={t('kpiCoinsSold')}
-                value={compactNumber(overview.revenue.coinsSold)}
-                hint={t('kpiCoinsSoldHint', { count: compactNumber(overview.revenue.coinsSpent) })}
+                label={t('ovActive')}
+                value={compactNumber(overview.users.activeMonth)}
+                hint={t('ovActiveHint', { day: compactNumber(overview.users.activeDay) })}
                 tone="aqua"
               />
               <Kpi
-                label={t('kpiUsers')}
-                value={compactNumber(overview.users.total)}
-                hint={t('kpiUsersHint', { fresh: overview.users.newThisWeek, writers: overview.users.writers })}
+                label={t('ovNewWriters')}
+                value={compactNumber(overview.users.newWriters)}
+                hint={t('ovNewWritersHint', { count: overview.range.days })}
+              />
+            </OverviewGroup>
+
+            <OverviewGroup title={t('ovGroupContent')} hint={t('ovLifetime')}>
+              <Kpi
+                label={t('ovStoriesPublished')}
+                value={compactNumber(overview.content.publishedStories)}
+                hint={t('ovStoriesHint', { stories: compactNumber(overview.content.stories) })}
               />
               <Kpi
-                label={t('kpiStories')}
-                value={compactNumber(overview.content.publishedStories)}
-                hint={t('kpiStoriesHint', { count: overview.content.chapters })}
+                label={t('ovChaptersPublished')}
+                value={compactNumber(overview.content.publishedChapters)}
+                hint={t('ovChaptersHint', { count: compactNumber(overview.content.chapters) })}
               />
-            </div>
+              <Kpi
+                label={t('ovReads')}
+                value={compactNumber(overview.content.totalReads)}
+                hint={t('ovReadsHint')}
+              />
+            </OverviewGroup>
+
+            <OverviewGroup title={t('ovGroupMoney')} hint={t('ovLifetime')}>
+              <Kpi
+                label={t('ovCoinSales')}
+                value={rupees(overview.revenue.grossPaise)}
+                hint={t('ovCoinSalesHint', {
+                  count: compactNumber(overview.revenue.ordersPaid),
+                  coins: compactNumber(overview.revenue.coinsSold),
+                })}
+                tone="gold"
+              />
+              <Kpi
+                label={t('ovPremium')}
+                value={compactNumber(overview.revenue.premiumCoins)}
+                hint={t('ovPremiumHint', {
+                  count: compactNumber(overview.revenue.premiumUnlocks),
+                })}
+              />
+              <Kpi
+                label={t('ovSubscriptions')}
+                value={rupees(overview.revenue.subscriptionPaise)}
+                hint={t('ovSubscriptionsHint', { count: compactNumber(overview.revenue.subscriptions) })}
+              />
+              <Kpi
+                label={t('ovAds')}
+                value={rupees(overview.revenue.adPaise)}
+                hint={t('ovAdsHint', {
+                  count: compactNumber(overview.revenue.adImpressions),
+                })}
+              />
+              <Kpi
+                label={t('ovWriterEarnings')}
+                value={compactNumber(overview.revenue.authorCoins)}
+                hint={t('ovWriterEarningsHint', {
+                  platform: compactNumber(overview.revenue.platformCoins),
+                })}
+                tone="aqua"
+              />
+            </OverviewGroup>
+
+            <OverviewGroup title={t('ovGroupOps')}>
+              <button onClick={() => setTab('payouts')} className="text-left">
+                <Kpi
+                  label={t('ovPendingPayouts')}
+                  value={compactNumber(overview.payouts.pendingCount)}
+                  hint={t('ovPendingPayoutsHint', {
+                    count: compactNumber(overview.payouts.pendingNetCoins),
+                  })}
+                  tone={overview.payouts.pendingCount > 0 ? 'coral' : 'default'}
+                />
+              </button>
+              <button onClick={() => setTab('reports')} className="text-left">
+                <Kpi
+                  label={t('ovPendingReports')}
+                  value={compactNumber(overview.moderation.openReports)}
+                  hint={t('ovPendingReportsHint')}
+                  tone={overview.moderation.openReports > 0 ? 'coral' : 'default'}
+                />
+              </button>
+              <Kpi
+                label={t('ovAiUsage')}
+                value={compactNumber(overview.ai.translations)}
+                hint={t('ovAiUsageHint', {
+                  failed: compactNumber(overview.ai.failed),
+                  rate: overview.ai.successRate,
+                })}
+              />
+            </OverviewGroup>
 
             <section className="card p-4">
               <div className="flex items-center justify-between">
@@ -535,41 +726,6 @@ export function Admin() {
               </div>
             </section>
 
-            <div className="grid gap-2.5 sm:grid-cols-2">
-              <button
-                onClick={() => setTab('payouts')}
-                className="card flex items-center gap-3 p-4 text-left"
-              >
-                <span className="grid h-9 w-9 place-items-center rounded-full bg-coral-500/15 text-coral-400">
-                  <Icon name="send" size={16} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-ink-900">
-                    {t('payoutsPending', { count: overview.payouts.pendingCount })}
-                  </p>
-                  <p className="text-[11px] text-ink-500">
-                    {t('payoutsPendingMeta', { coins: overview.payouts.pendingCoins })}
-                  </p>
-                </div>
-                <Icon name="chevronRight" size={14} className="text-ink-500" />
-              </button>
-              <button
-                onClick={() => setTab('reports')}
-                className="card flex items-center gap-3 p-4 text-left"
-              >
-                <span className="grid h-9 w-9 place-items-center rounded-full bg-gold-500/15 text-gold-400">
-                  <Icon name="alert" size={16} />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-ink-900">
-                    {t('moderationReports', { count: overview.moderation.openReports })}
-                  </p>
-                  <p className="text-[11px] text-ink-500">{t('moderationReportsHint')}</p>
-                </div>
-                <Icon name="chevronRight" size={14} className="text-ink-500" />
-              </button>
-            </div>
-
             <section className="card overflow-hidden">
               <h2 className="px-4 pt-4 font-display text-base font-semibold text-ink-900">
                 {t('topStories')}
@@ -589,7 +745,7 @@ export function Admin() {
                 ))}
               </ul>
             </section>
-          </>
+          </div>
         ))}
 
       {tab === 'payments' && (

@@ -963,19 +963,71 @@ export interface SupportReply {
   escalate: boolean;
 }
 
+/**
+ * §56: whether the platform is serving. `degraded` is not a guess — it is the
+ * database answering, the queue draining and no critical event in the last day.
+ */
+export interface AdminOverviewHealth {
+  status: 'ok' | 'degraded' | 'down';
+  database: 'ok' | 'down';
+  queue: { pending: number; failed: number; oldestPendingMinutes: number | null };
+  /** CRITICAL security events in the last 24 hours. */
+  criticalEvents: number;
+  integrations: {
+    oauth: boolean;
+    sms: boolean;
+    mail: boolean;
+    payouts: boolean;
+    translation: boolean;
+    observability: boolean;
+  };
+  checkedAt: string;
+}
+
+/**
+ * §56 admin board. Everything except `users.activeDay`, `users.activeMonth`,
+ * `users.newWriters`, `moderation.openReports`, `payouts.*` and `health` is a
+ * lifetime total, so the numbers never shrink when the range changes.
+ */
 export interface AdminOverview {
-  users: { total: number; readers: number; writers: number; newThisWeek: number };
-  content: { stories: number; publishedStories: number; chapters: number };
+  /** Window for the "new"/"active" numbers; the totals ignore it. */
+  range: { days: number; from: string; to: string };
+  users: {
+    total: number;
+    readers: number;
+    writers: number;
+    newThisWeek: number;
+    activeDay: number;
+    activeMonth: number;
+    newWriters: number;
+  };
+  content: {
+    stories: number;
+    publishedStories: number;
+    chapters: number;
+    publishedChapters: number;
+    totalReads: number;
+  };
   revenue: {
     grossPaise: number;
     coinsSold: number;
     ordersPaid: number;
-    coinsSpent: number;
+    /** Premium chapter unlocks, in coins — the platform's own currency. */
+    premiumCoins: number;
+    premiumUnlocks: number;
+    subscriptionPaise: number;
+    subscriptions: number;
+    adPaise: number;
+    adImpressions: number;
     authorCoins: number;
     platformCoins: number;
+    /** Coins + subscriptions + ads, in paise. Premium unlocks are coins, not cash. */
+    totalPaise: number;
   };
-  payouts: { pendingCount: number; pendingCoins: number };
+  payouts: { pendingCount: number; pendingCoins: number; pendingNetCoins: number };
   moderation: { openReports: number };
+  ai: { translations: number; failed: number; successRate: number };
+  health: AdminOverviewHealth;
   series: Array<{ date: string; paise: number; signups: number }>;
   topStories: Array<{
     id: string;

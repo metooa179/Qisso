@@ -187,6 +187,36 @@ section keeps the shape of the endpoint that owns it — `library` rows are `/me
 section is the total, not the number of rows returned. `favorites` is the reader's likes (PRD §5),
 and `recommendedStories` reuses the ranked rails, which already drop stories the reader has started.
 
+## Admin analytics board (§56)
+
+| Method | Path | Auth | Notes |
+| --- | --- | --- | --- |
+| GET | `/admin/overview?days=&refresh=` | admin (SUPPORT) | Every §56 number in one read: `users`, `content`, `revenue`, `payouts`, `moderation`, `ai`, `health`, plus the 14-day `series` and `topStories` |
+
+Fifteen cards, one response, so two admins looking at the same board are looking at the same
+instant. The counts are lifetime totals — users, published stories and chapters, reads, coin sales,
+premium coins, subscription rupees, ad rupees, writer coins — and do not move when `days` changes.
+Only `users.activeDay`, `users.activeMonth`, `users.newWriters`, `payouts.*`, `moderation.openReports`
+and `health` describe the present. `days` (default `ADMIN_OVERVIEW_DAYS.default`, max `max`) moves the
+"new"/"active" half and is echoed in `range`.
+
+Definitions worth stating once:
+
+- **Active users** — the same six signals `/admin/analytics` counts (read, message, post, comment,
+  call, coin movement), so the two boards can never disagree about what "active" means.
+- **Total reads** — `Story.readCount`, incremented when a signed-in reader opens a chapter. It is the
+  same number a writer sees on their profile.
+- **Premium revenue** — chapter unlocks in coins. Coins are the platform's own currency, so premium
+  is never added to `revenue.totalPaise`; that total is coin sales + subscriptions + ads in paise.
+- **AI usage** — machine translation rows (`StoryTranslation` + `ChapterTranslation`) with the share
+  that came back `READY`.
+- **Platform health** — `ok` / `degraded` / `down` from the database ping, failed or stale (>30 min)
+  jobs, and `CRITICAL` security events in the last 24 hours. The card lists its reasons, so a red
+  board is actionable without opening a second screen.
+
+The board is cached for 30 seconds server-side; `?refresh=1` bypasses the cache. Tests always read
+fresh.
+
 ## Notifications (§26)
 
 | Method | Path | Auth | Notes |

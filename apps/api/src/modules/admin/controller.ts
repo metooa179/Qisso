@@ -1,6 +1,9 @@
 import type { FastifyInstance } from 'fastify';
-import { ADMIN_CAPABILITIES, STORY_READABLE_STATUS, ROLES, adminPaymentQuerySchema, adminPayoutPatchSchema, adminStoryPatchSchema, adminUserPatchSchema, adminUserQuerySchema, kycReviewSchema, payoutPaySchema, storyReviewSchema } from '@qisso/shared';
+import { ADMIN_CAPABILITIES, ADMIN_OVERVIEW_DAYS, ROLES, adminOverviewQuerySchema, adminPaymentQuerySchema, adminPayoutPatchSchema, adminStoryPatchSchema, adminUserPatchSchema, adminUserQuerySchema, kycReviewSchema, payoutPaySchema, storyReviewSchema } from '@qisso/shared';
 import { prisma } from '../../lib/db.js';
+import { cacheRemember } from '../../lib/cache.js';
+import { config } from '../../config.js';
+import { adminOverview } from './overview.js';
 import { audit, requireCapability } from '../../lib/admin.js';
 import { adminUserRow } from '../users/adminUserRow.js';
 import { runScheduledPayouts, executePayout, markPayoutPaid } from '../payouts/service.js';
@@ -8,7 +11,8 @@ import { releasePayoutEarnings, settlePayoutEarnings } from '../earnings/service
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { parse } from '../../lib/http.js';
 
-const DAY = 24 * 60 * 60 * 1000;
+/** Long enough to keep the board cheap, short enough to see a fresh payment. */
+const OVERVIEW_CACHE_TTL_SECONDS = 30;
 
 /**
  * A silver tick is identity work any moderator can do. Gold and diamond carry
@@ -21,98 +25,19 @@ function badgeCapability(tier: string | null | undefined): 'MODERATION' | 'SYSTE
 }
 
 export async function adminRoutes(app: FastifyInstance): Promise<void> {
+  /**
+   * §56: the board an admin opens first. Cached for half a minute like the
+   * analytics board — the numbers move slower than a page refresh.
+   */
   app.get('/admin/overview', async (req) => {
     await requireCapability(app, req, 'SUPPORT');
-
-    const since = new Date(Date.now() - 14 * DAY);
-    const [
-      users,
-      readers,
-      writers,
-      newUsers,
-      stories,
-      publishedStories,
-      chapters,
-      paidOrders,
-      coinsSpent,
-      earnings,
-      pendingPayouts,
-      openReports,
-      recentOrders,
-      recentSignups,
-      topStories,
-    ] = await Promise.all([
-      prisma.user.count(),
-      prisma.user.count({ where: { role: 'READER' } }),
-      prisma.user.count({ where: { role: 'WRITER' } }),
-      prisma.user.count({ where: { createdAt: { gte: new Date(Date.now() - 7 * DAY) } } }),
-      prisma.story.count(),
-      prisma.story.count({ where: { status: { in: [...STORY_READABLE_STATUS] } } }),
-      prisma.chapter.count({ where: { status: 'PUBLISHED' } }),
-      prisma.paymentOrder.findMany({
-        where: { status: 'PAID' },
-        select: { amountInPaise: true, coins: true, paidAt: true },
-      }),
-      prisma.authorEarning.aggregate({ _sum: { grossCoins: true } }),
-      prisma.authorEarning.aggregate({ _sum: { authorCoins: true, platformCoins: true } }),
-      prisma.payoutRequest.aggregate({
-        where: { status: { in: ['REQUESTED', 'PROCESSING'] } },
-        _sum: { coins: true },
-        _count: true,
-      }),
-      prisma.report.count({ where: { status: 'OPEN' } }),
-      prisma.paymentOrder.findMany({
-        where: { status: 'PAID', paidAt: { gte: since } },
-        select: { amountInPaise: true, paidAt: true },
-      }),
-      prisma.user.findMany({
-        where: { createdAt: { gte: since } },
-        select: { createdAt: true },
-      }),
-      prisma.story.findMany({
-        where: { status: { in: [...STORY_READABLE_STATUS] } },
-        orderBy: { readCount: 'desc' },
-        take: 5,
-        select: { id: true, title: true, readCount: true, likeCount: true, chapterCount: true },
-      }),
-    ]);
-
-    const grossPaise = paidOrders.reduce((sum, order) => sum + order.amountInPaise, 0);
-    const coinsSold = paidOrders.reduce((sum, order) => sum + order.coins, 0);
-
-    const series: Array<{ date: string; paise: number; signups: number }> = [];
-    for (let offset = 13; offset >= 0; offset -= 1) {
-      const day = new Date(Date.now() - offset * DAY);
-      const key = day.toISOString().slice(0, 10);
-      series.push({
-        date: key,
-        paise: recentOrders
-          .filter((order) => order.paidAt?.toISOString().slice(0, 10) === key)
-          .reduce((sum, order) => sum + order.amountInPaise, 0),
-        signups: recentSignups.filter((user) => user.createdAt.toISOString().slice(0, 10) === key)
-          .length,
-      });
+    const query = parse(adminOverviewQuerySchema, req.query ?? {});
+    const key = `admin:overview:${query.days ?? ADMIN_OVERVIEW_DAYS.default}`;
+    const ttl = config.isTest ? 0 : OVERVIEW_CACHE_TTL_SECONDS;
+    if (ttl === 0 || (req.query as { refresh?: string }).refresh === '1') {
+      return adminOverview(query);
     }
-
-    return {
-      users: { total: users, readers, writers, newThisWeek: newUsers },
-      content: { stories, publishedStories, chapters },
-      revenue: {
-        grossPaise,
-        coinsSold,
-        ordersPaid: paidOrders.length,
-        coinsSpent: coinsSpent._sum.grossCoins ?? 0,
-        authorCoins: earnings._sum.authorCoins ?? 0,
-        platformCoins: earnings._sum.platformCoins ?? 0,
-      },
-      payouts: {
-        pendingCount: pendingPayouts._count,
-        pendingCoins: pendingPayouts._sum.coins ?? 0,
-      },
-      moderation: { openReports },
-      series,
-      topStories,
-    };
+    return cacheRemember(key, ttl, () => adminOverview(query));
   });
 
   app.get('/admin/users', async (req) => {

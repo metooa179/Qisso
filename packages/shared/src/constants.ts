@@ -1133,6 +1133,12 @@ export const RECOMMENDATION_LIMITS = {
 export const ANALYTICS_RANGE_PRESETS = [7, 30, 90, 365] as const;
 export type AnalyticsRangePreset = (typeof ANALYTICS_RANGE_PRESETS)[number];
 
+/**
+ * §56: the window the admin board reports "new"/"active" numbers over. The
+ * lifetime totals ignore it, so widening the window never rewrites history.
+ */
+export const ADMIN_OVERVIEW_DAYS = { default: 30, max: 365 } as const;
+
 export const ANALYTICS_LIMITS = {
   defaultDays: 30,
   /** Two years: past that the daily series is too long to draw in one card. */

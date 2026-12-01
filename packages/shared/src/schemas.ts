@@ -6,6 +6,7 @@ import {
   READING_LIST_LIMITS,
   CATEGORY_GROUP_SLUGS,
   COIN_TX_TYPES,
+  ADMIN_OVERVIEW_DAYS,
   READER_DASHBOARD_SECTIONS,
   BOT_LOCALES,
   SYSTEM_LOCALES,
@@ -408,6 +409,11 @@ export const myReportsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
+/** `GET /admin/overview?days=90` — only the "new"/"active" numbers follow it. */
+export const adminOverviewQuerySchema = z.object({
+  days: z.coerce.number().int().min(1).max(ADMIN_OVERVIEW_DAYS.max).optional(),
+});
+
 /**
  * §36: an admin reads the board over a window. `days` is the shortcut the preset
  * buttons use; an explicit `from`/`to` wins, so a report can be pinned to a month.
@@ -438,6 +444,7 @@ export type ReportInput = z.infer<typeof reportSchema>;
 export type AdminReportActionInput = z.infer<typeof adminReportActionSchema>;
 export type ReportQueueQuery = z.infer<typeof reportQueueQuerySchema>;
 export type AnalyticsQuery = z.infer<typeof analyticsQuerySchema>;
+export type AdminOverviewQuery = z.infer<typeof adminOverviewQuerySchema>;
 export type RoleInput = (typeof ROLES)[number];
 
 export const supportChatSchema = z.object({

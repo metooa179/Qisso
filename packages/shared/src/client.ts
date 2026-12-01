@@ -1644,8 +1644,9 @@ export class QissoClient {
     return this.request<AdminRoleView>('GET', '/admin/roles');
   }
 
-  adminOverview() {
-    return this.request<AdminOverview>('GET', '/admin/overview');
+  /** §56: `days` only moves the "new"/"active" numbers; the totals are lifetime. */
+  adminOverview(days?: number) {
+    return this.request<AdminOverview>('GET', '/admin/overview', undefined, days ? { days } : undefined);
   }
 
   adminUsers(

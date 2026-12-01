@@ -199,6 +199,29 @@ Web (`/me`, in the top nav) and mobile (`/dashboard`, from the profile menu) dra
 the desktop app is the web build, so it inherits the screen. Favourites are the reader's likes, and
 the recommendation section reads the ranked rails, which already exclude stories in progress.
 
+## Admin analytics board (§56)
+
+`GET /admin/overview` is the first screen an admin opens, and it now answers all fifteen §56
+numbers at once: registered users, active users, new writers, published stories, published
+chapters, total reads, coin sales, premium revenue, subscription revenue, ad revenue, writer
+earnings, pending payouts, pending reports, AI usage and platform health. One response means every
+card was read at the same instant, and the transaction-cost of the board is one `Promise.all` rather
+than fifteen round trips.
+
+Most numbers are lifetime totals, and the ones that are not say so: `users.activeDay`,
+`users.activeMonth`, `users.newWriters`, `payouts.*`, `moderation.openReports` and `health`. `?days=`
+moves only the "new"/"active" half, capped by `ADMIN_OVERVIEW_DAYS`, and the window comes back in
+`range`.
+
+Platform health is a verdict with its reasons attached — `ok`, `degraded` or `down` from the
+database ping, failed or stale jobs and `CRITICAL` security events in the last 24 hours — so a red
+card is actionable without opening the jobs screen. It shares `/health`'s integration flags and the
+analytics board's definition of "active", so no two screens can disagree.
+
+The web control room draws the board in the Overview tab: a health card, then Reach, Content, Money
+and Operations, each tile linking to the screen that can act on it. The desktop app is the same
+build.
+
 ## Notifications (§26)
 
 One table, one writer, one switch per category. `notify()` is the only function that creates a

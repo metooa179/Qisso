@@ -759,6 +759,34 @@ the payload shape.
   section reuses `recommendations()`, which already drops stories the reader has started.
 - Tests: `apps/api/test/reader-dashboard.test.ts`.
 
+## Admin analytics board (§56)
+
+- `GET /admin/overview` (`apps/api/src/modules/admin/overview.ts`) is one `Promise.all` that returns
+  the fifteen §56 numbers plus the 14-day revenue series and the top five stories. The route in
+  `admin/controller.ts` gates it on `SUPPORT` and caches the answer for 30 seconds
+  (`?refresh=1` bypasses; tests always read fresh).
+- The board mixes two kinds of number and says so. Lifetime totals (users, published stories and
+  chapters, reads, coin sales, premium coins, subscription rupees, ad rupees, writer coins) ignore
+  `?days=`; `range.days` only moves `users.activeDay`, `users.activeMonth`, `users.newWriters`, and
+  the always-current `payouts.*`, `moderation.openReports`, `health`. Do not add a windowed number
+  without putting it in `range`, or two admins will read the same card differently.
+- Three definitions are shared, never re-implemented: "active" comes from `activeUserIds()` in
+  `analytics/service.ts` (read, message, post, comment, call, coin movement); "total reads" is
+  `Story.readCount`, which only the chapter-open endpoint increments; "integration configured" is
+  `integrationStatus()` in `overview.ts`, which `/health` also answers with.
+- Premium revenue is coins, not cash, so it is not part of `revenue.totalPaise` (coin sales +
+  subscriptions + ads in paise). Showing premium rupees would double-count money that already
+  arrived as a coin sale.
+- Platform health is a verdict plus its reasons: `down` when the database ping fails, `degraded` on
+  a failed job, a pending job older than 30 minutes, or a `CRITICAL` security event in the last day,
+  otherwise `ok`. The web card prints those reasons and links to the Jobs tab, so nobody has to
+  guess why the dot is amber.
+- Web: `pages/Admin.tsx`, Overview tab — health card, then Reach / Content / Money / Operations.
+  Payouts and reports tiles open the tabs that can act on them. i18n keys are `ov*` in
+  `packages/shared/src/i18n.ts`.
+- Tests: `apps/api/test/admin-overview.test.ts` (every number, the window, validation, capability,
+  and the three health verdicts).
+
 ## Story details page and status lifecycle (§11)
 
 - A story has one status, and the three lists in `packages/shared/src/constants.ts` decide who may

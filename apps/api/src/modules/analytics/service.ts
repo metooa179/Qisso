@@ -71,9 +71,10 @@ function windowOf(range: AnalyticsRange): Window {
 /**
  * "Active" means did something that costs a request: read a chapter, wrote a
  * message, posted, commented, paid or called. Counting logins alone would miss
- * every reader who stays signed in for weeks.
+ * every reader who stays signed in for weeks. §56's admin board reads this
+ * same set, so "active" cannot mean two things on two screens.
  */
-async function activeUserIds(from: Date, to: Date): Promise<Set<string>> {
+export async function activeUserIds(from: Date, to: Date): Promise<Set<string>> {
   const where = { gte: from, lt: to };
   const [reads, messages, posts, comments, calls, payments] = await Promise.all([
     prisma.readingHistory.findMany({
