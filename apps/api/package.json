@@ -17,7 +17,8 @@
     "db:migrate:deploy": "prisma migrate deploy",
     "db:migrate:diff": "prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script",
     "worker": "tsx src/worker.ts",
-    "worker:prod": "node dist/worker.js"
+    "worker:prod": "node dist/worker.js",
+    "test:coverage": "vitest run --coverage --coverage.reporter=text-summary --coverage.reporter=lcov --coverage.reportsDirectory=coverage"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1181.0",
@@ -33,8 +34,11 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.10.2",
     "@types/ws": "^8.18.2",
+    "@vitest/coverage-v8": "^2.1.9",
+    "js-yaml": "^4.3.2",
     "prisma": "^6.1.0",
     "tsx": "^4.19.2",
     "typescript": "^5.6.3",

@@ -1003,3 +1003,31 @@ still one Fastify process, but every seam has a second implementation behind an 
   `403 account_suspended`, not a bare 401.
 - Tests: `content-policy.test.ts` (§45), `performance.test.ts` (§46), `flags-settings.test.ts`
   (§48/§49), `errors.test.ts` (§50).
+
+## §52: deployment
+
+- **One schema, many databases.** `apps/api/prisma/schema.prisma` stays SQLite. Everything else
+  goes through `scripts/db/migrate.mjs`, which rewrites the provider into a temp copy and asks
+  Prisma for the SQL. Do not add a second `schema.postgres.prisma`: two files drift, and the drift
+  shows up as a production outage.
+- **`db push` is a dev toy.** `apps/api/docker-entrypoint.sh` refuses it when `NODE_ENV=production`
+  on SQLite and always runs `check` before `apply` on Postgres. `MIGRATION_MODE=off` exists for
+  replicas and for a separate migration job.
+- **A destructive plan is a stop, not a warning.** `migrate.mjs check` exits 1 on `DROP TABLE`,
+  `DROP COLUMN` or `TRUNCATE`; `--allow-destructive` (or `ALLOW_DESTRUCTIVE=true`) is the only way
+  past it, and the release workflow takes a dump before every deploy so that override is survivable.
+- **Staging is an overlay**, `docker-compose.staging.yml`, not a copy of the production file. It
+  sets its own project name and port `8081`, so both stacks fit on one box and a staging shortcut
+  cannot leak into production.
+- **Alert rules name real series.** `deployment.test.ts` greps the expressions in
+  `deploy/monitoring/alerts.yml` and fails if a `qisso_*` metric is not emitted in
+  `app.ts`/`lib/metrics.ts`/`admin/jobs.ts`. When you add a metric, add the alert in the same PR.
+- **Alertmanager cannot read env vars.** `deploy/monitoring/alertmanager.yml.tmpl` is rendered with
+  `sed` at container start; the committed file never holds the webhook URL.
+- **Version bumps are one command.** `node scripts/version.mjs bump X.Y.Z` writes every
+  `package.json`, `apps/mobile/app.json` and a `CHANGELOG.md` entry; `release.yml` refuses a tag
+  that disagrees. Never edit one manifest by hand.
+- **Rollback is a workflow**, not an SSH session: `rollback.yml` → `scripts/rollback.sh` → health
+  check → the tag is written into `.env` so the next deploy does not drift back to `:latest`.
+- Tests: `apps/api/test/deployment.test.ts` (24 cases: migration guard, entrypoint behaviour with
+  stubbed binaries, workflow contents, compose separation, alert/metric agreement, version script).

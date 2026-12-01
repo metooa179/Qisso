@@ -1,0 +1,61 @@
+name: Rollback
+
+# PRD §52 "Rollback Strategy". A rollback is a first-class operation, not an
+# improvised SSH session: pick the environment and the tag that last worked.
+# Images are immutable, so the tag is the whole state.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which stack to roll back
+        type: choice
+        options: [staging, production]
+        required: true
+      version:
+        description: Image tag to return to (for example 1.2.2)
+        type: string
+        required: true
+
+concurrency:
+  group: release-${{ github.event.inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment }}
+    steps:
+      - name: Roll the stack back and prove it healthy
+        env:
+          VERSION: ${{ github.event.inputs.version }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_PATH: ${{ github.event.inputs.environment == 'production' && secrets.PRODUCTION_DEPLOY_PATH || secrets.STAGING_DEPLOY_PATH }}
+          COMPOSE_FILES: ${{ github.event.inputs.environment == 'production' && 'docker-compose.prod.yml' || 'docker-compose.prod.yml -f docker-compose.staging.yml' }}
+        run: |
+          set -eu
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+          ssh -i ~/.ssh/id_ed25519 "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cd '$DEPLOY_PATH' && \
+             COMPOSE_FILES='$COMPOSE_FILES' ./scripts/rollback.sh '$VERSION'"
+
+      - name: Leave a trace in the run summary
+        run: |
+          {
+            echo "### Rolled back"
+            echo ""
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| Environment | ${{ github.event.inputs.environment }} |"
+            echo "| Tag | \`${{ github.event.inputs.version }}\` |"
+            echo "| By | @${{ github.actor }} |"
+            echo ""
+            echo "The database was not rolled back: migrations are additive, so the"
+            echo "older image runs on the newer schema. If this release dropped"
+            echo "something, restore the pre-release dump first."
+          } >> "$GITHUB_STEP_SUMMARY"

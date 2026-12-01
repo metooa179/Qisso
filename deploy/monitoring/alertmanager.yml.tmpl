@@ -1,0 +1,25 @@
+# PRD §52. Alertmanager does not expand environment variables, so the container
+# renders this template at start (see docker-compose.staging.yml).
+route:
+  receiver: webhook
+  group_by: ['alertname', 'severity']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: ['severity="critical"']
+      receiver: webhook
+      repeat_interval: 1h
+
+receivers:
+  - name: webhook
+    webhook_configs:
+      - url: '__ALERT_WEBHOOK_URL__'
+        send_resolved: true
+        max_alerts: 20
+
+inhibit_rules:
+  # A dead API explains every other symptom; say it once.
+  - source_matchers: ['alertname="ApiDown"']
+    target_matchers: ['severity=~"warning|critical"']
+    equal: ['stack']

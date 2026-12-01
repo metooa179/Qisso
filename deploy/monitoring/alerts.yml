@@ -1,0 +1,83 @@
+# PRD §52 alerting. Every expression below reads a series the API actually emits
+# (see apps/api/src/app.ts and lib/metrics.ts). A rule that names a series nobody
+# writes is worse than no rule: it stays green while the site is down.
+groups:
+  - name: qisso-availability
+    rules:
+      - alert: ApiDown
+        expr: up{job="qisso-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: The API is not answering scrapes
+          runbook: docs/DEPLOYMENT.md#rollback
+
+      - alert: ErrorRateHigh
+        expr: |
+          sum(rate(qisso_http_server_errors_total[5m]))
+            /
+          clamp_min(sum(rate(qisso_http_requests_total[5m])), 0.001) > 0.02
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: More than 2% of requests are 5xx
+          description: "Read the requestId from the error body, then grep the API log for it."
+
+      - alert: LatencyP95High
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(qisso_http_request_duration_seconds_bucket[5m])) by (le)
+          ) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: p95 latency above one second
+          description: "Check qisso_http_slow_requests_total for the route that is crossing the budget."
+
+      - alert: SlowRequestBudgetBurning
+        expr: increase(qisso_http_slow_requests_total[10m]) > 50
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Many requests crossed SLOW_REQUEST_MS in ten minutes
+
+  - name: qisso-jobs
+    rules:
+      - alert: JobQueueBacklog
+        expr: qisso_jobs_pending > 100
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Background queue is not draining
+          description: "GET /admin/jobs shows the rows; check whether a worker is running."
+
+      - alert: JobsFailing
+        expr: increase(qisso_jobs_failed_total[15m]) > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Background jobs are failing
+
+  - name: qisso-process
+    rules:
+      - alert: MemoryHigh
+        expr: qisso_process_resident_memory_bytes > 1.5e9
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: API process above 1.5 GB resident
+
+      - alert: RestartLoop
+        expr: resets(qisso_process_uptime_seconds[15m]) > 1
+        labels:
+          severity: critical
+        annotations:
+          summary: The API restarted more than once in fifteen minutes

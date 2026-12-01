@@ -1,0 +1,86 @@
+# Staging overlay for docker-compose.prod.yml: same shape as production, separate
+# volumes, sandbox payments, metrics switched on.
+#
+#   docker compose -f docker-compose.prod.yml -f docker-compose.staging.yml up -d
+#
+# PRD §52 asks for staging to exist as its own environment, not as "production with
+# a different .env". The differences live here, in one file, so a staging-only
+# shortcut cannot leak into the production stack.
+name: qisso-staging
+
+services:
+  api:
+    environment:
+      NODE_ENV: production
+      # Apply the schema on boot, and refuse a destructive change: staging is where
+      # a bad migration should stop us, before production sees it.
+      MIGRATION_MODE: ${MIGRATION_MODE:-apply}
+      # A sandbox key is still a real key: keep the "payments are fake" switch off
+      # so a staging test cannot credit coins without a webhook.
+      ALLOW_DEV_PAYMENTS: 'false'
+      KYC_AUTO_VERIFY: ${KYC_AUTO_VERIFY:-false}
+      # PRD §46/§52: measure staging, do not guess.
+      METRICS_TOKEN: ${METRICS_TOKEN:?set METRICS_TOKEN in .env.staging}
+      SLOW_REQUEST_MS: ${SLOW_REQUEST_MS:-800}
+    labels:
+      qisso.environment: staging
+
+  web:
+    ports:
+      # Next to production on the same box, on a different port.
+      - '${WEB_PORT:-8081}:80'
+    labels:
+      qisso.environment: staging
+
+  backup:
+    environment:
+      # A staging dump is cheap to take and worth having before every migration.
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-3}
+
+  # PRD §52 monitoring. Off unless you ask for it: `--profile monitoring`.
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: ['monitoring']
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      # Fills ${METRICS_TOKEN} in the scrape config at start.
+      - --config.expand-env
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    environment:
+      METRICS_TOKEN: ${METRICS_TOKEN}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+    ports:
+      - '${PROMETHEUS_PORT:-9090}:9090'
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    profiles: ['monitoring']
+    restart: unless-stopped
+    depends_on: [prometheus]
+    # Alertmanager has no env expansion of its own, so the webhook URL is rendered
+    # into a copy at start rather than committed with a secret in it.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        sed "s|__ALERT_WEBHOOK_URL__|$$ALERT_WEBHOOK_URL|" /etc/alertmanager/alertmanager.yml.tmpl           > /tmp/alertmanager.yml
+        exec /bin/alertmanager --config.file=/tmp/alertmanager.yml --storage.path=/alertmanager
+    volumes:
+      - ./deploy/monitoring/alertmanager.yml.tmpl:/etc/alertmanager/alertmanager.yml.tmpl:ro
+      - alertmanager-data:/alertmanager
+    environment:
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:?set ALERT_WEBHOOK_URL in .env.staging}
+    ports:
+      - '${ALERTMANAGER_PORT:-9093}:9093'
+
+volumes:
+  prometheus-data:
+  alertmanager-data:

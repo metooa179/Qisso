@@ -40,6 +40,14 @@ export default tseslint.config(
     },
   },
   {
+    // Operator-facing CLIs: printing to stdout is the interface.
+    files: ['scripts/**/*.mjs'],
+    rules: {
+      'no-console': 'off',
+      '@typescript-eslint/no-explicit-any': 'off',
+    },
+  },
+  {
     files: ['**/*.test.ts', 'apps/api/scripts/**', 'apps/api/prisma/seed.ts'],
     rules: {
       'no-console': 'off',

@@ -1,5 +1,20 @@
 # Deployment
 
+## What PRD §52 asks for, and where it lives
+
+| Requirement | Where it lives | How to check it |
+| --- | --- | --- |
+| Development environment | `docker-compose.yml`, `npm run dev:*`, SQLite | `npm run dev:api` and `npm run dev:web` |
+| Staging environment | `docker-compose.staging.yml` (overlay), port `8081`, own volumes | `ci.yml` job `staging-smoke` |
+| Production environment | `docker-compose.prod.yml`, TLS in front, backups | `GET /health`, `docker compose ps` |
+| CI/CD pipeline | `.github/workflows/ci.yml`, `release.yml`, `rollback.yml` | Actions tab; `deployment.test.ts` |
+| Automated build | `ci.yml` job `images`, `release.yml` job `images` | build logs, GHCR tags |
+| Automated tests | `npm test` (719 tests), coverage uploaded as an artifact | `npm run test:coverage -w @qisso/api` |
+| Database migration process | `scripts/db/migrate.mjs`, guarded entrypoint, `ci.yml` job `migrations` | `node scripts/db/migrate.mjs check` |
+| Rollback strategy | `scripts/rollback.sh`, `rollback.yml` | Actions → Rollback |
+| Monitoring and alerting | `deploy/monitoring/` (Prometheus + Alertmanager), `/metrics` | `--profile monitoring` |
+| Release versioning | `scripts/version.mjs`, `CHANGELOG.md`, tag guard in `release.yml` | `node scripts/version.mjs current` |
+
 ## 1. API
 
 Environment (`apps/api/.env`, see `.env.example`):
@@ -22,7 +37,7 @@ Build and run:
 npm ci
 npm run build -w @qisso/shared
 npm run build -w @qisso/api
-npm run db:push -w @qisso/api     # or: prisma migrate deploy
+npm run db:push -w @qisso/api     # local SQLite only; see "Database migrations" for real ones
 node apps/api/dist/server.js
 ```
 
@@ -83,22 +98,44 @@ API again. Rehearse this once on staging before you need it.
 
 ### Moving to Postgres
 
-1. Change `provider` in `apps/api/prisma/schema.prisma` to `postgresql`.
-2. Point `DATABASE_URL` at a real Postgres database.
-3. `npx prisma migrate dev --name init` **against that Postgres** (the committed
-   `20261126000000_baseline` is SQLite SQL and will not run on Postgres), commit the generated
-   migration, then `npm run db:migrate:deploy -w @qisso/api` in CI/CD or on the server.
-
-Until that migration exists the container entrypoint runs `prisma db push`, which is fine for a
-single-instance launch but keeps no history and can drop columns on a destructive change. Once the
-Postgres migration is in place, replace the entrypoint's `db push` with `prisma migrate deploy` so
-deploys are reproducible.
+1. Point `DATABASE_URL` at a real Postgres database and set `DB_PROVIDER=postgresql`.
+2. Nothing else. The image rewrites the Prisma provider at boot and runs the guarded migration
+   below.
 
 SQLite has no real concurrency story; treat it as the local and demo backend only.
 
+### Database migrations (PRD §52)
+
+`apps/api/prisma/schema.prisma` is the only schema file. Its provider is SQLite for local work;
+`scripts/db/migrate.mjs` rewrites the provider into a temporary copy for whatever database
+`DATABASE_URL` points at, so Postgres never needs a second schema to keep in sync.
+
+```bash
+node scripts/db/migrate.mjs plan      # the SQL this database still needs, printed
+node scripts/db/migrate.mjs check     # exit 1 if that SQL drops a table or a column
+node scripts/db/migrate.mjs apply     # run it
+```
+
+The entrypoint calls `check` and then `apply` on Postgres (`MIGRATION_MODE=auto`), so a deploy that
+would drop something stops before it touches the running service. The rules that make this safe:
+
+| Rule | Where it is enforced |
+| --- | --- |
+| Every release is proven against a real Postgres | `ci.yml` job `migrations`, with a `postgres:16` service |
+| A destructive change fails the build | `migrate.mjs check` exits 1 on `DROP TABLE` / `DROP COLUMN` / `TRUNCATE` |
+| Applying twice changes nothing | the `migrations` job runs `check` again after `apply` and greps for `up to date` |
+| Production never runs `db push` | `apps/api/docker-entrypoint.sh` refuses it when `NODE_ENV=production` |
+| A deploy can be undone | the release workflow dumps the database before it pulls the new image |
+
+When you really do mean to drop something: take a backup (`./scripts/backup.sh`), run
+`node scripts/db/migrate.mjs apply --allow-destructive`, and say so in the release notes. Setting
+`ALLOW_DESTRUCTIVE=true` does the same for the entrypoint. `MIGRATION_MODE=off` hands the schema to
+a separate job — use it when several API containers start at once and only one should migrate.
+
 ### Go-live checklist
 
-- [ ] Postgres migration generated and committed; entrypoint switched to `migrate deploy`
+- [ ] `DATABASE_URL` points at Postgres, `DB_PROVIDER=postgresql`, and the first deploy ran the
+      guarded migration (`MIGRATION_MODE=auto`) without needing `--allow-destructive`
 - [ ] Secrets rotated: `JWT_SECRET`, `DATA_ENCRYPTION_KEY`, `PAN_HASH_PEPPER` (32+ chars each)
 - [ ] `APP_URL`, `CORS_ORIGIN` set to the public HTTPS origin; TLS active
 - [ ] Razorpay live keys + webhook registered at `https://<api>/payments/webhook`, signature verified
@@ -234,20 +271,91 @@ sockets, RSS and uptime.
 
 `.github/workflows/release.yml` runs on a `v*` tag (or by hand):
 
-1. `images` builds and pushes `ghcr.io/<owner>/<repo>/api:<version>` and `.../web:<version>`.
-2. `deploy` SSHes to `DEPLOY_HOST`, runs `docker compose -f docker-compose.prod.yml pull api web`
-   with `IMAGE_TAG=<version>`, then `up -d`.
+1. `images` checks that the tag equals the version in every `package.json`, then builds and pushes
+   `ghcr.io/<owner>/<repo>/api:<version>` and `.../web:<version>`.
+2. `deploy` dumps the database, then SSHes to `DEPLOY_HOST` and runs
+   `docker compose -f $COMPOSE_FILES pull api web` with `IMAGE_TAG=<version>`, then `up -d`.
+   Staging adds `-f docker-compose.staging.yml`.
 3. A health check loops on `GET $HEALTH_URL/health` until it reports `{"status":"ok"}`.
 
 Secrets: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `STAGING_DEPLOY_PATH`,
 `PRODUCTION_DEPLOY_PATH`, `HEALTH_URL`. Put required reviewers on the `production` environment so
 a tag cannot reach production without approval.
 
-Rollback is a redeploy of the previous tag:
+### Rollback (PRD §52)
+
+Two ways, both ending in a health check:
 
 ```bash
-cd /srv/qisso && IMAGE_TAG=1.2.2 docker compose -f docker-compose.prod.yml up -d
+# on the host
+COMPOSE_FILES="docker-compose.prod.yml" ./scripts/rollback.sh 1.2.2
+
+# or from GitHub: Actions → Rollback → environment + tag
 ```
+
+The workflow is `.github/workflows/rollback.yml`; it runs `scripts/rollback.sh` on the host, waits
+for `/health`, and writes the tag it landed on into `.env` so the next deploy does not drift back
+to `:latest`.
+
+The database is not rolled back. Migrations are additive by policy, so an older image runs on a
+newer schema; if a release dropped something, restore the pre-release dump first
+(`docs/DISASTER-RECOVERY.md`).
+
+### Staging (PRD §52)
+
+`docker-compose.staging.yml` is an overlay on the production stack: its own project name, its own
+volumes, port `8081` so it can sit next to production on one box, sandbox payments and
+`MIGRATION_MODE=apply`.
+
+```bash
+cp apps/api/.env.example .env.staging
+# set POSTGRES_PASSWORD, JWT_SECRET, DATA_ENCRYPTION_KEY, PAN_HASH_PEPPER, METRICS_TOKEN,
+#     ALERT_WEBHOOK_URL and the Razorpay test keys
+docker compose --env-file .env.staging \
+  -f docker-compose.prod.yml -f docker-compose.staging.yml up -d --build
+```
+
+CI proves the stack still boots: the `staging-smoke` job builds the images, brings up
+`db redis api web`, waits for `/api/health`, scrapes `/api/metrics` with the token and tears the
+stack down.
+
+### Alerting (PRD §52)
+
+`deploy/monitoring/` holds a Prometheus scrape config, the alert rules and an Alertmanager
+template. They start with `--profile monitoring`:
+
+```bash
+docker compose -f docker-compose.prod.yml -f docker-compose.staging.yml \
+  --profile monitoring up -d prometheus alertmanager
+```
+
+| Alert | Fires when | Reads |
+| --- | --- | --- |
+| `ApiDown` | scrapes fail for 2m | `up` |
+| `ErrorRateHigh` | 5xx above 2% for 10m | `qisso_http_server_errors_total` |
+| `LatencyP95High` | p95 above 1s for 10m | `qisso_http_request_duration_seconds` |
+| `SlowRequestBudgetBurning` | 50 requests over `SLOW_REQUEST_MS` in 10m | `qisso_http_slow_requests_total` |
+| `JobQueueBacklog` | more than 100 pending for 15m | `qisso_jobs_pending` |
+| `JobsFailing` | more than 5 failures in 15m | `qisso_jobs_failed_total` |
+| `MemoryHigh` | above 1.5 GB resident for 15m | `qisso_process_resident_memory_bytes` |
+| `RestartLoop` | two restarts in 15m | `qisso_process_uptime_seconds` |
+
+`apps/api/test/deployment.test.ts` fails if a rule names a series the API does not emit, so the
+list above cannot drift away from the code. Critical alerts repeat hourly, warnings every four
+hours, and a dead API suppresses the symptoms it explains.
+
+### Versioning (PRD §52)
+
+One version for the whole monorepo:
+
+```bash
+node scripts/version.mjs current        # what every manifest says
+node scripts/version.mjs bump 1.3.0     # write it to every package.json, app.json and CHANGELOG.md
+git commit -am "Release 1.3.0" && git tag v1.3.0 && git push --tags
+```
+
+The release workflow refuses a tag that disagrees with the manifests, so the image tag, the
+changelog heading and the app store version can never tell three different stories.
 
 ### Scaling out
 
